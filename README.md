@@ -107,6 +107,15 @@ Visit http://127.0.0.1:8000/api/v1/
 
 ---
 
+## Continuous Integration (CI)
+
+GitHub Actions runs automated quality checks on every push and pull request to `main` (`.github/workflows/ci.yml`):
+* **Linting & Code Quality:** `ruff check .` and `ruff format --check .`
+* **Test & Migrations:** Tests and baseline migrations against a live PostgreSQL 16 service container, with drift detection (`makemigrations --check --dry-run`).
+* **Container Build:** Validates backend Docker image build and smoke checks.
+
+---
+
 ## In-Depth Documentation
 
 See [backend/README.md](file:///home/samiul/Projects/Amar%20School/backend/README.md) for domain architecture, settings split, and configuration details.

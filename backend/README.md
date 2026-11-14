@@ -154,3 +154,12 @@ docker compose exec backend python manage.py check_db
    * Always write descriptive migration names (`--name`).
    * Never edit or delete an already committed/shared migration.
    * Always verify that `makemigrations --check --dry-run` reports no changes before committing.
+
+---
+
+## 4. Continuous Integration (CI)
+
+The GitHub Actions workflow (`.github/workflows/ci.yml`) runs on all pushes and pull requests targeting `main`:
+1. **`lint`**: Validates code quality and PEP 8 formatting with `ruff`.
+2. **`test-and-migrations`**: Runs against an ephemeral PostgreSQL 16 service container, validating connection (`check_db`), migrations (`migrate`), drift detection (`makemigrations --check --dry-run`), and running the full pytest suite.
+3. **`docker-build`**: Builds the backend container image (`docker build`) and verifies container startup (`python manage.py check`).
