@@ -194,3 +194,9 @@ Amar School backend implements environment-aware structured logging and standard
 3. **Environment-Aware Formatters:**
    - **Development (`DJANGO_DEBUG=True`):** Human-readable formatted console output: `[{asctime}] [{levelname}] [{name}] [request_id:{request_id}] {message}`.
    - **Production:** Structured single-line JSON (`JSONFormatter`) for ingestion by log collectors.
+
+---
+
+## 6. Full Developer Runbook
+
+For complete setup guides, troubleshooting steps, and CI reproduction runbooks, see [docs/DEVELOPER_RUNBOOK.md](file:///home/samiul/Projects/Amar%20School/docs/DEVELOPER_RUNBOOK.md).
