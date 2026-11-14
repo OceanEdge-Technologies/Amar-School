@@ -60,11 +60,33 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+      redis_broker:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis_cache:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
     env:
       DJANGO_SETTINGS_MODULE: config.settings.development
       DJANGO_SECRET_KEY: ci-test-secret-key-not-for-production-environment-12345
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       DATABASE_URL: postgres://amar_school_user:amar_school_dev_password@localhost:5432/amar_school_dev
+      REDIS_BROKER_URL: redis://127.0.0.1:6379/0
+      REDIS_CACHE_URL: redis://127.0.0.1:6380/1
 
     steps:
       - name: Checkout code
@@ -84,6 +106,11 @@ jobs:
 
       - name: Verify PostgreSQL connection
         run: python manage.py check_db --wait 30 --interval 2
+
+      - name: Verify Redis connections
+        run: |
+          python -c "import redis; r1 = redis.Redis(host='127.0.0.1', port=6379, db=0); assert r1.ping() is True; print('Redis Broker connection verified on port 6379.')"
+          python -c "import redis; r2 = redis.Redis(host='127.0.0.1', port=6380, db=1); assert r2.ping() is True; print('Redis Cache connection verified on port 6380.')"
 
       - name: Django system check
         run: python manage.py check --database default
