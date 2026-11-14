@@ -23,47 +23,72 @@ backend/
 │       ├── views.py
 │       └── tests/
 ├── tests/                   # Top-level integration & settings tests
+├── Dockerfile               # Development container image
 ├── manage.py
 ├── pyproject.toml           # Tool & packaging configuration (pytest, ruff)
 ├── requirements.txt         # Pinned production dependencies
 └── requirements-dev.txt     # Development and test dependencies
 ```
 
-## Getting Started (Clean Checkout)
+## Running with Docker (Recommended)
+
+From the repository root:
+```bash
+docker compose up -d
+```
+Visit http://127.0.0.1:8000/api/v1/
+
+---
+
+## Local Development (Direct Environment)
 
 ### 1. Prerequisites
 * Python 3.12+
 * `uv` (recommended) or standard `python3 -m venv`
 
 ### 2. Setup Virtual Environment
+From repository root:
 ```bash
-cd backend
 uv venv --python 3.12 .venv
 source .venv/bin/activate
-uv pip install -r requirements-dev.txt
+uv pip install -r backend/requirements-dev.txt
 ```
+*(Alternatively, create `.venv` inside `backend/` using `cd backend && uv venv --python 3.12 .venv && source .venv/bin/activate && uv pip install -r requirements-dev.txt`)*
 
 ### 3. Verify System Configuration
+From repository root:
 ```bash
+.venv/bin/python backend/manage.py check
+```
+Or from `backend/`:
+```bash
+cd backend
 python manage.py check
 ```
 
 ### 4. Run Automated Tests
+From repository root:
 ```bash
+.venv/bin/pytest backend
+```
+Or from `backend/`:
+```bash
+cd backend
 pytest
 ```
 
-### 5. Run Linter & Formatter Checks
+### 5. Run Linter & Formatter
 ```bash
-ruff check .
-ruff format --check .
+.venv/bin/ruff check backend
+.venv/bin/ruff format --check backend
 ```
 
 ### 6. Run Local Development Server
 ```bash
+cd backend
 python manage.py runserver
 ```
-Visit http://127.0.0.1:8000/api/v1/ to inspect the reserved API root endpoint:
+Visit http://127.0.0.1:8000/api/v1/ to view the API v1 entry point:
 ```json
 {
   "data": {
@@ -76,4 +101,3 @@ Visit http://127.0.0.1:8000/api/v1/ to inspect the reserved API root endpoint:
   }
 }
 ```
-
