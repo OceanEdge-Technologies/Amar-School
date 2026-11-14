@@ -79,7 +79,16 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# Database placeholder - overridden in development/testing/production settings or via DATABASE_URL
+# Database configuration: supports DATABASE_URL or individual POSTGRES_* environment variables
+if not os.getenv("DATABASE_URL") and os.getenv("POSTGRES_DB") and os.getenv("POSTGRES_USER"):
+    pg_user = os.getenv("POSTGRES_USER")
+    pg_password = os.getenv("POSTGRES_PASSWORD", "")
+    pg_host = os.getenv("POSTGRES_HOST", "localhost")
+    pg_port = os.getenv("POSTGRES_PORT", "5432")
+    pg_db = os.getenv("POSTGRES_DB")
+    auth_part = f"{pg_user}:{pg_password}" if pg_password else pg_user
+    os.environ["DATABASE_URL"] = f"postgres://{auth_part}@{pg_host}:{pg_port}/{pg_db}"
+
 DATABASES = {
     "default": env.db(
         "DATABASE_URL",

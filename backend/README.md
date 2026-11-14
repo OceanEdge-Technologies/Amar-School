@@ -105,6 +105,7 @@ docker compose up -d
 Run checks inside container:
 ```bash
 docker compose exec backend python manage.py check --database default
+docker compose exec backend python manage.py check_db
 docker compose exec backend pytest
 ```
 
@@ -112,3 +113,44 @@ Stop containers:
 ```bash
 docker compose down
 ```
+
+---
+
+## 3. Database & Migrations Runbook
+
+Amar School uses PostgreSQL 16 as its primary relational datastore via the `psycopg` (v3) driver.
+
+### Database Connectivity Check
+
+A custom management command, `check_db`, validates database connectivity with detailed failure diagnostics and optional polling retry support (useful in Docker and CI startup sequences):
+
+```bash
+# Check default database connection
+python manage.py check_db
+
+# With wait/retry polling (e.g. wait up to 30s with 1s interval)
+python manage.py check_db --wait 30 --interval 1
+
+# Check inside Docker container
+docker compose exec backend python manage.py check_db
+```
+
+### Migration Workflow & Conventions
+
+1. **Baseline Migrations**: Core Django apps (`admin`, `auth`, `contenttypes`, `sessions`) provide the migration baseline.
+2. **Spec-Driven Model Creation**: Per D06 and D12, no domain or business models/tables are created prematurely. Domain tables (tenancy, users, academics) are introduced strictly within their designated milestones.
+3. **Migration Commands**:
+   ```bash
+   # Apply migrations
+   python manage.py migrate
+
+   # Inspect applied and pending migrations
+   python manage.py showmigrations
+
+   # Check for ungenerated migrations (CI drift detection)
+   python manage.py makemigrations --check --dry-run
+   ```
+4. **Conventions**:
+   * Always write descriptive migration names (`--name`).
+   * Never edit or delete an already committed/shared migration.
+   * Always verify that `makemigrations --check --dry-run` reports no changes before committing.

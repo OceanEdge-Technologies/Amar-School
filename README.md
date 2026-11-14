@@ -39,6 +39,8 @@ curl http://127.0.0.1:8000/api/v1/
 #### 3. Run Checks Inside Container
 ```bash
 docker compose exec backend python manage.py check --database default
+docker compose exec backend python manage.py check_db
+docker compose exec backend python manage.py showmigrations
 docker compose exec backend pytest
 ```
 
@@ -82,8 +84,9 @@ source .venv/bin/activate
 #### 3. Common Development Commands (Inside `backend/` with `.venv` active)
 All Python/Django commands are executed directly from inside `backend/`:
 ```bash
-# System configuration check
+# System configuration & database check
 python manage.py check
+python manage.py check_db
 
 # Run test suite
 pytest
@@ -91,6 +94,11 @@ pytest
 # Code quality & formatting
 ruff check .
 ruff format --check .
+
+# Database migrations
+python manage.py migrate
+python manage.py showmigrations
+python manage.py makemigrations --check --dry-run
 
 # Start development server
 python manage.py runserver
