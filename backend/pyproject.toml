@@ -16,6 +16,7 @@ dependencies = [
 dev = [
     "pytest==8.3.3",
     "pytest-django==4.9.0",
+    "pytest-cov==6.0.0",
     "ruff==0.8.0",
 ]
 
@@ -24,6 +25,18 @@ DJANGO_SETTINGS_MODULE = "config.settings.testing"
 python_files = ["test_*.py", "*_test.py"]
 testpaths = ["apps", "tests"]
 addopts = "--strict-markers --no-migrations"
+
+[tool.coverage.run]
+source = ["apps", "config"]
+omit = [
+    "*/migrations/*",
+    "*/tests/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 85
 
 [tool.ruff]
 target-version = "py312"
@@ -48,4 +61,3 @@ select = [
 ignore = [
     "E501",  # line length handled by formatter
 ]
-
