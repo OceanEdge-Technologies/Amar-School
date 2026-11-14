@@ -6,6 +6,7 @@ Modular-monolith backend application for Amar School management system, built us
 
 ```
 backend/
+├── .venv/                   # Standard single Python virtual environment (ignored by git)
 ├── config/                  # Django project configuration & settings
 │   ├── settings/
 │   │   ├── base.py          # Shared settings (Asia/Dhaka timezone, DRF, Apps)
@@ -32,9 +33,69 @@ backend/
 
 ---
 
-## 1. Running with Docker (Recommended)
+## 1. Local Python Development (Single `backend/.venv/`)
 
-From the repository root:
+All backend development uses **one single virtual environment** at `backend/.venv/`. All commands in this section are run **inside the `backend/` directory**.
+
+### Initial Setup
+```bash
+# If starting from repository root:
+cd backend
+
+# Create virtual environment
+python3.12 -m venv .venv
+
+# Activate virtual environment
+source .venv/bin/activate
+
+# Install dependencies
+pip install -r requirements-dev.txt
+```
+*(Tip: `uv` can also be used: `uv venv --python 3.12 .venv && uv pip install -r requirements-dev.txt`)*
+
+### Subsequent Sessions
+```bash
+# Ensure you are in backend/
+source .venv/bin/activate
+```
+
+### Verification & Testing (Inside `backend/`)
+Once `.venv` is activated:
+```bash
+# Verify Django system check
+python manage.py check
+
+# Run automated test suite
+pytest
+
+# Lint and format checks
+ruff check .
+ruff format --check .
+
+# Start development server
+python manage.py runserver
+```
+Visit http://127.0.0.1:8000/api/v1/ to view the API v1 entry point:
+```json
+{
+  "data": {
+    "name": "Amar School API",
+    "version": "v1",
+    "status": "active"
+  },
+  "meta": {
+    "request_id": "..."
+  }
+}
+```
+
+---
+
+## 2. Docker Compose Environment (From Repository Root)
+
+Docker containers run their own isolated Python runtime and do **not** depend on the host `.venv`.
+
+From the repository root (`/Amar School`):
 ```bash
 docker compose up -d
 ```
@@ -47,37 +108,7 @@ docker compose exec backend python manage.py check --database default
 docker compose exec backend pytest
 ```
 
----
-
-## 2. Local Host Development (Root `.venv`)
-
-The standard repository virtual environment is located at the project root (`.venv`).
-
-### Setup from Repository Root
+Stop containers:
 ```bash
-# Create and activate root virtual environment
-uv venv --python 3.12 .venv
-source .venv/bin/activate
-
-# Install development dependencies
-uv pip install -r backend/requirements-dev.txt
+docker compose down
 ```
-
-### Verification & Testing
-Once activated:
-```bash
-# Verify Django system check
-python backend/manage.py check
-
-# Run automated tests
-pytest backend
-
-# Lint and format checks
-ruff check backend
-ruff format --check backend
-
-# Start local development server
-python backend/manage.py runserver
-```
-
-*(Note: If working directly inside the `backend/` directory with the virtual environment activated, you can also run `python manage.py check`, `pytest`, and `ruff check .` directly).*

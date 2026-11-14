@@ -13,11 +13,15 @@ Amar School is a Bangla-first school and coaching-center management platform for
 
 ## Development Environments
 
-You can run and develop Amar School either via **Docker Compose** (recommended, includes PostgreSQL) or directly in a **Local Python Environment** using the root virtual environment.
+Amar School supports two local workflows:
+1. **Docker Compose (Recommended for full stack with PostgreSQL):** Executed from the **repository root**.
+2. **Local Python Environment (Single virtual environment at `backend/.venv/`):** Executed from inside the **`backend/`** directory.
 
 ---
 
-### Option A: Docker Environment (Recommended)
+### Option A: Docker Compose (From Repository Root)
+
+Run these commands from the **repository root** (`/Amar School`):
 
 #### 1. Start Services
 ```bash
@@ -45,44 +49,56 @@ docker compose down
 
 ---
 
-### Option B: Local Python Environment (Root `.venv`)
+### Option B: Local Python Development (`backend/.venv/`)
 
-#### 1. Setup Virtual Environment
-From the repository root:
+All local Python development is standardized to use **exactly one virtual environment** located at `backend/.venv/`.
+
+#### 1. First-Time Setup (From Repository Root)
 ```bash
-# Using uv (fastest)
-uv venv --python 3.12 .venv
-source .venv/bin/activate
-uv pip install -r backend/requirements-dev.txt
-
-# Or using standard python
+cd backend
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -r backend/requirements-dev.txt
+pip install -r requirements-dev.txt
+
+# Run initial checks and tests
+python manage.py check
+pytest
+ruff check .
+ruff format --check .
+```
+*(Tip: If using `uv`, you can replace the venv/install commands with `uv venv --python 3.12 .venv && uv pip install -r requirements-dev.txt`).*
+
+#### 2. Subsequent Sessions (Inside `backend/`)
+When opening a terminal inside `backend/`:
+```bash
+# If starting from repository root:
+cd backend
+source .venv/bin/activate
+
+# If already inside backend/:
+source .venv/bin/activate
 ```
 
-#### 2. Run System Check & Tests
-Once `.venv` is activated:
+#### 3. Common Development Commands (Inside `backend/` with `.venv` active)
+All Python/Django commands are executed directly from inside `backend/`:
 ```bash
-# Check Django configuration
-python backend/manage.py check
+# System configuration check
+python manage.py check
 
-# Run automated test suite
-pytest backend
+# Run test suite
+pytest
 
-# Run code linter & formatter
-ruff check backend
-ruff format --check backend
-```
+# Code quality & formatting
+ruff check .
+ruff format --check .
 
-#### 3. Run Local Development Server
-```bash
-python backend/manage.py runserver
+# Start development server
+python manage.py runserver
 ```
 Visit http://127.0.0.1:8000/api/v1/
 
 ---
 
-## Detailed Documentation
+## In-Depth Documentation
 
-See [backend/README.md](file:///home/samiul/Projects/Amar%20School/backend/README.md) for backend architectural details, settings configuration, and domain layout.
+See [backend/README.md](file:///home/samiul/Projects/Amar%20School/backend/README.md) for domain architecture, settings split, and configuration details.
