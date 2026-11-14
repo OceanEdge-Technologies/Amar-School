@@ -2,7 +2,8 @@
 
 import logging
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any
+
 from django.core.mail import send_mail
 from django.utils import timezone
 
@@ -16,8 +17,8 @@ from .interface import (
 logger = logging.getLogger(__name__)
 
 # In-memory storage for inspecting sent messages during development and tests
-_MOCK_SMS_OUTBOX: List[Dict[str, Any]] = []
-_MOCK_PUSH_OUTBOX: List[Dict[str, Any]] = []
+_MOCK_SMS_OUTBOX: list[dict[str, Any]] = []
+_MOCK_PUSH_OUTBOX: list[dict[str, Any]] = []
 
 
 class MockSMSProvider(BaseSMSProvider):
@@ -31,7 +32,7 @@ class MockSMSProvider(BaseSMSProvider):
         recipient: str,
         message_text: str,
         institution_id: int,
-        sender_id: Optional[str] = None,
+        sender_id: str | None = None,
     ) -> SMSDeliveryResult:
         message_id = f"mock_sms_{uuid.uuid4().hex[:12]}"
         now = timezone.now()
@@ -72,18 +73,18 @@ class MockSMSProvider(BaseSMSProvider):
 
     def send_bulk_sms(
         self,
-        recipients: List[str],
+        recipients: list[str],
         message_text: str,
         institution_id: int,
-        sender_id: Optional[str] = None,
-    ) -> List[SMSDeliveryResult]:
+        sender_id: str | None = None,
+    ) -> list[SMSDeliveryResult]:
         return [
             self.send_sms(recipient, message_text, institution_id, sender_id)
             for recipient in recipients
         ]
 
     @staticmethod
-    def get_outbox(institution_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    def get_outbox(institution_id: int | None = None) -> list[dict[str, Any]]:
         """Retrieve sent mock SMS records, optionally filtered by institution."""
         if institution_id is not None:
             return [m for m in _MOCK_SMS_OUTBOX if m["institution_id"] == institution_id]
@@ -103,7 +104,7 @@ class MockEmailProvider(BaseEmailProvider):
         to_email: str,
         subject: str,
         body: str,
-        html_body: Optional[str] = None,
+        html_body: str | None = None,
     ) -> bool:
         try:
             send_mail(
@@ -125,10 +126,10 @@ class MockPushProvider(BasePushProvider):
 
     def send_push(
         self,
-        device_tokens: List[str],
+        device_tokens: list[str],
         title: str,
         body: str,
-        data: Optional[Dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
     ) -> bool:
         record = {
             "id": f"mock_push_{uuid.uuid4().hex[:12]}",
@@ -143,7 +144,7 @@ class MockPushProvider(BasePushProvider):
         return True
 
     @staticmethod
-    def get_outbox() -> List[Dict[str, Any]]:
+    def get_outbox() -> list[dict[str, Any]]:
         return list(_MOCK_PUSH_OUTBOX)
 
     @staticmethod

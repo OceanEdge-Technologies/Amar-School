@@ -144,5 +144,5 @@ class DevMessagesInspectionViewTests(SimpleTestCase):
     def test_dev_messages_disabled_in_production(self):
         """Dev inspection endpoint returns 404 in production."""
         request = self.factory.get("/api/v1/dev/messages/")
-        with self.assertRaises(Exception):
-            dev_messages_inspection_view(request)
+        response = dev_messages_inspection_view(request)
+        self.assertEqual(response.status_code, 404)

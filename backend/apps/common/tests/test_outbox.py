@@ -88,8 +88,8 @@ class OutboxPatternTests(TestCase):
         )
 
         with mock.patch("apps.common.outbox.tasks.dispatch_outbox_message.retry") as mock_retry:
-            mock_retry.side_effect = Exception("CeleryRetryTriggered")
-            with self.assertRaises(Exception):
+            mock_retry.side_effect = RuntimeError("CeleryRetryTriggered")
+            with self.assertRaises(RuntimeError):
                 dispatch_outbox_message(str(msg.id))
 
         msg.refresh_from_db()
@@ -124,7 +124,7 @@ class OutboxPatternTests(TestCase):
             scheduled_at=past_time,
         )
 
-        recent_msg = OutboxMessage.objects.create(
+        OutboxMessage.objects.create(
             institution_id=self.institution_id,
             event_type="test.recent.event",
             payload={},

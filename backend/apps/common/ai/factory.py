@@ -1,7 +1,5 @@
 """Factory function for retrieving configured AI provider."""
 
-from django.conf import settings
-
 from .interface import BaseAIProvider
 from .mock import DeterministicBanglaMockAIProvider
 

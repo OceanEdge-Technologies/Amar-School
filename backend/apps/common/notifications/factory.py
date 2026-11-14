@@ -1,7 +1,5 @@
 """Factory functions returning configured notification providers."""
 
-from django.conf import settings
-
 from .interface import BaseEmailProvider, BasePushProvider, BaseSMSProvider
 from .mock import MockEmailProvider, MockPushProvider, MockSMSProvider
 

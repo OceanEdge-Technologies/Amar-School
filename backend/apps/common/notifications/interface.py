@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
@@ -13,8 +13,8 @@ class SMSDeliveryResult:
     message_id: str
     status: str  # 'DELIVERED', 'QUEUED', 'FAILED'
     provider: str
-    raw_response: Dict[str, Any] = field(default_factory=dict)
-    error_message: Optional[str] = None
+    raw_response: dict[str, Any] = field(default_factory=dict)
+    error_message: str | None = None
 
 
 class BaseSMSProvider(ABC):
@@ -26,7 +26,7 @@ class BaseSMSProvider(ABC):
         recipient: str,
         message_text: str,
         institution_id: int,
-        sender_id: Optional[str] = None,
+        sender_id: str | None = None,
     ) -> SMSDeliveryResult:
         """Send a single SMS message."""
         pass
@@ -34,11 +34,11 @@ class BaseSMSProvider(ABC):
     @abstractmethod
     def send_bulk_sms(
         self,
-        recipients: List[str],
+        recipients: list[str],
         message_text: str,
         institution_id: int,
-        sender_id: Optional[str] = None,
-    ) -> List[SMSDeliveryResult]:
+        sender_id: str | None = None,
+    ) -> list[SMSDeliveryResult]:
         """Send a message to multiple recipients in a batch."""
         pass
 
@@ -52,7 +52,7 @@ class BaseEmailProvider(ABC):
         to_email: str,
         subject: str,
         body: str,
-        html_body: Optional[str] = None,
+        html_body: str | None = None,
     ) -> bool:
         """Send an email."""
         pass
@@ -64,10 +64,10 @@ class BasePushProvider(ABC):
     @abstractmethod
     def send_push(
         self,
-        device_tokens: List[str],
+        device_tokens: list[str],
         title: str,
         body: str,
-        data: Optional[Dict[str, Any]] = None,
+        data: dict[str, Any] | None = None,
     ) -> bool:
         """Send push notifications to target device tokens."""
         pass

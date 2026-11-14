@@ -1,7 +1,6 @@
 """Deterministic zero-cost Bangla mock AI provider for local testing and dev."""
 
 import logging
-from typing import Optional
 
 from .interface import (
     BaseAIProvider,
@@ -123,7 +122,7 @@ class DeterministicBanglaMockAIProvider(BaseAIProvider):
     def analyze_note(
         self,
         note_text: str,
-        subject: Optional[str] = None,
+        subject: str | None = None,
     ) -> NoteAnalysisResult:
         if self.simulate_failure:
             return NoteAnalysisResult(

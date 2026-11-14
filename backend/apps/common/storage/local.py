@@ -5,7 +5,7 @@ import hmac
 import os
 import time
 from pathlib import Path
-from typing import BinaryIO, Optional
+from typing import BinaryIO
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -16,7 +16,7 @@ from .interface import BaseStorageService
 class LocalStorageAdapter(BaseStorageService):
     """Stores files locally on disk and generates time-limited HMAC-signed URLs."""
 
-    def __init__(self, base_dir: Optional[Path] = None, base_url: Optional[str] = None):
+    def __init__(self, base_dir: Path | None = None, base_url: str | None = None):
         self.base_dir = Path(base_dir or settings.PRIVATE_MEDIA_ROOT)
         self.base_url = base_url or getattr(settings, "PRIVATE_MEDIA_URL", "/api/v1/media/private/")
         self.base_dir.mkdir(parents=True, exist_ok=True)
@@ -33,7 +33,7 @@ class LocalStorageAdapter(BaseStorageService):
         self,
         file_obj: BinaryIO,
         destination_path: str,
-        content_type: Optional[str] = None,
+        content_type: str | None = None,
     ) -> str:
         target_path = self._resolve_safe_path(destination_path)
         target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,7 +53,7 @@ class LocalStorageAdapter(BaseStorageService):
         self,
         file_path: str,
         expires_in: int = 900,
-        download_name: Optional[str] = None,
+        download_name: str | None = None,
     ) -> str:
         clean_path = os.path.normpath(file_path).lstrip("/")
         expires_at = int(time.time()) + expires_in
@@ -91,7 +91,7 @@ class LocalStorageAdapter(BaseStorageService):
     def create_signature(file_path: str, expires_at: int) -> str:
         """Create HMAC-SHA256 signature for URL authentication."""
         secret = settings.SECRET_KEY.encode("utf-8")
-        payload = f"{file_path}:{expires_at}".encode("utf-8")
+        payload = f"{file_path}:{expires_at}".encode()
         return hmac.new(secret, payload, hashlib.sha256).hexdigest()
 
     @classmethod

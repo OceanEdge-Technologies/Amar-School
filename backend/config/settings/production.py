@@ -69,7 +69,4 @@ if STORAGE_BACKEND_TYPE == "s3":  # noqa: F405
         if not env(key, default=None)  # noqa: F405
     ]
     if missing_s3_keys:
-        raise ImproperlyConfigured(
-            f"Production S3 storage requires: {', '.join(missing_s3_keys)}."
-        )
-
+        raise ImproperlyConfigured(f"Production S3 storage requires: {', '.join(missing_s3_keys)}.")

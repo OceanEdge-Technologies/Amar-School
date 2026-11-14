@@ -257,4 +257,3 @@ SMS_PROVIDER_TYPE = env("SMS_PROVIDER_TYPE", default="mock")
 EMAIL_BACKEND_TYPE = env("EMAIL_BACKEND_TYPE", default="console")
 PUSH_PROVIDER_TYPE = env("PUSH_PROVIDER_TYPE", default="mock")
 AI_PROVIDER_TYPE = env("AI_PROVIDER_TYPE", default="mock")
-

@@ -40,4 +40,3 @@ SMS_PROVIDER_TYPE = "mock"
 AI_PROVIDER_TYPE = "mock"
 PUSH_PROVIDER_TYPE = "mock"
 EMAIL_BACKEND_TYPE = "locmem"
-

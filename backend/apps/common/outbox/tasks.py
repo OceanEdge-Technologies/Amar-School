@@ -47,9 +47,7 @@ def dispatch_outbox_message(self, message_id: str):
             message.processed_at = timezone.now()
             message.error_message = None
             message.save(update_fields=["status", "processed_at", "error_message"])
-        logger.info(
-            "OutboxMessage %s (%s) delivered successfully.", message_id, message.event_type
-        )
+        logger.info("OutboxMessage %s (%s) delivered successfully.", message_id, message.event_type)
     except Exception as exc:
         logger.exception("Failed to dispatch OutboxMessage %s: %s", message_id, exc)
         with transaction.atomic():
@@ -64,7 +62,7 @@ def dispatch_outbox_message(self, message_id: str):
         if message.status != OutboxStatus.FAILED:
             # Exponential backoff retry: 10s, 20s, 40s...
             countdown = 10 * (2 ** (message.retry_count - 1))
-            raise self.retry(exc=exc, countdown=countdown)
+            raise self.retry(exc=exc, countdown=countdown) from exc
 
 
 @shared_task

@@ -2,7 +2,6 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 
 @dataclass
@@ -11,7 +10,7 @@ class QuestionItem:
 
     id: int
     question_text: str
-    options: List[str]  # e.g., ['ক', 'খ', 'গ', 'ঘ']
+    options: list[str]  # e.g., ['ক', 'খ', 'গ', 'ঘ']
     correct_option_index: int  # 0 to 3
     explanation: str
     difficulty: str  # 'easy', 'medium', 'hard'
@@ -24,9 +23,9 @@ class QuestionGenerationResult:
     success: bool
     topic: str
     class_level: str
-    questions: List[QuestionItem] = field(default_factory=list)
+    questions: list[QuestionItem] = field(default_factory=list)
     provider: str = "mock"
-    error_message: Optional[str] = None
+    error_message: str | None = None
 
 
 @dataclass
@@ -35,10 +34,10 @@ class NoteAnalysisResult:
 
     success: bool
     summary: str
-    key_concepts: List[str] = field(default_factory=list)
-    suggested_questions: List[str] = field(default_factory=list)
+    key_concepts: list[str] = field(default_factory=list)
+    suggested_questions: list[str] = field(default_factory=list)
     provider: str = "mock"
-    error_message: Optional[str] = None
+    error_message: str | None = None
 
 
 class BaseAIProvider(ABC):
@@ -59,7 +58,7 @@ class BaseAIProvider(ABC):
     def analyze_note(
         self,
         note_text: str,
-        subject: Optional[str] = None,
+        subject: str | None = None,
     ) -> NoteAnalysisResult:
         """Extract structured summary, key concepts, and questions from lesson notes."""
         pass

@@ -1,6 +1,6 @@
 """S3 / Cloudflare R2 compatible storage adapter using boto3."""
 
-from typing import BinaryIO, Optional
+from typing import BinaryIO
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -13,11 +13,11 @@ class S3StorageAdapter(BaseStorageService):
 
     def __init__(
         self,
-        bucket_name: Optional[str] = None,
-        endpoint_url: Optional[str] = None,
-        region_name: Optional[str] = None,
-        access_key_id: Optional[str] = None,
-        secret_access_key: Optional[str] = None,
+        bucket_name: str | None = None,
+        endpoint_url: str | None = None,
+        region_name: str | None = None,
+        access_key_id: str | None = None,
+        secret_access_key: str | None = None,
     ):
         self.bucket_name = bucket_name or getattr(settings, "AWS_STORAGE_BUCKET_NAME", None)
         self.endpoint_url = endpoint_url or getattr(settings, "AWS_S3_ENDPOINT_URL", None)
@@ -61,7 +61,7 @@ class S3StorageAdapter(BaseStorageService):
         self,
         file_obj: BinaryIO,
         destination_path: str,
-        content_type: Optional[str] = None,
+        content_type: str | None = None,
     ) -> str:
         clean_key = destination_path.lstrip("/")
         extra_args = {}
@@ -80,7 +80,7 @@ class S3StorageAdapter(BaseStorageService):
         self,
         file_path: str,
         expires_in: int = 900,
-        download_name: Optional[str] = None,
+        download_name: str | None = None,
     ) -> str:
         clean_key = file_path.lstrip("/")
         params = {"Bucket": self.bucket_name, "Key": clean_key}

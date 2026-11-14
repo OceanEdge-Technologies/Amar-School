@@ -122,5 +122,5 @@ class DevAIPreviewViewTests(SimpleTestCase):
             data=json.dumps({"action": "generate_questions"}),
             content_type="application/json",
         )
-        with self.assertRaises(Exception):
-            dev_ai_preview_view(request)
+        response = dev_ai_preview_view(request)
+        self.assertEqual(response.status_code, 404)

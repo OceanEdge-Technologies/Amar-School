@@ -2,7 +2,8 @@
 
 import logging
 import uuid
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 from django.db import transaction
 from django.utils import timezone
@@ -12,10 +13,10 @@ from .models import OutboxMessage, OutboxStatus
 logger = logging.getLogger(__name__)
 
 # Registry mapping event_type string to callable handler
-_EVENT_HANDLERS: Dict[str, Callable[[OutboxMessage], Any]] = {}
+_EVENT_HANDLERS: dict[str, Callable[[OutboxMessage], Any]] = {}
 
 
-def register_outbox_handler(event_type: str, handler: Optional[Callable[[OutboxMessage], Any]] = None):
+def register_outbox_handler(event_type: str, handler: Callable[[OutboxMessage], Any] | None = None):
     """Register a handler for a given outbox event_type (can be used as decorator)."""
 
     def decorator(fn: Callable[[OutboxMessage], Any]):
@@ -27,7 +28,7 @@ def register_outbox_handler(event_type: str, handler: Optional[Callable[[OutboxM
     return decorator
 
 
-def get_outbox_handler(event_type: str) -> Optional[Callable[[OutboxMessage], Any]]:
+def get_outbox_handler(event_type: str) -> Callable[[OutboxMessage], Any] | None:
     """Retrieve registered handler for an event_type."""
     return _EVENT_HANDLERS.get(event_type)
 
@@ -35,9 +36,9 @@ def get_outbox_handler(event_type: str) -> Optional[Callable[[OutboxMessage], An
 def publish_outbox_event(
     institution_id: int,
     event_type: str,
-    payload: Dict[str, Any],
-    idempotency_key: Optional[str] = None,
-    scheduled_at: Optional[timezone.datetime] = None,
+    payload: dict[str, Any],
+    idempotency_key: str | None = None,
+    scheduled_at: timezone.datetime | None = None,
 ) -> OutboxMessage:
     """Atomically record an outbox event in the active DB transaction and trigger Celery on commit.
 

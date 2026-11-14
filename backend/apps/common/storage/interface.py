@@ -1,7 +1,7 @@
 """Abstract storage service interface."""
 
 from abc import ABC, abstractmethod
-from typing import BinaryIO, Optional
+from typing import BinaryIO
 
 
 class BaseStorageService(ABC):
@@ -12,7 +12,7 @@ class BaseStorageService(ABC):
         self,
         file_obj: BinaryIO,
         destination_path: str,
-        content_type: Optional[str] = None,
+        content_type: str | None = None,
     ) -> str:
         """Save a file stream to storage and return its canonical storage path."""
         pass
@@ -22,7 +22,7 @@ class BaseStorageService(ABC):
         self,
         file_path: str,
         expires_in: int = 900,
-        download_name: Optional[str] = None,
+        download_name: str | None = None,
     ) -> str:
         """Generate a time-limited presigned download URL."""
         pass
