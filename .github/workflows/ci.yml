@@ -98,7 +98,7 @@ jobs:
         run: python manage.py showmigrations
 
       - name: Run test suite
-        run: pytest
+        run: pytest --cov
 
   docker-build:
     name: Docker Container Build

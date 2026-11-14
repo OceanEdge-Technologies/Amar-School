@@ -88,12 +88,11 @@ All Python/Django commands are executed directly from inside `backend/`:
 python manage.py check
 python manage.py check_db
 
-# Run test suite
-pytest
+# Run test suite with coverage
+pytest --cov
 
-# Code quality & formatting
-ruff check .
-ruff format --check .
+# Code quality & formatting check (single command)
+ruff check . && ruff format --check .
 
 # Database migrations
 python manage.py migrate

@@ -65,12 +65,14 @@ Once `.venv` is activated:
 # Verify Django system check
 python manage.py check
 
-# Run automated test suite
-pytest
+# Run automated test suite (with coverage)
+pytest --cov
 
-# Lint and format checks
-ruff check .
-ruff format --check .
+# Lint and format checks (single command)
+ruff check . && ruff format --check .
+
+# Auto-fix linting issues & reformat code
+ruff check --fix . && ruff format .
 
 # Start development server
 python manage.py runserver
