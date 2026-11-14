@@ -138,6 +138,21 @@ class EnvironmentSettingsTests(SimpleTestCase):
                 importlib.reload(prod_settings)
             self.assertIn("cannot use SQLite", str(ctx.exception))
 
+    def test_production_rejects_missing_redis_broker_url(self):
+        """Production settings require REDIS_BROKER_URL."""
+        env_vars = {
+            "DJANGO_DEBUG": "False",
+            "DJANGO_SECRET_KEY": "a" * 50,
+            "DJANGO_ALLOWED_HOSTS": "school.example.com",
+            "DATABASE_URL": "postgres://user:pass@db:5432/production_db",
+        }
+        with mock.patch.dict(os.environ, env_vars, clear=True):
+            with self.assertRaises(ImproperlyConfigured) as ctx:
+                import config.settings.production as prod_settings
+
+                importlib.reload(prod_settings)
+            self.assertIn("REDIS_BROKER_URL", str(ctx.exception))
+
     def test_production_accepts_valid_configuration(self):
         """Production settings initialize properly with valid configuration and security headers."""
         env_vars = {
@@ -145,6 +160,8 @@ class EnvironmentSettingsTests(SimpleTestCase):
             "DJANGO_SECRET_KEY": "a" * 50,
             "DJANGO_ALLOWED_HOSTS": "school.example.com,api.school.example.com",
             "DATABASE_URL": "postgres://user:pass@db:5432/production_db",
+            "REDIS_BROKER_URL": "redis://broker:6379/0",
+            "STORAGE_BACKEND_TYPE": "local",
         }
         with mock.patch.dict(os.environ, env_vars, clear=True):
             import config.settings.production as prod_settings

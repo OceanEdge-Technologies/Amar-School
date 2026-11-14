@@ -23,3 +23,12 @@ class UrlRoutingSmokeTests(SimpleTestCase):
         """Verify unversioned or invalid API namespaces return HTTP 404."""
         response = self.client.get("/api/v2/")
         self.assertEqual(response.status_code, 404)
+
+    def test_v1_common_endpoints_resolve(self):
+        """Verify new common endpoints resolve correctly."""
+        self.assertEqual(reverse("v1:dev-messages"), "/api/v1/dev/messages/")
+        self.assertEqual(reverse("v1:dev-ai"), "/api/v1/dev/ai/")
+        self.assertEqual(
+            reverse("v1:private-media-download", kwargs={"file_path": "test.pdf"}),
+            "/api/v1/media/private/test.pdf",
+        )

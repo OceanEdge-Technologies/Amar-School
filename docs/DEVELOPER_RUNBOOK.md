@@ -2,7 +2,7 @@
 
 **Milestone:** M2 — Project Setup & Dev Environment  
 **Last Verified:** 2026-11-14  
-**Source of Truth:** Linear Architecture Specifications (D01–D12)
+**Source of Truth:** Linear Architecture Specifications (D01–D17; see [docs/DECISION_REGISTER.md](file:///home/samiul/Projects/Amar%20School/docs/DECISION_REGISTER.md))
 
 ---
 
@@ -10,9 +10,11 @@
 
 | Tool | Version Requirement | Purpose |
 | :--- | :--- | :--- |
-| **Docker & Docker Compose** | Docker 24+, Compose v2+ | Standard multi-container development environment (Backend + PostgreSQL 16) |
+| **Docker & Docker Compose** | Docker 24+, Compose v2+ | Multi-container development environment (Backend, PostgreSQL 16, Redis Broker & Cache, Celery) |
 | **Python** | 3.12.x (CPython) | Primary runtime for modular-monolith backend (required for host development) |
 | **PostgreSQL** | 16-alpine (containerized) | Primary relational database using binary `psycopg` (v3) driver |
+| **Redis** | 7-alpine (containerized) | Message broker (Port 6379) and cache/throttling (Port 6380) |
+| **Celery** | 5.4.0+ | Distributed asynchronous task queue and beat scheduler |
 | **Ruff** | 0.8.0+ | Fast Python linter and code formatter |
 | **pytest & pytest-cov** | 8.3.3 / 6.0.0 | Test runner and test coverage enforcement (`fail_under = 85`) |
 | **Git & GitHub CLI (`gh`)** | Git 2.40+, gh 2.40+ | Version control and Pull Request workflow |
@@ -31,7 +33,8 @@ Amar School/
 ├── backend/
 │   ├── .venv/                 # Canonical single virtual environment (gitignored)
 │   ├── apps/                  # Modular monolith applications
-│   │   └── api/               # Versioned API gateway, health checks, and tracing middleware
+│   │   ├── api/               # Versioned API gateway, health checks, and tracing middleware
+│   │   └── common/            # Common infrastructure & provider abstractions (outbox, storage, AI, mocks)
 │   ├── config/                # Django project settings
 │   │   ├── settings/
 │   │   │   ├── base.py        # Shared settings (Asia/Dhaka timezone, DRF, logging)
@@ -39,6 +42,7 @@ Amar School/
 │   │   │   ├── production.py  # Hardened security settings (strict env validation)
 │   │   │   └── testing.py     # Fast in-memory SQLite configuration
 │   │   ├── asgi.py            # ASGI application entrypoint
+│   │   ├── celery.py          # Celery application entrypoint
 │   │   ├── wsgi.py            # WSGI application entrypoint
 │   │   └── urls.py            # Root URL routing (/health/*, /api/v1/*, admin)
 │   ├── tests/                 # Integration, settings, database, and smoke test suites
@@ -48,6 +52,7 @@ Amar School/
 │   ├── requirements.txt       # Production dependencies
 │   └── requirements-dev.txt   # Development dependencies (pytest, ruff, pytest-cov)
 ├── docs/
+│   ├── DECISION_REGISTER.md   # Architectural Decision Register (D01–D17)
 │   └── DEVELOPER_RUNBOOK.md   # This runbook
 ├── docker-compose.yml         # Container orchestration (backend + PostgreSQL 16)
 ├── .env.example               # Environment variables template

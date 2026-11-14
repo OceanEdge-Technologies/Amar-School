@@ -20,3 +20,24 @@ DATABASES = {
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
 ]
+
+# Fast in-memory cache for test execution (avoids requiring live Redis server)
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "amar-school-test-cache",
+        "KEY_PREFIX": "as_test",
+    }
+}
+
+# Celery synchronous in-process test execution
+CELERY_TASK_ALWAYS_EAGER = True
+CELERY_TASK_EAGER_PROPAGATES = True
+
+# Deterministic zero-cost local test mocks
+STORAGE_BACKEND_TYPE = "local"
+SMS_PROVIDER_TYPE = "mock"
+AI_PROVIDER_TYPE = "mock"
+PUSH_PROVIDER_TYPE = "mock"
+EMAIL_BACKEND_TYPE = "locmem"
+

@@ -55,3 +55,21 @@ CSRF_COOKIE_SECURE = env.bool("DJANGO_CSRF_COOKIE_SECURE", default=True)  # noqa
 SECURE_HSTS_SECONDS = env.int("DJANGO_SECURE_HSTS_SECONDS", default=31536000)  # noqa: F405 # 1 year
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
+
+# Validate Redis configuration in production
+redis_broker_url = env("REDIS_BROKER_URL", default=None)  # noqa: F405
+if not redis_broker_url:
+    raise ImproperlyConfigured("REDIS_BROKER_URL environment variable is required in production.")
+
+# Validate Storage configuration in production
+if STORAGE_BACKEND_TYPE == "s3":  # noqa: F405
+    missing_s3_keys = [
+        key
+        for key in ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_STORAGE_BUCKET_NAME"]
+        if not env(key, default=None)  # noqa: F405
+    ]
+    if missing_s3_keys:
+        raise ImproperlyConfigured(
+            f"Production S3 storage requires: {', '.join(missing_s3_keys)}."
+        )
+
