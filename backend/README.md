@@ -165,3 +165,32 @@ The GitHub Actions workflow (`.github/workflows/ci.yml`) runs on all pushes and 
 1. **`lint`**: Validates code quality and PEP 8 formatting with `ruff`.
 2. **`test-and-migrations`**: Runs against an ephemeral PostgreSQL 16 service container, validating connection (`check_db`), migrations (`migrate`), drift detection (`makemigrations --check --dry-run`), and running the full pytest suite.
 3. **`docker-build`**: Builds the backend container image (`docker build`) and verifies container startup (`python manage.py check`).
+
+---
+
+## 5. Structured Logging & Health Checks
+
+Amar School backend implements environment-aware structured logging and standard orchestration health probes.
+
+### Health Check Endpoints
+
+| Endpoint | Purpose | External Dependencies | Success Status | Failure Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET /health/live` | Process Liveness | None (lightweight process probe) | `200 OK` | `503` (process stopped) |
+| `GET /health/ready` | Dependency Readiness | PostgreSQL 16 connectivity check | `200 OK` | `503 Service Unavailable` |
+
+*Note: Also accessible under `/api/v1/health/live` and `/api/v1/health/ready`.*
+
+**Security Guarantee:** Per D07 and D09, health endpoints **never** expose passwords, credentials, database hostnames, IP addresses, or internal error tracebacks.
+
+### Structured Logging & Sensitive Data Redaction
+
+1. **Request Tracing (`RequestIDMiddleware`):**
+   - Ingests or generates an `X-Request-ID` (UUID4).
+   - Injects `request_id` into Python `logging` context via `ContextVar` and `RequestIDFilter`.
+   - Propagates `X-Request-ID` on HTTP response headers.
+2. **Sensitive Value Masking (`SensitiveDataFilter`):**
+   - Automatically redacts passwords, tokens (`Bearer`, `Basic`), secret keys, and database connection strings before writing to standard streams.
+3. **Environment-Aware Formatters:**
+   - **Development (`DJANGO_DEBUG=True`):** Human-readable formatted console output: `[{asctime}] [{levelname}] [{name}] [request_id:{request_id}] {message}`.
+   - **Production:** Structured single-line JSON (`JSONFormatter`) for ingestion by log collectors.
