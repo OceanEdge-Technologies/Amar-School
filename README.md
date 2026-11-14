@@ -33,6 +33,8 @@ docker compose up -d
 #### 2. Verify Health
 ```bash
 docker compose ps
+curl http://127.0.0.1:8000/health/live
+curl http://127.0.0.1:8000/health/ready
 curl http://127.0.0.1:8000/api/v1/
 ```
 

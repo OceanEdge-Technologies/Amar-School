@@ -17,7 +17,11 @@ class ApiV1RootView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, *args, **kwargs):
-        request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+        request_id = getattr(
+            request,
+            "request_id",
+            request.headers.get("X-Request-ID", str(uuid.uuid4())),
+        )
         return Response(
             {
                 "data": {

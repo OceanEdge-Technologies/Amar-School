@@ -2,10 +2,15 @@
 
 from django.urls import path
 
+from .health import liveness_check, readiness_check
 from .views import ApiV1RootView
 
 app_name = "api_v1"
 
 urlpatterns = [
     path("", ApiV1RootView.as_view(), name="root"),
+    path("health/live", liveness_check, name="health-live"),
+    path("health/live/", liveness_check),
+    path("health/ready", readiness_check, name="health-ready"),
+    path("health/ready/", readiness_check),
 ]

@@ -17,8 +17,8 @@ COPY . /app
 
 EXPOSE 8000
 
-# Container liveness check on reserved versioned API root using Python standard library
+# Container liveness check on dedicated health endpoint using Python standard library
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/')" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')" || exit 1
 
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
