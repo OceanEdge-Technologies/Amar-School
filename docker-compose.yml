@@ -20,6 +20,34 @@ services:
       retries: 5
       start_period: 5s
 
+  redis_broker:
+    image: redis:7-alpine
+    container_name: amar_school_redis_broker
+    restart: unless-stopped
+    command: redis-server --appendonly yes --save 60 1 --maxmemory-policy noeviction
+    volumes:
+      - redis_broker_data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis_cache:
+    image: redis:7-alpine
+    container_name: amar_school_redis_cache
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ./backend
@@ -31,6 +59,8 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-amar_school_user}:${POSTGRES_PASSWORD:-amar_school_dev_password}@db:5432/${POSTGRES_DB:-amar_school_dev}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-amar-school-local-docker}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      REDIS_BROKER_URL: redis://redis_broker:6379/0
+      REDIS_CACHE_URL: redis://redis_cache:6379/1
     volumes:
       - ./backend:/app
     ports:
@@ -38,8 +68,55 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis_broker:
+        condition: service_healthy
+      redis_cache:
+        condition: service_healthy
     command: python manage.py runserver 0.0.0.0:8000
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: amar_school_celery_worker
+    restart: unless-stopped
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DATABASE_URL: postgres://${POSTGRES_USER:-amar_school_user}:${POSTGRES_PASSWORD:-amar_school_dev_password}@db:5432/${POSTGRES_DB:-amar_school_dev}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-amar-school-local-docker}
+      REDIS_BROKER_URL: redis://redis_broker:6379/0
+      REDIS_CACHE_URL: redis://redis_cache:6379/1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis_broker:
+        condition: service_healthy
+    command: celery -A config worker --concurrency=2 -l INFO -Q high_priority,default,bulk,batch
+
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: amar_school_celery_beat
+    restart: unless-stopped
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DATABASE_URL: postgres://${POSTGRES_USER:-amar_school_user}:${POSTGRES_PASSWORD:-amar_school_dev_password}@db:5432/${POSTGRES_DB:-amar_school_dev}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-amar-school-local-docker}
+      REDIS_BROKER_URL: redis://redis_broker:6379/0
+      REDIS_CACHE_URL: redis://redis_cache:6379/1
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis_broker:
+        condition: service_healthy
+    command: celery -A config beat -l INFO
 
 volumes:
   postgres_data:
+  redis_broker_data:
 

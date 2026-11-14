@@ -43,6 +43,7 @@ THIRD_PARTY_APPS = [
 
 LOCAL_APPS = [
     "apps.api.apps.ApiConfig",
+    "apps.common.apps.CommonConfig",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -192,3 +193,67 @@ LOGGING = {
         },
     },
 }
+
+# ------------------------------------------------------------------------------
+# Redis & Cache Configuration (Django 5 built-in RedisCache)
+# ------------------------------------------------------------------------------
+REDIS_CACHE_URL = env("REDIS_CACHE_URL", default="redis://127.0.0.1:6380/1")
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_CACHE_URL,
+        "KEY_PREFIX": "as",
+        "TIMEOUT": 300,
+    }
+}
+
+# ------------------------------------------------------------------------------
+# Celery Task Queue Configuration
+# ------------------------------------------------------------------------------
+CELERY_BROKER_URL = env("REDIS_BROKER_URL", default="redis://127.0.0.1:6379/0")
+CELERY_RESULT_BACKEND = env("REDIS_BROKER_URL", default="redis://127.0.0.1:6379/0")
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = False
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_TIME_LIMIT = 30 * 60  # 30 minutes
+CELERY_TASK_DEFAULT_QUEUE = "default"
+
+# Task routing across dedicated priority queues
+CELERY_TASK_ROUTES = {
+    "apps.common.outbox.tasks.dispatch_outbox_message": {"queue": "high_priority"},
+    "apps.common.outbox.tasks.sweep_pending_outbox_messages": {"queue": "default"},
+    "apps.common.notifications.tasks.*": {"queue": "bulk"},
+    "apps.common.ai.tasks.*": {"queue": "batch"},
+}
+
+# Periodic Beat Scheduler Configuration
+CELERY_BEAT_SCHEDULE = {
+    "sweep-pending-outbox-messages-every-minute": {
+        "task": "apps.common.outbox.tasks.sweep_pending_outbox_messages",
+        "schedule": 60.0,
+    },
+}
+
+# ------------------------------------------------------------------------------
+# Private Object Storage Configuration (Notes & Restricted Student Documents)
+# ------------------------------------------------------------------------------
+STORAGE_BACKEND_TYPE = env("STORAGE_BACKEND_TYPE", default="local")
+PRIVATE_MEDIA_ROOT = BASE_DIR / "private_media"
+PRIVATE_MEDIA_URL = "/api/v1/media/private/"
+
+# S3 / Cloudflare R2 Credentials (required when STORAGE_BACKEND_TYPE='s3')
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", default=None)
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", default=None)
+AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME", default=None)
+AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL", default=None)
+AWS_S3_REGION_NAME = env("AWS_S3_REGION_NAME", default="auto")
+AWS_QUERYSTRING_EXPIRE = 900  # 15 minutes presigned URL lifetime
+
+# ------------------------------------------------------------------------------
+# External Provider Abstractions & Zero-Cost Local Mocks
+# ------------------------------------------------------------------------------
+SMS_PROVIDER_TYPE = env("SMS_PROVIDER_TYPE", default="mock")
+EMAIL_BACKEND_TYPE = env("EMAIL_BACKEND_TYPE", default="console")
+PUSH_PROVIDER_TYPE = env("PUSH_PROVIDER_TYPE", default="mock")
+AI_PROVIDER_TYPE = env("AI_PROVIDER_TYPE", default="mock")

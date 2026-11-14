@@ -1,0 +1,94 @@
+# Amar School — Architecture Decision Register (ADR)
+
+**Repository:** `Amar-School`  
+**Current Milestone:** Milestone 2 Finalization (M2.9 / OCE-95) & Milestone 3 Preparation  
+**Last Updated:** 2026-11-14  
+
+---
+
+## Project Owner Approval (M2.9 / OCE-95)
+
+- **Approved By:** Project Owner  
+- **Approval Date:** 2026-11-14  
+- **Scope:** Milestone 2 Finalization (OCE-95 Foundation: Task Queues, Redis Topology, Storage, Outbox, and Zero-Cost Mocks)  
+- **Explicit Approvals:**
+  - **D13 (Approved):** Celery for background task processing across dedicated priority queues.
+  - **D14 (Approved):** Separate Redis roles for Celery broker (`noeviction`) and application cache (`allkeys-lru`).
+  - **D15 (Approved):** Storage abstraction supporting local development (HMAC-signed URLs) and private S3-compatible production storage. Defer actual cloud provider selection (AWS S3, Cloudflare R2, MinIO, etc.) until deployment.
+  - **D16 (Approved):** Transactional outbox pattern with background dispatch and periodic recovery sweeper.
+  - **D17 (Approved):** Zero-cost local mocks for SMS, push notifications, and AI during development.
+  - **Database Baseline (Re-affirmed):** Retain PostgreSQL 16 as the project's primary relational database with tenant scoping (`institution_id`).
+
+---
+
+## Index of Architecture Decisions
+
+| Decision ID | Linear Issue | Title | Status | Approval Date |
+| :--- | :--- | :--- | :--- | :--- |
+| **D01** | OCE-29 | Modular Monolith Architecture over Microservices | Approved | 2026-11-14 |
+| **D02** | OCE-29 | Core Tech Stack: Python 3.12, Django 5.1+, DRF | Approved | 2026-11-14 |
+| **D03** | OCE-31 | Single Shared PostgreSQL 16 with Centralized Tenant Scoping (`institution_id`) | Approved (Re-affirmed) | 2026-11-14 |
+| **D04** | OCE-29 | Redis as Cache, Broker, and Rate-Limiter Infrastructure | Approved | 2026-11-14 |
+| **D05** | OCE-30 | 12-Factor App Environment Configuration and Secrets Validation | Approved | 2026-11-14 |
+| **D06** | OCE-31 | Spec-Driven Development: No Premature Domain Tables Before Scheduled Milestone | Approved | 2026-11-14 |
+| **D07** | OCE-33 | Quality Assurance: Ruff Linting & Formatter, Pytest Coverage Threshold (>=85%) | Approved | 2026-11-14 |
+| **D08** | OCE-34 | Structured Observability: Request-ID Tracing, Health Probes & Sensitive Data Redaction | Approved | 2026-11-14 |
+| **D09** | OCE-29 | Containerized Multi-Service Local Development via Docker Compose | Approved | 2026-11-14 |
+| **D10** | OCE-32 | Automated GitHub Actions CI Matrix (Lint, Test-Migrations, Docker-Build) | Approved | 2026-11-14 |
+| **D11** | OCE-30 | Canonical Single Virtual Environment at `backend/.venv/` | Approved | 2026-11-14 |
+| **D12** | OCE-35 | Branch Naming (`feature/<issue-key>-<desc>`) and Pull Request Workflow | Approved | 2026-11-14 |
+| **D13** | OCE-95 | Asynchronous Task Execution via Celery and Redis Broker | Approved | 2026-11-14 |
+| **D14** | OCE-95 | Dual-Role Redis Topology & Multi-Tenant Key Namespacing | Approved | 2026-11-14 |
+| **D15** | OCE-95 | StorageService Abstraction & Pre-Signed Private Object Retrieval (Cloud Selection Deferred) | Approved | 2026-11-14 |
+| **D16** | OCE-95 | Hybrid Transactional Outbox Pattern for Zero Lost Jobs | Approved | 2026-11-14 |
+| **D17** | OCE-95 | Zero-Cost Local Development Mocks (SMS, Push, Email, Storage, AI) | Approved | 2026-11-14 |
+
+---
+
+## Detailed Records: Milestone 3 Foundation (OCE-95)
+
+### D13: Asynchronous Task Execution via Celery and Redis Broker
+- **Context:** Slow external operations (guardian attendance SMS broadcasts, result publication notifications, bulk CSV parsing, AI note analysis) must never block synchronous HTTP requests (PRD NFR-009, 8.3).
+- **Decision:** Adopt Celery with Redis as the message broker. Configure dedicated priority queues (`high_priority`, `default`, `bulk`, `batch`) and Celery Beat for periodic scheduled tasks.
+- **Consequences:**
+  - Standardized task decorators and failure-handling with exponential backoff.
+  - Requires worker supervision in production and Docker Compose (`celery_worker` and `celery_beat`).
+  - In unit tests (`pytest`), `CELERY_TASK_ALWAYS_EAGER = True` is used to maintain sub-second test execution without requiring a live broker.
+
+### D14: Dual-Role Redis Topology & Multi-Tenant Key Namespacing
+- **Context:** Redis serves both as a transient job broker (which must NEVER drop or evict tasks) and as an application cache / rate limiter (which requires LRU memory eviction when full).
+- **Decision:**
+  - In Docker Compose and production, provide isolated Redis service roles:
+    - Broker (`redis_broker` on port 6379): `noeviction` policy, persistence enabled (AOF/RDB).
+    - Cache & Throttles (`redis_cache` on port 6380): `maxmemory 256mb` and `allkeys-lru`.
+  - Enforce a strict multi-tenant key schema: `as:{env}:{tenant_id|global}:{domain}:{identifier}`.
+- **Consequences:** Eliminates the catastrophic risk of Celery tasks being dropped during cache memory pressure.
+
+### D15: StorageService Abstraction & Pre-Signed Private Object Retrieval
+- **Context:** Class notes and restricted student documents (birth registration, certificates) require secure, authorized storage. Public URLs are strictly prohibited (PRD FR-026, FR-029, FR-031, NFR-003).
+- **Decision:**
+  - Build an abstract `StorageService` interface.
+  - In production, implement S3-compatible adapter utilizing time-limited (15-minute) pre-signed GET URLs. Downloads are offloaded directly to the storage provider, conserving the 8 GB host's CPU and bandwidth.
+  - **Cloud Provider Deferral:** As approved by the project owner, the actual cloud provider selection (AWS S3, Cloudflare R2, MinIO, or Wasabi) is deferred until the deployment milestone. The `S3StorageAdapter` remains standard and compatible across all S3 APIs.
+  - In development, implement `LocalStorageAdapter` serving private files from a protected directory through signed HMAC URLs.
+- **Consequences:** Total provider portability (zero vendor lock-in) with enterprise-grade private document security.
+
+### D16: Hybrid Transactional Outbox Pattern for Zero Lost Jobs
+- **Context:** Publishing marks or saving attendance involves updating the database and sending SMS/push notifications. A dual-write hazard exists: database rollback after task dispatch creates phantom messages; broker failure after commit drops messages.
+- **Decision:**
+  - Implement an `OutboxMessage` model written in the same relational transaction as the business entity.
+  - Use `transaction.on_commit()` to trigger immediate asynchronous Celery dispatch under normal conditions (sub-second delivery).
+  - Use a periodic Celery Beat sweeper (running every 60s) to discover and dispatch any unfulfilled outbox entries caused by worker or process crashes.
+- **Consequences:** Ironclad at-least-once delivery guarantee satisfying PRD NFR-007, NFR-008, and Gate G-009.
+
+### D17: Zero-Cost Local Development Mocks
+- **Context:** Developers must be able to run and test the complete platform locally without cloud subscriptions, paid API keys, or credit cards (PRD 10, DATA-004).
+- **Decision:**
+  - Implement pluggable provider interfaces (`BaseSMSProvider`, `BaseEmailProvider`, `BasePushProvider`, `BaseAIProvider`).
+  - Provide zero-cost local mock adapters:
+    - SMS: Console/Database mock with inspectable REST endpoint (`/api/v1/dev/messages/`) and delivery status simulation.
+    - Email: Django console/locmem backend.
+    - Push: Mock push logger.
+    - Storage: Local protected disk adapter with signed tokens.
+    - AI: Deterministic Bangla mock provider generating realistic multiple-choice questions and note analysis fixtures without external network requests.
+- **Consequences:** 100% offline, zero-cloud-cost local development and deterministic CI testing.

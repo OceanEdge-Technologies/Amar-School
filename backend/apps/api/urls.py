@@ -1,6 +1,6 @@
 """URL routing for API v1."""
 
-from django.urls import path
+from django.urls import include, path
 
 from .health import liveness_check, readiness_check
 from .views import ApiV1RootView
@@ -13,4 +13,5 @@ urlpatterns = [
     path("health/live/", liveness_check),
     path("health/ready", readiness_check, name="health-ready"),
     path("health/ready/", readiness_check),
+    path("", include("apps.common.urls")),
 ]

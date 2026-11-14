@@ -18,11 +18,16 @@ backend/
 │   └── urls.py              # Root routing (/api/v1/)
 ├── apps/                    # Modular monolith domain applications
 │   ├── __init__.py
-│   └── api/                 # Versioned API entrypoint (/api/v1/)
-│       ├── apps.py
-│       ├── urls.py
-│       ├── views.py
-│       └── tests/
+│   ├── api/                 # Versioned API entrypoint (/api/v1/)
+│   │   ├── apps.py
+│   │   ├── urls.py
+│   │   ├── views.py
+│   │   └── tests/
+│   └── common/              # Common infrastructure & provider abstractions
+│       ├── ai/              # AI provider interface & deterministic Bangla mock
+│       ├── notifications/   # SMS, Email, Push providers & zero-cost mocks
+│       ├── outbox/          # Transactional outbox model & Celery dispatcher
+│       └── storage/         # StorageService interface, S3 & signed local disk adapters
 ├── tests/                   # Top-level integration & settings tests
 ├── Dockerfile               # Development container image
 ├── manage.py
