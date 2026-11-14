@@ -1,0 +1,51 @@
+[project]
+name = "amar-school-backend"
+version = "0.1.0"
+description = "Backend for Amar School management system (modular monolith)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "Django==5.1.3",
+    "djangorestframework==3.15.2",
+    "django-cors-headers==4.6.0",
+    "django-environ==0.11.2",
+    "psycopg[binary]==3.2.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.3",
+    "pytest-django==4.9.0",
+    "ruff==0.8.0",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.testing"
+python_files = ["test_*.py", "*_test.py"]
+testpaths = ["apps", "tests"]
+addopts = "--strict-markers --no-migrations"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = [
+    ".git",
+    ".venv",
+    "__pycache__",
+    "migrations",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501",  # line length handled by formatter
+]
+

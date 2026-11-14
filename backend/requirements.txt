@@ -1,0 +1,8 @@
+# Pinned core production dependencies for Amar School backend
+# Python 3.12+
+Django==5.1.3
+djangorestframework==3.15.2
+django-cors-headers==4.6.0
+django-environ==0.11.2
+psycopg[binary]==3.2.3
+
