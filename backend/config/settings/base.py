@@ -1,18 +1,25 @@
 """Base settings for Amar School modular monolith."""
 
+import os
 from pathlib import Path
 
 import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+REPO_ROOT = BASE_DIR.parent
 
 env = environ.Env()
 
-# Take environment variables from .env file if present
-env_file = BASE_DIR / ".env"
-if env_file.exists():
+# Look for .env file at specified path, repo root, or backend root
+env_file = os.getenv("ENV_FILE")
+if env_file and Path(env_file).exists():
     environ.Env.read_env(env_file)
+else:
+    for candidate in [REPO_ROOT / ".env", BASE_DIR / ".env"]:
+        if candidate.exists():
+            environ.Env.read_env(candidate)
 
+# Safe default for base/dev, overridden or validated in environment-specific settings
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="django-insecure-bootstrap-key-for-dev-only")
 
 DEBUG = False

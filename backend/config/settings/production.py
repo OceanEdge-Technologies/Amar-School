@@ -1,16 +1,57 @@
-"""Production settings placeholder for Amar School."""
+"""Production settings for Amar School."""
+
+from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
 
+# Strictly enforce DEBUG=False in production
+if env.bool("DJANGO_DEBUG", default=False):  # noqa: F405
+    raise ImproperlyConfigured(
+        "DJANGO_DEBUG must be False in production environments. "
+        "Never run production with debug mode enabled."
+    )
 DEBUG = False
 
-SECRET_KEY = env("DJANGO_SECRET_KEY")  # noqa: F405
-ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS")  # noqa: F405
+# Validate SECRET_KEY
+secret_key = env("DJANGO_SECRET_KEY", default=None)  # noqa: F405
+if not secret_key:
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY environment variable is required in production.")
+if secret_key.startswith("django-insecure-") or len(secret_key) < 50:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY in production must be a secure, non-default key "
+        "with at least 50 characters."
+    )
+SECRET_KEY = secret_key
 
-# Security hardening
+# Validate ALLOWED_HOSTS
+allowed_hosts = env.list("DJANGO_ALLOWED_HOSTS", default=[])  # noqa: F405
+if not allowed_hosts:
+    raise ImproperlyConfigured(
+        "DJANGO_ALLOWED_HOSTS environment variable is required in production."
+    )
+if "*" in allowed_hosts:
+    raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS cannot contain wildcard '*' in production.")
+ALLOWED_HOSTS = allowed_hosts
+
+# Validate DATABASE_URL (must be PostgreSQL in production)
+database_url = env("DATABASE_URL", default=None)  # noqa: F405
+if not database_url:
+    raise ImproperlyConfigured("DATABASE_URL environment variable is required in production.")
+DATABASES = {"default": env.db("DATABASE_URL")}  # noqa: F405
+db_engine = DATABASES["default"].get("ENGINE", "")
+if "sqlite" in db_engine:
+    raise ImproperlyConfigured(
+        "Production database cannot use SQLite. "
+        "A valid PostgreSQL DATABASE_URL must be configured."
+    )
+
+# Security hardening headers and cookies
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_SSL_REDIRECT = env.bool("DJANGO_SECURE_SSL_REDIRECT", default=True)  # noqa: F405
 SESSION_COOKIE_SECURE = env.bool("DJANGO_SESSION_COOKIE_SECURE", default=True)  # noqa: F405
 CSRF_COOKIE_SECURE = env.bool("DJANGO_CSRF_COOKIE_SECURE", default=True)  # noqa: F405
+SECURE_HSTS_SECONDS = env.int("DJANGO_SECURE_HSTS_SECONDS", default=31536000)  # noqa: F405 # 1 year
+SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+SECURE_HSTS_PRELOAD = True
