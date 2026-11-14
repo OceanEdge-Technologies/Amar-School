@@ -30,74 +30,54 @@ backend/
 └── requirements-dev.txt     # Development and test dependencies
 ```
 
-## Running with Docker (Recommended)
+---
+
+## 1. Running with Docker (Recommended)
 
 From the repository root:
 ```bash
 docker compose up -d
 ```
-Visit http://127.0.0.1:8000/api/v1/
+* Backend API: http://127.0.0.1:8000/api/v1/
+* PostgreSQL: `127.0.0.1:5432`
+
+Run checks inside container:
+```bash
+docker compose exec backend python manage.py check --database default
+docker compose exec backend pytest
+```
 
 ---
 
-## Local Development (Direct Environment)
+## 2. Local Host Development (Root `.venv`)
 
-### 1. Prerequisites
-* Python 3.12+
-* `uv` (recommended) or standard `python3 -m venv`
+The standard repository virtual environment is located at the project root (`.venv`).
 
-### 2. Setup Virtual Environment
-From repository root:
+### Setup from Repository Root
 ```bash
+# Create and activate root virtual environment
 uv venv --python 3.12 .venv
 source .venv/bin/activate
+
+# Install development dependencies
 uv pip install -r backend/requirements-dev.txt
 ```
-*(Alternatively, create `.venv` inside `backend/` using `cd backend && uv venv --python 3.12 .venv && source .venv/bin/activate && uv pip install -r requirements-dev.txt`)*
 
-### 3. Verify System Configuration
-From repository root:
+### Verification & Testing
+Once activated:
 ```bash
-.venv/bin/python backend/manage.py check
-```
-Or from `backend/`:
-```bash
-cd backend
-python manage.py check
-```
+# Verify Django system check
+python backend/manage.py check
 
-### 4. Run Automated Tests
-From repository root:
-```bash
-.venv/bin/pytest backend
-```
-Or from `backend/`:
-```bash
-cd backend
-pytest
+# Run automated tests
+pytest backend
+
+# Lint and format checks
+ruff check backend
+ruff format --check backend
+
+# Start local development server
+python backend/manage.py runserver
 ```
 
-### 5. Run Linter & Formatter
-```bash
-.venv/bin/ruff check backend
-.venv/bin/ruff format --check backend
-```
-
-### 6. Run Local Development Server
-```bash
-cd backend
-python manage.py runserver
-```
-Visit http://127.0.0.1:8000/api/v1/ to view the API v1 entry point:
-```json
-{
-  "data": {
-    "name": "Amar School API",
-    "version": "v1",
-    "status": "active"
-  },
-  "meta": {
-    "request_id": "..."
-  }
-}
-```
+*(Note: If working directly inside the `backend/` directory with the virtual environment activated, you can also run `python manage.py check`, `pytest`, and `ruff check .` directly).*
