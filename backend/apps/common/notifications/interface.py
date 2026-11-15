@@ -11,10 +11,13 @@ class SMSDeliveryResult:
 
     success: bool
     message_id: str
-    status: str  # 'DELIVERED', 'QUEUED', 'FAILED'
+    status: str  # 'DELIVERED', 'QUEUED', 'FAILED', 'REJECTED'
     provider: str
     raw_response: dict[str, Any] = field(default_factory=dict)
     error_message: str | None = None
+    error_code: str | None = None
+    parts_count: int = 1
+    cost_estimate: float | None = None
 
 
 class BaseSMSProvider(ABC):
@@ -27,6 +30,7 @@ class BaseSMSProvider(ABC):
         message_text: str,
         institution_id: int | None = None,
         sender_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> SMSDeliveryResult:
         """Send a single SMS message."""
         pass
@@ -38,6 +42,7 @@ class BaseSMSProvider(ABC):
         message_text: str,
         institution_id: int | None = None,
         sender_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> list[SMSDeliveryResult]:
         """Send a message to multiple recipients in a batch."""
         pass

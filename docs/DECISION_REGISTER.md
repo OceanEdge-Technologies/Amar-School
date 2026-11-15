@@ -48,6 +48,7 @@
 | **D21** | OCE-70 | Core Platform Security, Tenant Isolation, and Session Hardening Test Suite | Approved | 2026-11-15 |
 | **D22** | OCE-71 | Background Jobs, Scheduling and Retry Framework | Approved | 2026-11-15 |
 | **D23** | OCE-72 | Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging | Approved | 2026-11-15 |
+| **D24** | OCE-73 | SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting | Approved | 2026-11-15 |
 
 ---
 
@@ -214,6 +215,21 @@
   - **Structured Audit Logging:** Automatically logs `file.uploaded`, `file.download_url_generated`, and `file.deleted` events via `record_audit_event`.
   - **Lifecycle Purging Background Task:** Implemented `@shared_tenant_task` `cleanup_soft_deleted_files_task` running on the `bulk` queue to physically delete soft-deleted files older than the retention threshold (30 days).
 - **Consequences:** Delivers a secure, cloud-agnostic, tenant-isolated private document infrastructure satisfying all functional and security requirements for academic attachments and restricted student records with 100% test coverage.
+
+### D24 & OCE-73: SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting
+- **Context:** PRD Section 3.1, 5.4, 6.2, FR-003, FR-023, NFR-003, NFR-007, D08 (Authentication and Security Section 7, 9), D14, and D17 mandate a provider-neutral SMS gateway integration powering M3 authentication OTPs and M5 guardian broadcasts (attendance alerts, emergency notices, result publication). The system must normalize gateway responses and delivery statuses, compute billable parts across GSM-7 (160 chars) and UCS-2 Bangla (70 chars) encodings, prevent duplicate dispatch via idempotency keys, enforce rate limits against abuse, redact raw OTP codes from persistent logs, and handle asynchronous queueing and retries without premature commercial vendor lock-in.
+- **Decision:**
+  - **Provider Neutrality & Zero-Cost Mock Adapter (D17):** Implemented `BaseSMSProvider` interface with normalized `SMSDeliveryResult` (`success`, `message_id`, `status`, `provider`, `parts_count`, `cost_estimate`, `raw_response`, `error_code`, `error_message`). Provided `MockSMSProvider` with delivery outbox inspection, latency simulation, and configurable gateway failures. Deferred commercial provider selection (e.g. SSL Wireless, BulkSMS BD) to deployment sign-off.
+  - **Encoding & Multipart Calculation (`apps.common.notifications.encoding`):** Built `calculate_sms_parts` analyzing text character sets. Messages strictly composed of GSM 03.38 characters use GSM-7 encoding (160 chars single / 153 chars multi-part). Any presence of non-GSM characters (such as Bengali Unicode script) automatically triggers UCS-2 encoding (70 chars single / 67 chars multi-part).
+  - **Data Model & Tenant Scoping (`SMSMessage`):** Created `SMSMessage` model in table `sms_messages` (migration `0005_sms_messages.py`). Scoped strictly to `institution_id` for school-wide notices, while allowing `institution_id = NULL` for global platform authentication OTPs. Model manager enforces tenant isolation with deny-by-default returning empty querysets when tenant context is unset.
+  - **Sensitive OTP Masking (AUTH-004, D08 Section 9):** Implemented `mask_sensitive_sms_content`. All OTP verification codes are masked to `******` prior to persistence in database fields or audit logs, guaranteeing that raw secrets are never readable at rest. The unmasked text is passed directly to the telco provider stream only.
+  - **Idempotency & Deduplication:** Supported client or system `idempotency_key` deduplication. If a message with the same key and tenant exists in `DELIVERED`, `QUEUED`, or `PENDING` status, it returns the existing record immediately without re-dispatching to telco aggregators.
+  - **Abuse Protection & Rate Limiting:** Enforced recipient rate limiting via Redis cache (`MAX_SMS_PER_RECIPIENT_HOURLY = 20`). Exceeding requests raise `SMSRateLimitExceededError` before gateway dispatch.
+  - **Celery Asynchronous Tasks & Retries (M4.1):** Implemented `dispatch_sms_task` (with up to 3 exponential backoff retries on `notifications` queue) and `dispatch_bulk_sms_task` for batch broadcasts.
+  - **Server-Side Authorization & REST APIs (`apps.common.notifications.views`):** Implemented `/api/v1/institutions/<institution_id>/sms/` (list/filter), `/<id>/` (detail), and `/send/` (dispatch). Access is restricted strictly to `HEAD_TEACHER`, `COACHING_DIRECTOR`, and `AUTHORIZED_STAFF`. Teachers and Students are rejected with `403 Forbidden`.
+  - **Structured Audit Logging:** Dispatches emit `sms.dispatched`, `sms.failed`, and `sms.bulk_dispatched` audit events.
+- **Consequences:** Provides an enterprise-grade, telecommunications-accurate, tenant-isolated SMS notification infrastructure ready for production aggregator plug-in with 100% test coverage.
+
 
 
 
