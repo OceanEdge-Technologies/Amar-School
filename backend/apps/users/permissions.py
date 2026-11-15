@@ -85,6 +85,10 @@ class PermissionKey(StrEnum):
     # Memberships & Administration
     MEMBERSHIP_MANAGE = "membership.manage"
 
+    # Guardian Contacts & Recipient Identity (M3.6, OCE-68)
+    GUARDIAN_VIEW = "guardian.view"
+    GUARDIAN_MANAGE = "guardian.manage"
+
     # Platform Owner Subscription Plan Control (Isolated)
     PLAN_MANAGE = "plan.manage"
 
@@ -141,6 +145,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.RESULT_VIEW_PUBLISHED,  # Own published results only
         PermissionKey.NOTE_VIEW,  # Permitted class notes only
         PermissionKey.FEEDBACK_TEACHER_SUBMIT,  # Own teacher feedback
+        PermissionKey.GUARDIAN_VIEW,  # Own guardian contacts only
     },
     UserRole.TEACHER: {
         PermissionKey.STUDENT_RECORD_VIEW,  # Scoped to assigned classes/students
@@ -157,6 +162,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.NOTE_CREATE,  # Scoped notes creation
         PermissionKey.NOTE_VIEW,  # Scoped notes view
         PermissionKey.AI_TOOLS_USE,  # Premium plan entitlement required
+        PermissionKey.GUARDIAN_VIEW,  # View student guardian contacts
     },
     UserRole.HEAD_TEACHER: {
         PermissionKey.STUDENT_RECORD_VIEW,  # School-wide view
@@ -175,6 +181,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.CLASS_QUALITY_REVIEW_CREATE,  # Class-quality review
         PermissionKey.AI_TOOLS_USE,  # Premium plan entitlement required
         PermissionKey.MEMBERSHIP_MANAGE,  # Approve/reject memberships (DEC-07)
+        PermissionKey.GUARDIAN_VIEW,  # School-wide guardian contacts view
+        PermissionKey.GUARDIAN_MANAGE,  # Manage school guardian contacts
     },
     UserRole.COACHING_DIRECTOR: {
         PermissionKey.STUDENT_RECORD_VIEW,  # Coaching-center scope
@@ -189,11 +197,15 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.NOTE_VIEW,  # View coaching notes
         PermissionKey.AI_TOOLS_USE,  # Premium plan entitlement required
         PermissionKey.MEMBERSHIP_MANAGE,  # Manage coaching center memberships
+        PermissionKey.GUARDIAN_VIEW,  # Coaching-wide guardian contacts view
+        PermissionKey.GUARDIAN_MANAGE,  # Manage coaching guardian contacts
     },
     UserRole.AUTHORIZED_STAFF: {
         PermissionKey.STUDENT_DOCUMENT_VIEW,  # Confirmed: view restricted documents
         PermissionKey.STUDENT_DOCUMENT_UPLOAD,  # Confirmed: upload restricted documents
         PermissionKey.MEMBERSHIP_MANAGE,  # Confirmed: approve/reject memberships (DEC-07)
+        PermissionKey.GUARDIAN_VIEW,  # Confirmed: view guardian contacts
+        PermissionKey.GUARDIAN_MANAGE,  # Confirmed: manage guardian contacts
         # Note: Delete restricted documents is strictly NO for Authorized Staff (PERM-T012)
         # All other capabilities remain OPEN -> Denied by default (AUTHZ-001)
     },
@@ -637,6 +649,31 @@ def has_institution_permission(
             return is_teacher_in_scope(user, obj, academic_scope)
         return role in (UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR)
 
+    # 8.8 Guardian Contact Access & Management (M3.6, OCE-68, AUTHZ-009)
+    if perm_str == PermissionKey.GUARDIAN_VIEW:
+        if role == UserRole.STUDENT:
+            from apps.users.models import Guardian, StudentGuardian
+
+            if isinstance(obj, StudentGuardian):
+                return int(obj.student_id) == int(user.id)
+            if isinstance(obj, Guardian):
+                return StudentGuardian.objects.filter(
+                    institution=institution, student=user, guardian=obj
+                ).exists()
+            if isinstance(obj, User):
+                return int(obj.id) == int(user.id)
+            if hasattr(obj, "student_id") and obj.student_id is not None:
+                return int(obj.student_id) == int(user.id)
+            return False
+        return True
+
+    if perm_str == PermissionKey.GUARDIAN_MANAGE:
+        return role in (
+            UserRole.HEAD_TEACHER,
+            UserRole.COACHING_DIRECTOR,
+            UserRole.AUTHORIZED_STAFF,
+        )
+
     return True
 
 
@@ -664,6 +701,9 @@ class HasInstitutionPermission(BasePermission):
     def get_required_permission(self, request: Request, view: Any) -> str | PermissionKey:
         if self.required_permission:
             return self.required_permission
+        method_map = getattr(view, "method_permissions", None)
+        if method_map and request.method in method_map:
+            return method_map[request.method]
         view_perm = getattr(view, "required_permission", None)
         if view_perm:
             return view_perm

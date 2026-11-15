@@ -5,6 +5,9 @@ from django.urls import path
 from .views import (
     ApproveMembershipView,
     ChangePinView,
+    GuardianDetailView,
+    GuardianListCreateView,
+    GuardianLookupView,
     InstitutionMembershipDetailView,
     InstitutionMembershipListCreateView,
     LoginView,
@@ -18,6 +21,8 @@ from .views import (
     RegisterWithOTPView,
     RejectMembershipView,
     ResetPinView,
+    StudentGuardianDetailView,
+    StudentGuardianListCreateView,
     UserDetailView,
     UserListCreateView,
 )
@@ -61,5 +66,31 @@ urlpatterns = [
         "institutions/<str:institution_id>/memberships/<int:id>/reject/",
         RejectMembershipView.as_view(),
         name="membership-reject",
+    ),
+    # Guardian contacts and student-guardian links (M3.6, OCE-68)
+    path(
+        "institutions/<str:institution_id>/guardians/",
+        GuardianListCreateView.as_view(),
+        name="guardian-list-create",
+    ),
+    path(
+        "institutions/<str:institution_id>/guardians/lookup/",
+        GuardianLookupView.as_view(),
+        name="guardian-lookup",
+    ),
+    path(
+        "institutions/<str:institution_id>/guardians/<uuid:id>/",
+        GuardianDetailView.as_view(),
+        name="guardian-detail",
+    ),
+    path(
+        "institutions/<str:institution_id>/students/<int:student_id>/guardians/",
+        StudentGuardianListCreateView.as_view(),
+        name="student-guardian-list-create",
+    ),
+    path(
+        "institutions/<str:institution_id>/students/<int:student_id>/guardians/<uuid:guardian_id>/",
+        StudentGuardianDetailView.as_view(),
+        name="student-guardian-detail",
     ),
 ]

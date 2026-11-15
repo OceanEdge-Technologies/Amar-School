@@ -3,9 +3,12 @@
 from rest_framework import serializers
 
 from .models import (
+    Guardian,
+    GuardianRelationship,
     InstitutionMembership,
     MembershipStatus,
     OTPPurpose,
+    StudentGuardian,
     User,
     UserRole,
     UserStatus,
@@ -185,3 +188,105 @@ class LogoutSerializer(serializers.Serializer):
         max_length=1024, required=False, allow_blank=True, default=""
     )
     all_devices = serializers.BooleanField(required=False, default=False)
+
+
+# =============================================================================
+# Guardian Contacts & Student Links Serializers (M3.6, OCE-68)
+# =============================================================================
+
+
+class GuardianSerializer(serializers.ModelSerializer):
+    """Serializer for Guardian contact records (AUTHZ-009, BR-005)."""
+
+    institution_name = serializers.CharField(source="institution.name", read_only=True)
+
+    class Meta:
+        model = Guardian
+        fields = [
+            "id",
+            "institution",
+            "institution_name",
+            "name",
+            "phone_number",
+            "relationship_label",
+            "email",
+            "is_active",
+            "notes",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "institution", "institution_name", "created_at", "updated_at"]
+
+    def validate_phone_number(self, value):
+        return normalize_phone_number(value)
+
+
+class StudentGuardianSerializer(serializers.ModelSerializer):
+    """Serializer for StudentGuardian links."""
+
+    student_name = serializers.CharField(source="student.name", read_only=True)
+    student_phone = serializers.CharField(source="student.phone_number", read_only=True)
+    guardian_name = serializers.CharField(source="guardian.name", read_only=True)
+    guardian_phone = serializers.CharField(source="guardian.phone_number", read_only=True)
+    relationship_display = serializers.CharField(source="get_relationship_display", read_only=True)
+    guardian = GuardianSerializer(read_only=True)
+
+    class Meta:
+        model = StudentGuardian
+        fields = [
+            "id",
+            "institution",
+            "student",
+            "student_name",
+            "student_phone",
+            "guardian",
+            "guardian_name",
+            "guardian_phone",
+            "relationship",
+            "relationship_display",
+            "relationship_label",
+            "is_primary",
+            "can_receive_sms",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "institution",
+            "student",
+            "student_name",
+            "student_phone",
+            "guardian",
+            "guardian_name",
+            "guardian_phone",
+            "relationship_display",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class LinkStudentGuardianSerializer(serializers.Serializer):
+    """Serializer for linking a student to an existing guardian contact."""
+
+    guardian_id = serializers.UUIDField()
+    relationship = serializers.ChoiceField(
+        choices=GuardianRelationship.choices,
+        default=GuardianRelationship.LEGAL_GUARDIAN,
+    )
+    relationship_label = serializers.CharField(
+        max_length=50, required=False, allow_blank=True, default=""
+    )
+    is_primary = serializers.BooleanField(default=False)
+    can_receive_sms = serializers.BooleanField(default=True)
+
+
+class UpdateStudentGuardianLinkSerializer(serializers.Serializer):
+    """Serializer for updating relationship properties on a student-guardian link."""
+
+    relationship = serializers.ChoiceField(
+        choices=GuardianRelationship.choices,
+        required=False,
+    )
+    relationship_label = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    is_primary = serializers.BooleanField(required=False)
+    can_receive_sms = serializers.BooleanField(required=False)

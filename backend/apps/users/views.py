@@ -20,8 +20,17 @@ from .exceptions import (
     TokenExpiredError,
     TokenReplayError,
 )
-from .models import InstitutionMembership, MembershipStatus, User
+from .models import (
+    Guardian,
+    GuardianRelationship,
+    InstitutionMembership,
+    MembershipStatus,
+    StudentGuardian,
+    User,
+)
 from .permissions import (
+    HasInstitutionPermission,
+    PermissionKey,
     get_active_membership,
     get_institution_entitlements,
     get_institution_plan,
@@ -30,7 +39,9 @@ from .permissions import (
 from .serializers import (
     ChangePinSerializer,
     CreateInstitutionMembershipSerializer,
+    GuardianSerializer,
     InstitutionMembershipSerializer,
+    LinkStudentGuardianSerializer,
     LoginSerializer,
     LogoutSerializer,
     MembershipApprovalActionSerializer,
@@ -38,6 +49,8 @@ from .serializers import (
     OTPVerifySerializer,
     RegisterWithOTPSerializer,
     ResetPinSerializer,
+    StudentGuardianSerializer,
+    UpdateStudentGuardianLinkSerializer,
     UserRegistrationSerializer,
     UserSerializer,
 )
@@ -45,7 +58,10 @@ from .services import (
     add_institution_membership,
     approve_institution_membership,
     change_pin,
+    create_guardian,
     create_otp_challenge,
+    delete_guardian,
+    link_student_guardian,
     login_user,
     logout_session,
     refresh_token_session,
@@ -53,8 +69,12 @@ from .services import (
     register_user_with_otp,
     reject_institution_membership,
     reset_pin,
+    resolve_students_for_guardian_phone,
+    unlink_student_guardian,
     update_account_status,
+    update_guardian,
     update_membership_status,
+    update_student_guardian_link,
     verify_otp_challenge,
 )
 from .validators import normalize_phone_number
@@ -733,3 +753,221 @@ class MyPermissionsView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+# =============================================================================
+# Guardian Contacts & Student Link Views (M3.6, OCE-68)
+# =============================================================================
+
+
+class BaseTenantView(APIView):
+    """Base API view providing tenant context resolution from URL kwargs."""
+
+    def initial(self, request, *args, **kwargs):
+        inst_id = kwargs.get("institution_id")
+        if inst_id:
+            if str(inst_id).isdigit():
+                request.tenant = generics.get_object_or_404(Institution, id=int(inst_id))
+            else:
+                request.tenant = generics.get_object_or_404(Institution, code=inst_id)
+        super().initial(request, *args, **kwargs)
+
+
+class GuardianListCreateView(BaseTenantView):
+    """List or create guardian contacts scoped to an institution (M3.6, OCE-68)."""
+
+    permission_classes = [IsAuthenticated, HasInstitutionPermission]
+    method_permissions = {
+        "GET": PermissionKey.GUARDIAN_VIEW,
+        "POST": PermissionKey.GUARDIAN_MANAGE,
+    }
+
+    def get(self, request, institution_id):
+        inst = request.tenant
+        with tenant_context(inst.id):
+            qs = Guardian.objects.filter(institution=inst)
+            search = request.query_params.get("search")
+            if search:
+                from django.db.models import Q
+
+                qs = qs.filter(Q(name__icontains=search) | Q(phone_number__icontains=search))
+            phone = request.query_params.get("phone")
+            if phone:
+                qs = qs.filter(phone_number=normalize_phone_number(phone))
+            is_active = request.query_params.get("is_active")
+            if is_active is not None:
+                qs = qs.filter(is_active=is_active.lower() in ("true", "1"))
+
+            serializer = GuardianSerializer(qs, many=True)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def post(self, request, institution_id):
+        inst = request.tenant
+        serializer = GuardianSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            guardian = create_guardian(
+                institution=inst,
+                name=serializer.validated_data["name"],
+                phone_number=serializer.validated_data["phone_number"],
+                relationship_label=serializer.validated_data.get("relationship_label", ""),
+                email=serializer.validated_data.get("email", ""),
+                notes=serializer.validated_data.get("notes", ""),
+                is_active=serializer.validated_data.get("is_active", True),
+                actor=request.user,
+            )
+            return Response(GuardianSerializer(guardian).data, status=status.HTTP_201_CREATED)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class GuardianDetailView(BaseTenantView):
+    """Retrieve, update, or delete a guardian contact (M3.6, OCE-68)."""
+
+    permission_classes = [IsAuthenticated, HasInstitutionPermission]
+    method_permissions = {
+        "GET": PermissionKey.GUARDIAN_VIEW,
+        "PATCH": PermissionKey.GUARDIAN_MANAGE,
+        "PUT": PermissionKey.GUARDIAN_MANAGE,
+        "DELETE": PermissionKey.GUARDIAN_MANAGE,
+    }
+
+    def _get_guardian(self, request, id):
+        with tenant_context(request.tenant.id):
+            guardian = generics.get_object_or_404(Guardian, id=id, institution=request.tenant)
+            self.check_object_permissions(request, guardian)
+            return guardian
+
+    def get(self, request, institution_id, id):
+        guardian = self._get_guardian(request, id)
+        return Response(GuardianSerializer(guardian).data, status=status.HTTP_200_OK)
+
+    def patch(self, request, institution_id, id):
+        guardian = self._get_guardian(request, id)
+        try:
+            guardian = update_guardian(guardian, actor=request.user, **request.data)
+            return Response(GuardianSerializer(guardian).data, status=status.HTTP_200_OK)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, institution_id, id):
+        guardian = self._get_guardian(request, id)
+        delete_guardian(guardian, actor=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class StudentGuardianListCreateView(BaseTenantView):
+    """List or link guardian contacts for a student within an institution (M3.6, OCE-68)."""
+
+    permission_classes = [IsAuthenticated, HasInstitutionPermission]
+    method_permissions = {
+        "GET": PermissionKey.GUARDIAN_VIEW,
+        "POST": PermissionKey.GUARDIAN_MANAGE,
+    }
+
+    def get(self, request, institution_id, student_id):
+        inst = request.tenant
+        student = generics.get_object_or_404(User, id=student_id)
+        self.check_object_permissions(request, student)
+
+        with tenant_context(inst.id):
+            links = StudentGuardian.objects.filter(
+                institution=inst, student=student
+            ).select_related("student", "guardian")
+            return Response(
+                StudentGuardianSerializer(links, many=True).data, status=status.HTTP_200_OK
+            )
+
+    def post(self, request, institution_id, student_id):
+        inst = request.tenant
+        student = generics.get_object_or_404(User, id=student_id)
+        serializer = LinkStudentGuardianSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        guardian = generics.get_object_or_404(
+            Guardian, id=serializer.validated_data["guardian_id"], institution=inst
+        )
+
+        try:
+            link = link_student_guardian(
+                institution=inst,
+                student=student,
+                guardian=guardian,
+                relationship=serializer.validated_data.get(
+                    "relationship", GuardianRelationship.LEGAL_GUARDIAN
+                ),
+                relationship_label=serializer.validated_data.get("relationship_label", ""),
+                is_primary=serializer.validated_data.get("is_primary", False),
+                can_receive_sms=serializer.validated_data.get("can_receive_sms", True),
+                actor=request.user,
+            )
+            return Response(StudentGuardianSerializer(link).data, status=status.HTTP_201_CREATED)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class StudentGuardianDetailView(BaseTenantView):
+    """Update or unlink a student-guardian relationship (M3.6, OCE-68)."""
+
+    permission_classes = [IsAuthenticated, HasInstitutionPermission]
+    method_permissions = {
+        "GET": PermissionKey.GUARDIAN_VIEW,
+        "PATCH": PermissionKey.GUARDIAN_MANAGE,
+        "PUT": PermissionKey.GUARDIAN_MANAGE,
+        "DELETE": PermissionKey.GUARDIAN_MANAGE,
+    }
+
+    def _get_link(self, request, student_id, guardian_id):
+        with tenant_context(request.tenant.id):
+            link = generics.get_object_or_404(
+                StudentGuardian.objects.select_related("student", "guardian"),
+                institution=request.tenant,
+                student_id=student_id,
+                guardian_id=guardian_id,
+            )
+            self.check_object_permissions(request, link)
+            return link
+
+    def get(self, request, institution_id, student_id, guardian_id):
+        link = self._get_link(request, student_id, guardian_id)
+        return Response(StudentGuardianSerializer(link).data, status=status.HTTP_200_OK)
+
+    def patch(self, request, institution_id, student_id, guardian_id):
+        link = self._get_link(request, student_id, guardian_id)
+        serializer = UpdateStudentGuardianLinkSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            link = update_student_guardian_link(
+                link, actor=request.user, **serializer.validated_data
+            )
+            return Response(StudentGuardianSerializer(link).data, status=status.HTTP_200_OK)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, institution_id, student_id, guardian_id):
+        link = self._get_link(request, student_id, guardian_id)
+        unlink_student_guardian(request.tenant, link.student, link.guardian, actor=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class GuardianLookupView(BaseTenantView):
+    """Lookup guardians and linked students by phone number (M3.6, OCE-68)."""
+
+    permission_classes = [IsAuthenticated, HasInstitutionPermission]
+    required_permission = PermissionKey.GUARDIAN_VIEW
+
+    def get(self, request, institution_id):
+        phone = request.query_params.get("phone")
+        if not phone:
+            return Response(
+                {"error": "phone query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        results = resolve_students_for_guardian_phone(
+            institution_id=request.tenant.id,
+            phone_number=phone,
+        )
+        return Response(results, status=status.HTTP_200_OK)

@@ -356,3 +356,164 @@ class AuthSession(models.Model):
         if self.revoked_at is None:
             self.revoked_at = timezone.now()
             self.save(update_fields=["revoked_at"])
+
+
+class GuardianRelationship(models.TextChoices):
+    """Recognized guardian relationship types (M3.6, OCE-68)."""
+
+    FATHER = "FATHER", _("Father")
+    MOTHER = "MOTHER", _("Mother")
+    LEGAL_GUARDIAN = "LEGAL_GUARDIAN", _("Legal Guardian")
+    UNCLE = "UNCLE", _("Uncle")
+    AUNT = "AUNT", _("Aunt")
+    GRANDPARENT = "GRANDPARENT", _("Grandparent")
+    BROTHER = "BROTHER", _("Brother")
+    SISTER = "SISTER", _("Sister")
+    OTHER = "OTHER", _("Other")
+
+
+class Guardian(TenantScopedModel):
+    """Guardian contact record for student messaging and emergency contact (M3.6, OCE-68, D06 4.6).
+
+    Invariants:
+    - Guardians are contact records, NOT authenticated login users in Release One (AUTHZ-009, BR-005).
+    - No PIN, password, or login credentials.
+    - Phone number is validated in E.164 format (+8801XXXXXXXXX).
+    - Phone numbers are NOT unique globally or per-institution:
+      Multiple guardians or students may share a single phone number (shared household phone / siblings).
+    - Scoped strictly by institution_id (TenantScopedModel).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=200, db_index=True, verbose_name=_("Guardian Name"))
+    phone_number = models.CharField(
+        max_length=20,
+        db_index=True,
+        help_text=_("Normalized Bangladeshi phone number in E.164 format (+8801XXXXXXXXX)."),
+        verbose_name=_("Phone Number"),
+    )
+    relationship_label = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        help_text=_("Descriptive relationship label (e.g., 'Father', 'Chacha')."),
+        verbose_name=_("Relationship Label"),
+    )
+    email = models.EmailField(blank=True, default="", verbose_name=_("Email Address"))
+    is_active = models.BooleanField(default=True, verbose_name=_("Is Active"))
+    notes = models.TextField(blank=True, default="", verbose_name=_("Notes"))
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "guardians"
+        ordering = ["name"]
+        indexes = [
+            models.Index(fields=["institution", "phone_number"], name="idx_guard_inst_phone"),
+            models.Index(fields=["institution", "name"], name="idx_guard_inst_name"),
+            models.Index(fields=["institution", "is_active"], name="idx_guard_inst_active"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.phone_number})"
+
+    def clean(self):
+        super().clean()
+        if self.phone_number:
+            self.phone_number = normalize_phone_number(self.phone_number)
+
+
+class StudentGuardian(TenantScopedModel):
+    """M:N relationship linking a student to a guardian contact within an institution (D06 Section 4.6).
+
+    Invariants:
+    - Scoped strictly by institution_id (TenantScopedModel).
+    - Both student and guardian must belong to the same institution.
+    - A student may have multiple guardians (e.g. Father, Mother).
+    - Multiple students (e.g. siblings) can link to the same guardian record.
+    - Exactly one primary guardian per student is recommended for single-recipient SMS.
+    - `can_receive_sms` controls SMS notification eligibility (PRD 5.4, 6.2).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    student = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="guardian_links",
+        verbose_name=_("Student"),
+    )
+    guardian = models.ForeignKey(
+        "users.Guardian",
+        on_delete=models.CASCADE,
+        related_name="student_links",
+        verbose_name=_("Guardian"),
+    )
+    relationship = models.CharField(
+        max_length=32,
+        choices=GuardianRelationship.choices,
+        default=GuardianRelationship.LEGAL_GUARDIAN,
+        verbose_name=_("Relationship Type"),
+    )
+    relationship_label = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        verbose_name=_("Specific Relationship Label"),
+    )
+    is_primary = models.BooleanField(
+        default=False,
+        help_text=_("Indicates whether this guardian is the primary contact for notifications."),
+        verbose_name=_("Is Primary Contact"),
+    )
+    can_receive_sms = models.BooleanField(
+        default=True,
+        help_text=_(
+            "Indicates whether this guardian contact is eligible to receive SMS notifications."
+        ),
+        verbose_name=_("Can Receive SMS"),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "student_guardians"
+        ordering = ["-is_primary", "created_at"]
+        unique_together = [["institution", "student", "guardian"]]
+        indexes = [
+            models.Index(fields=["institution", "student"], name="idx_stguard_inst_student"),
+            models.Index(fields=["institution", "guardian"], name="idx_stguard_inst_guardian"),
+            models.Index(
+                fields=["institution", "student", "is_primary"],
+                name="idx_stguard_inst_st_primary",
+            ),
+            models.Index(
+                fields=["institution", "can_receive_sms"],
+                name="idx_stguard_inst_sms",
+            ),
+        ]
+
+    def __str__(self):
+        return f"StudentGuardian(student={self.student_id}, guardian={self.guardian.name}, primary={self.is_primary})"
+
+    def clean(self):
+        super().clean()
+        from django.core.exceptions import ValidationError
+
+        if self.guardian_id and self.institution_id:
+            guardian = getattr(self, "guardian", None)
+            if guardian is None:
+                from apps.users.models import Guardian
+
+                guardian = Guardian.all_objects.filter(id=self.guardian_id).first()
+
+            if guardian and guardian.institution_id != self.institution_id:
+                raise ValidationError(
+                    _("Guardian must belong to the same institution as the student.")
+                )
+        if self.student_id and self.institution_id:
+            from apps.users.models import InstitutionMembership
+
+            if not InstitutionMembership.all_objects.filter(
+                institution_id=self.institution_id, user_id=self.student_id
+            ).exists():
+                raise ValidationError(_("Student must have a membership in this institution."))

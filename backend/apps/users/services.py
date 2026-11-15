@@ -1,6 +1,7 @@
 """Service layer for user identity, credentials, OTP verification, authentication, and membership lifecycle (OCE-64, OCE-65, OCE-66)."""
 
 import secrets
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -21,6 +22,9 @@ from .events import (
     log_account_locked,
     log_account_status_changed,
     log_all_sessions_revoked,
+    log_guardian_created,
+    log_guardian_deleted,
+    log_guardian_updated,
     log_login_failed,
     log_login_success,
     log_membership_approved,
@@ -33,6 +37,8 @@ from .events import (
     log_pin_changed,
     log_pin_reset,
     log_replay_attack_detected,
+    log_student_guardian_linked,
+    log_student_guardian_unlinked,
     log_token_refreshed,
     log_token_revoked,
     log_user_registered,
@@ -48,11 +54,14 @@ from .exceptions import (
 )
 from .models import (
     AuthSession,
+    Guardian,
+    GuardianRelationship,
     InstitutionMembership,
     MembershipStatus,
     OTPChallenge,
     OTPPurpose,
     OTPStatus,
+    StudentGuardian,
     User,
     UserRole,
     UserStatus,
@@ -893,3 +902,343 @@ def logout_session(
         if recent:
             recent.revoke()
             log_token_revoked(user, jti=recent.jti, reason="logout")
+
+
+# =============================================================================
+# Guardian Contacts, Relationships, and Recipient Resolution (M3.6, OCE-68)
+# =============================================================================
+
+
+@dataclass
+class GuardianRecipient:
+    """Recipient data contract for notification delivery (PRD 5.4, 6.2)."""
+
+    student_id: int
+    student_name: str
+    guardian_id: str
+    guardian_name: str
+    phone_number: str
+    relationship: str
+    relationship_label: str
+    is_primary: bool
+    can_receive_sms: bool
+
+
+@transaction.atomic
+def create_guardian(
+    institution: Institution,
+    name: str,
+    phone_number: str,
+    relationship_label: str = "",
+    email: str = "",
+    notes: str = "",
+    is_active: bool = True,
+    actor: Any | None = None,
+) -> Guardian:
+    """Create a new guardian contact record scoped to an institution (M3.6, OCE-68).
+
+    Invariants:
+    - Guardians are contact records, NOT authenticated user accounts (BR-005, AUTHZ-009).
+    - Phone numbers are non-unique to accommodate shared household devices.
+    """
+    with tenant_context(institution.id):
+        normalized_phone = normalize_phone_number(phone_number)
+        guardian = Guardian(
+            institution=institution,
+            name=name.strip(),
+            phone_number=normalized_phone,
+            relationship_label=relationship_label.strip(),
+            email=email.strip(),
+            notes=notes.strip(),
+            is_active=is_active,
+        )
+        guardian.full_clean()
+        guardian.save()
+
+        log_guardian_created(guardian, actor=actor)
+        return guardian
+
+
+@transaction.atomic
+def update_guardian(guardian: Guardian, actor: Any | None = None, **fields: Any) -> Guardian:
+    """Update fields on a guardian contact record (M3.6, OCE-68)."""
+    with tenant_context(guardian.institution_id):
+        allowed_fields = {
+            "name",
+            "phone_number",
+            "relationship_label",
+            "email",
+            "notes",
+            "is_active",
+        }
+        updated_keys = []
+
+        for key, val in fields.items():
+            if key in allowed_fields:
+                if key == "phone_number" and val:
+                    val = normalize_phone_number(val)
+                elif isinstance(val, str):
+                    val = val.strip()
+                setattr(guardian, key, val)
+                updated_keys.append(key)
+
+        guardian.full_clean()
+        guardian.save()
+
+        log_guardian_updated(guardian, actor=actor, updated_fields=updated_keys)
+        return guardian
+
+
+@transaction.atomic
+def delete_guardian(guardian: Guardian, actor: Any | None = None) -> None:
+    """Delete a guardian contact record and cascade unlinks (M3.6, OCE-68)."""
+    with tenant_context(guardian.institution_id):
+        log_guardian_deleted(guardian, actor=actor)
+        guardian.delete()
+
+
+@transaction.atomic
+def link_student_guardian(
+    institution: Institution,
+    student: User | int,
+    guardian: Guardian | Any,
+    relationship: str = GuardianRelationship.LEGAL_GUARDIAN,
+    relationship_label: str = "",
+    is_primary: bool = False,
+    can_receive_sms: bool = True,
+    actor: Any | None = None,
+) -> StudentGuardian:
+    """Link a student to a guardian contact within an institution (M3.6, OCE-68).
+
+    Rules:
+    - Sibling support: multiple students can link to the same guardian contact.
+    - Multiple guardians: a student can have multiple contacts (e.g. father, mother).
+    - Primary designation: If is_primary=True, other guardians for this student are demoted.
+    - Cross-tenant validation: both student and guardian must belong to institution.
+    """
+    inst_id = institution.id if isinstance(institution, Institution) else int(institution)
+    with tenant_context(inst_id):
+        student_id = student.id if isinstance(student, User) else int(student)
+        guardian_id = guardian.id if isinstance(guardian, Guardian) else guardian
+
+        # Demote existing primary contacts if setting a new primary
+        if is_primary:
+            StudentGuardian.all_objects.filter(
+                institution_id=inst_id,
+                student_id=student_id,
+                is_primary=True,
+            ).update(is_primary=False)
+
+        student_guardian, created = StudentGuardian.all_objects.update_or_create(
+            institution_id=inst_id,
+            student_id=student_id,
+            guardian_id=guardian_id,
+            defaults={
+                "relationship": relationship,
+                "relationship_label": relationship_label.strip(),
+                "is_primary": is_primary,
+                "can_receive_sms": can_receive_sms,
+            },
+        )
+        student_guardian.full_clean()
+        student_guardian.save()
+
+        log_student_guardian_linked(student_guardian, actor=actor)
+        return student_guardian
+
+
+@transaction.atomic
+def update_student_guardian_link(
+    student_guardian: StudentGuardian,
+    actor: Any | None = None,
+    **fields: Any,
+) -> StudentGuardian:
+    """Update relationship properties or primary/SMS flags on a student-guardian link."""
+    with tenant_context(student_guardian.institution_id):
+        allowed_fields = {"relationship", "relationship_label", "is_primary", "can_receive_sms"}
+        is_primary = fields.get("is_primary")
+
+        if is_primary is True:
+            StudentGuardian.all_objects.filter(
+                institution_id=student_guardian.institution_id,
+                student_id=student_guardian.student_id,
+                is_primary=True,
+            ).exclude(id=student_guardian.id).update(is_primary=False)
+
+        for key, val in fields.items():
+            if key in allowed_fields:
+                if isinstance(val, str):
+                    val = val.strip()
+                setattr(student_guardian, key, val)
+
+        student_guardian.full_clean()
+        student_guardian.save()
+
+        log_student_guardian_linked(student_guardian, actor=actor)
+        return student_guardian
+
+
+@transaction.atomic
+def unlink_student_guardian(
+    institution: Institution,
+    student: User | int,
+    guardian: Guardian | Any,
+    actor: Any | None = None,
+) -> None:
+    """Unlink a student from a guardian contact within an institution."""
+    inst_id = institution.id if isinstance(institution, Institution) else int(institution)
+    with tenant_context(inst_id):
+        student_id = student.id if isinstance(student, User) else int(student)
+        guardian_id = guardian.id if isinstance(guardian, Guardian) else guardian
+
+        link = StudentGuardian.all_objects.filter(
+            institution_id=inst_id,
+            student_id=student_id,
+            guardian_id=guardian_id,
+        ).first()
+
+        if link:
+            log_student_guardian_unlinked(link, actor=actor)
+            link.delete()
+
+
+def resolve_guardian_recipients(
+    institution_id: int,
+    student_id: int,
+    only_sms_eligible: bool = True,
+    primary_only: bool = False,
+) -> list[GuardianRecipient]:
+    """Resolve notification recipients for a given student in an institution.
+
+    Features:
+    - Filters to active guardian contacts only.
+    - Honors SMS eligibility flag (`can_receive_sms`).
+    - If `primary_only=True`, prioritizes primary contact or falls back to first eligible contact.
+    """
+    with tenant_context(institution_id):
+        qs = StudentGuardian.all_objects.filter(
+            institution_id=institution_id,
+            student_id=student_id,
+            guardian__is_active=True,
+        ).select_related("student", "guardian")
+
+        if only_sms_eligible:
+            qs = qs.filter(can_receive_sms=True)
+
+        links = list(qs)
+        if not links:
+            return []
+
+        if primary_only:
+            primaries = [link for link in links if link.is_primary]
+            if primaries:
+                links = primaries
+            else:
+                # Fallback to first contact to prevent lost critical alerts
+                links = [links[0]]
+
+        return [
+            GuardianRecipient(
+                student_id=link.student_id,
+                student_name=link.student.name,
+                guardian_id=str(link.guardian.id),
+                guardian_name=link.guardian.name,
+                phone_number=link.guardian.phone_number,
+                relationship=link.relationship,
+                relationship_label=link.relationship_label or link.guardian.relationship_label,
+                is_primary=link.is_primary,
+                can_receive_sms=link.can_receive_sms,
+            )
+            for link in links
+        ]
+
+
+def resolve_students_for_guardian_phone(
+    institution_id: int,
+    phone_number: str,
+) -> list[dict[str, Any]]:
+    """Resolve all students linked to a guardian phone number in an institution (M3.6).
+
+    Directly addresses Bangladesh reality of siblings and shared household phones:
+    - Returns all students associated with that contact within the specified institution.
+    - Never leaks data across institutions (strict tenant isolation).
+    """
+    with tenant_context(institution_id):
+        normalized_phone = normalize_phone_number(phone_number)
+        links = (
+            StudentGuardian.all_objects.filter(
+                institution_id=institution_id,
+                guardian__phone_number=normalized_phone,
+                guardian__is_active=True,
+            )
+            .select_related("student", "guardian")
+            .order_by("student__name")
+        )
+
+        return [
+            {
+                "student_id": link.student_id,
+                "student_name": link.student.name,
+                "student_phone": link.student.phone_number,
+                "guardian_id": str(link.guardian_id),
+                "guardian_name": link.guardian.name,
+                "guardian_phone": link.guardian.phone_number,
+                "relationship": link.relationship,
+                "relationship_label": link.relationship_label or link.guardian.relationship_label,
+                "is_primary": link.is_primary,
+                "can_receive_sms": link.can_receive_sms,
+            }
+            for link in links
+        ]
+
+
+def resolve_all_guardian_recipients_for_students(
+    institution_id: int,
+    student_ids: list[int],
+    primary_only: bool = True,
+    only_sms_eligible: bool = True,
+) -> dict[int, list[GuardianRecipient]]:
+    """Batch recipient resolution for bulk messaging operations (PRD 5.4, 6.2)."""
+    with tenant_context(institution_id):
+        qs = StudentGuardian.all_objects.filter(
+            institution_id=institution_id,
+            student_id__in=student_ids,
+            guardian__is_active=True,
+        ).select_related("student", "guardian")
+
+        if only_sms_eligible:
+            qs = qs.filter(can_receive_sms=True)
+
+        grouped: dict[int, list[StudentGuardian]] = {}
+        for link in qs:
+            grouped.setdefault(link.student_id, []).append(link)
+
+        result: dict[int, list[GuardianRecipient]] = {}
+        for s_id in student_ids:
+            links = grouped.get(s_id, [])
+            if not links:
+                result[s_id] = []
+                continue
+
+            if primary_only:
+                primaries = [item for item in links if item.is_primary]
+                selected = primaries if primaries else [links[0]]
+            else:
+                selected = links
+
+            result[s_id] = [
+                GuardianRecipient(
+                    student_id=item.student_id,
+                    student_name=item.student.name,
+                    guardian_id=str(item.guardian.id),
+                    guardian_name=item.guardian.name,
+                    phone_number=item.guardian.phone_number,
+                    relationship=item.relationship,
+                    relationship_label=item.relationship_label or item.guardian.relationship_label,
+                    is_primary=item.is_primary,
+                    can_receive_sms=item.can_receive_sms,
+                )
+                for item in selected
+            ]
+
+        return result

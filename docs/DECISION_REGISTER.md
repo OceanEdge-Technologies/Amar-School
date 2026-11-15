@@ -43,6 +43,7 @@
 | **D16** | OCE-95 | Hybrid Transactional Outbox Pattern for Zero Lost Jobs | Approved | 2026-11-14 |
 | **D17** | OCE-95 | Zero-Cost Local Development Mocks (SMS, Push, Email, Storage, AI) | Approved | 2026-11-14 |
 | **D18** | OCE-67 | Server-Side Role, Permission, and Object-Level Authorization (D04 Matrix v1.0) | Approved | 2026-11-15 |
+| **D19** | OCE-68 | Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts | Approved | 2026-11-15 |
 
 ---
 
@@ -155,4 +156,17 @@
   - **Reusable DRF Permission Classes:** Provided `IsActiveTenantMember`, `HasInstitutionPermission`, `requires_permission()`, `requires_roles()`, `CanDecideStudentLeave`, `CanDecideTeacherLeave`, `CanPublishExamResult`, `CanManageRestrictedDocument`, and `IsSelfOrPrivileged`.
   - **Permission Introspection:** Added `GET /api/v1/auth/me/permissions/` returning active institution context, effective permissions, plan, and entitlements.
 - **Consequences:** Ironclad, centralized server-side authorization satisfying D04 specifications and test cases PERM-T001 through PERM-T020 with 100% test coverage.
+
+### D19 & OCE-68: Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts
+- **Context:** PRD Section 3.1, 5.4, 6.2, BR-005, AUTHZ-009, and D06 Section 4.6 mandate that in Release One, guardians do NOT have login accounts, credentials, or authenticated portals. Instead, guardians are contact records maintained by school administrators for delivery of SMS, attendance alerts, and exam results. In Bangladesh, households commonly share a single feature phone or smartphone across multiple siblings attending the same or different schools, or multiple guardians (father, mother) share a family phone. A phone number must never be assumed to uniquely identify a single student or individual.
+- **Decision:**
+  - **Contact Separation (BR-005, AUTHZ-009):** Implemented `Guardian` as a `TenantScopedModel` without PINs, passwords, or authentication endpoints. If a school teacher or staff member is also a guardian to their child, their `User` account and `Guardian` contact record remain completely decoupled.
+  - **Shared Phone & Non-Uniqueness:** `Guardian.phone_number` is normalized to E.164 (`+8801XXXXXXXXX`) but is explicitly NON-UNIQUE globally and per institution. Multiple guardians and students can share identical phone numbers.
+  - **Student-Guardian Linkage (`StudentGuardian`):** Implemented `StudentGuardian` as a `TenantScopedModel` capturing M:N relationships between students and guardians within a school. Enforces cross-tenant validation (both student and guardian must belong to the same institution). Supports multiple guardians per student (e.g. Father, Mother, Uncle) and multiple students per guardian (siblings).
+  - **Primary Contact & Notification Eligibility:** Each link carries an `is_primary` flag (with automatic demotion of other primary links for that student upon setting a new primary) and a `can_receive_sms` boolean to manage notification eligibility.
+  - **Recipient Resolution Engine:** Implemented `resolve_guardian_recipients` (single student notification recipient resolution with primary prioritization, fallback, and SMS filtering), `resolve_students_for_guardian_phone` (multi-student disambiguation within tenant), and `resolve_all_guardian_recipients_for_students` (batch resolution for bulk messaging).
+  - **Server-Side Authorization & REST APIs:** Exposes CRUD and lookup endpoints at `/api/v1/institutions/<institution_id>/guardians/`, `/students/<student_id>/guardians/`, and `/lookup/`. Secured with `PermissionKey.GUARDIAN_VIEW` and `PermissionKey.GUARDIAN_MANAGE`. Head Teachers, Coaching Directors, and Authorized Staff have full management rights; Teachers have view access; Students have view access restricted strictly to their own guardian contacts.
+  - **Structured Audit Logging:** Emits `guardian.created`, `guardian.updated`, `guardian.deleted`, `student_guardian.linked`, and `student_guardian.unlinked` audit log entries.
+- **Consequences:** Eliminates unauthorized guardian portal entry vectors, handles Bangladesh shared-phone realities natively, and establishes an airtight recipient resolution engine for future SMS notification broadcasts.
+
 
