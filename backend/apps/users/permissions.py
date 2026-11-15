@@ -92,6 +92,9 @@ class PermissionKey(StrEnum):
     # Platform Owner Subscription Plan Control (Isolated)
     PLAN_MANAGE = "plan.manage"
 
+    # Audit Logs (M3.7, OCE-69)
+    AUDIT_VIEW = "audit.view"
+
 
 class PlanEntitlement(StrEnum):
     """Subscription entitlements independent of role permissions (D04 Section 9)."""
@@ -183,6 +186,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.MEMBERSHIP_MANAGE,  # Approve/reject memberships (DEC-07)
         PermissionKey.GUARDIAN_VIEW,  # School-wide guardian contacts view
         PermissionKey.GUARDIAN_MANAGE,  # Manage school guardian contacts
+        PermissionKey.AUDIT_VIEW,  # View institution audit logs (M3.7, OCE-69)
     },
     UserRole.COACHING_DIRECTOR: {
         PermissionKey.STUDENT_RECORD_VIEW,  # Coaching-center scope
@@ -199,6 +203,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.MEMBERSHIP_MANAGE,  # Manage coaching center memberships
         PermissionKey.GUARDIAN_VIEW,  # Coaching-wide guardian contacts view
         PermissionKey.GUARDIAN_MANAGE,  # Manage coaching guardian contacts
+        PermissionKey.AUDIT_VIEW,  # View coaching audit logs (M3.7, OCE-69)
     },
     UserRole.AUTHORIZED_STAFF: {
         PermissionKey.STUDENT_DOCUMENT_VIEW,  # Confirmed: view restricted documents
@@ -206,6 +211,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.MEMBERSHIP_MANAGE,  # Confirmed: approve/reject memberships (DEC-07)
         PermissionKey.GUARDIAN_VIEW,  # Confirmed: view guardian contacts
         PermissionKey.GUARDIAN_MANAGE,  # Confirmed: manage guardian contacts
+        PermissionKey.AUDIT_VIEW,  # View institution audit logs (M3.7, OCE-69)
         # Note: Delete restricted documents is strictly NO for Authorized Staff (PERM-T012)
         # All other capabilities remain OPEN -> Denied by default (AUTHZ-001)
     },
