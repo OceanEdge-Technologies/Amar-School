@@ -50,6 +50,7 @@
 | **D23** | OCE-72 | Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging | Approved | 2026-11-15 |
 | **D24** | OCE-73 | SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting | Approved | 2026-11-15 |
 | **D25** | OCE-74 | Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens | Approved | 2026-11-15 |
+| **D26** | OCE-75 | Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts | Approved | 2026-11-15 |
 
 ---
 
@@ -246,6 +247,19 @@
   - **Administrative Broadcast Permissions (D18):** Implemented `/api/v1/institutions/<institution_id>/notifications/dispatch/` and deliveries listing endpoints. Access is restricted strictly to `HEAD_TEACHER`, `COACHING_DIRECTOR`, and `AUTHORIZED_STAFF`. Students and Teachers are rejected with `403 Forbidden`.
   - **Structured Audit Logging:** Dispatches emit `notification.device_registered`, `notification.device_deactivated`, and `notification.fan_out_dispatched` audit events.
 - **Consequences:** Delivers a complete, unified multi-channel alerting foundation for Amar School with 100% test coverage and zero cloud costs during local development.
+
+### D26 & OCE-75: Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts
+- **Context:** PRD Section 4, 10, NFR-003, NFR-007, SEC-001, SEC-006, D14, and D17 mandate a dedicated multi-tenant Redis application caching infrastructure strictly separated from the Celery job broker. The platform requires multi-tenant key namespacing, centralized TTL conventions, non-blocking pattern invalidation, strict prohibitions against caching credentials, OTPs, PINs, or private documents, and safe degradation guaranteeing that Redis outages never break core writes, HTTP requests, or transactional operations.
+- **Decision:**
+  - **Multi-Tenant Key Schema (D14):** Enforced `as:{env}:{tenant_id|global}:{domain}:{identifier}` across all caching operations via `build_tenant_cache_key`. Tenant ID is resolved from the active thread-local context or explicit caller parameter, with unscoped entries assigned to `global`.
+  - **Standardized TTL Conventions:** Enforced centralized TTL constants (`TTL_VERY_SHORT` = 60s, `TTL_SHORT` = 300s, `TTL_MEDIUM` = 1800s, `TTL_STANDARD` = 3600s, `TTL_LONG` = 86400s, `TTL_VERY_LONG` = 604800s).
+  - **Ironclad Sensitive Data Protection:** Prohibited caching under sensitive domains (`credentials`, `password`, `otps`, `pins`, `secrets`, `private_documents`, `private_files`) or keys containing prohibited fragments. Prohibited payload dictionaries with sensitive credential fields or raw binary blobs (> 1KB) by raising `SensitiveDataCacheError`. Allowed security rate-limiting prefixes under the `auth` domain (`lockout:`, `attempts:`) which store only boolean or count indicators.
+  - **Non-Blocking Invalidation Contracts:** Implemented `invalidate(domain, identifier, tenant_id)`, `invalidate_domain(domain, tenant_id)`, `invalidate_tenant(tenant_id)`, and `invalidate_pattern(pattern)`. Utilizes non-blocking Redis `SCAN` cursor iteration in production and dictionary matching in test environments.
+  - **Safe Degradation Layer:** Handled Redis connection, timeout, and operational errors within `CacheService`. Outages log structured warnings, increment telemetry metrics, and fall back safely without raising exceptions or breaking primary database transactions.
+  - **Decorators & Lifecycle Signals:** Provided `@cached_result` for service functions and `@cached_tenant_response` for DRF views (`X-Cache: HIT/MISS/BYPASS`). Provided automated signal hooks invalidating tenant caches upon `Institution` and `TenantScopedModel` changes.
+  - **Observability & Diagnostics:** Added dedicated `/health/cache` and `/api/v1/health/cache/` probes with live latency and telemetry counters. Updated `/health/ready` to report cache health while preserving 200 OK readiness under safe degradation. Provided `python manage.py check_cache` management command.
+- **Consequences:** Delivers a resilient, multi-tenant application caching architecture satisfying all PRD security and performance requirements with zero risk of dropping background jobs or caching private student data.
+
 
 
 
