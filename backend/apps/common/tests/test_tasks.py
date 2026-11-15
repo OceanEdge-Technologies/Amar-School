@@ -148,7 +148,7 @@ class TestTenantAwareTaskScoping:
     def test_task_raises_error_when_tenant_required_but_missing(self):
         clear_current_tenant()
         with pytest.raises(TenantContextMissingError):
-            sample_tenant_task.apply(args=["unscoped_data"])
+            sample_tenant_task.apply(args=["unscoped_data"], throw=True)
 
     def test_platform_task_runs_without_tenant(self):
         clear_current_tenant()
@@ -214,7 +214,8 @@ class TestTaskDeduplicationAndIdempotency:
                         "recipient": "01711000222",
                         "message": "Test duplicate",
                         "idempotency_key": "dup-key-1",
-                    }
+                    },
+                    throw=True,
                 )
 
 
@@ -274,7 +275,7 @@ class TestTaskFailureAndDeadLetterCapture:
         school = tasks_test_env["school"]
         with tenant_context(school.id):
             with pytest.raises(SoftTimeLimitExceeded):
-                soft_timeout_sample_task.apply()
+                soft_timeout_sample_task.apply(throw=True)
 
 
 @pytest.mark.django_db

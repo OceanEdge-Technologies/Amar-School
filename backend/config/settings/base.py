@@ -235,6 +235,7 @@ CELERY_TASK_REJECT_ON_WORKER_LOST = True  # Re-queue task if worker process term
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
+CELERY_TASK_EAGER_PROPAGATES = True
 
 # Task routing across dedicated priority queues
 CELERY_TASK_ROUTES = {
