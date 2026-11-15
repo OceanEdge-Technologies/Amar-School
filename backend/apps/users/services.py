@@ -1,4 +1,4 @@
-"""Service layer for user identity, credentials, OTP verification, and membership lifecycle (OCE-64, OCE-65)."""
+"""Service layer for user identity, credentials, OTP verification, authentication, and membership lifecycle (OCE-64, OCE-65, OCE-66)."""
 
 import secrets
 from datetime import timedelta
@@ -6,17 +6,23 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.notifications import get_sms_provider
+from apps.institutions.cache import build_tenant_cache_key
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution
 
 from .events import (
+    log_account_locked,
     log_account_status_changed,
+    log_all_sessions_revoked,
+    log_login_failed,
+    log_login_success,
     log_membership_approved,
     log_membership_created,
     log_membership_rejected,
@@ -26,9 +32,22 @@ from .events import (
     log_otp_verified,
     log_pin_changed,
     log_pin_reset,
+    log_replay_attack_detected,
+    log_token_refreshed,
+    log_token_revoked,
     log_user_registered,
 )
+from .exceptions import (
+    AccountInactiveError,
+    AccountLockedError,
+    AccountPendingError,
+    AuthenticationFailedError,
+    InvalidTokenError,
+    TokenExpiredError,
+    TokenReplayError,
+)
 from .models import (
+    AuthSession,
     InstitutionMembership,
     MembershipStatus,
     OTPChallenge,
@@ -37,6 +56,12 @@ from .models import (
     User,
     UserRole,
     UserStatus,
+)
+from .tokens import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    hash_token,
 )
 from .validators import normalize_phone_number, validate_pin_strength
 
@@ -82,6 +107,7 @@ def change_pin(user: User, old_pin: str, new_pin: str, actor: Any | None = None)
     user.set_pin(new_pin)
     user.save(update_fields=["password", "updated_at"])
 
+    revoke_all_user_sessions(user, reason="pin_changed")
     log_pin_changed(user, actor=actor)
 
 
@@ -92,6 +118,7 @@ def reset_pin(user: User, new_pin: str, actor: Any | None = None) -> None:
     user.set_pin(new_pin)
     user.save(update_fields=["password", "updated_at"])
 
+    revoke_all_user_sessions(user, reason="pin_reset")
     log_pin_reset(user, actor=actor)
 
 
@@ -108,6 +135,9 @@ def update_account_status(user: User, new_status: str, actor: Any | None = None)
     user.status = new_status
     user.is_active = new_status == UserStatus.ACTIVE
     user.save(update_fields=["status", "is_active", "updated_at"])
+
+    if new_status != UserStatus.ACTIVE:
+        revoke_all_user_sessions(user, reason="account_status_changed")
 
     log_account_status_changed(user, old_status=old_status, new_status=new_status, actor=actor)
     return user
@@ -554,6 +584,7 @@ def reset_pin_with_otp(
     user.set_pin(new_pin)
     user.save(update_fields=["password", "updated_at"])
 
+    revoke_all_user_sessions(user, reason="pin_reset_otp")
     log_pin_reset(user, actor=actor)
     return user
 
@@ -645,3 +676,220 @@ def reject_institution_membership(
 
     log_membership_rejected(membership, reason=reason, actor=actor)
     return membership
+
+
+def revoke_all_user_sessions(user: User, reason: str = "security_event") -> int:
+    """Revoke all active sessions for a user (AUTH-006, SEC-004, D08)."""
+    count = AuthSession.objects.filter(user=user, revoked_at__isnull=True).update(
+        revoked_at=timezone.now()
+    )
+    log_all_sessions_revoked(user, reason=reason)
+    return count
+
+
+def login_user(
+    phone_number: str,
+    pin: str,
+    ip_address: str | None = None,
+    user_agent: str = "",
+) -> dict:
+    """Authenticate user with phone number and PIN (AUTH-001, AUTH-005, SEC-001, SEC-006).
+
+    Enforces 30-minute lockout after 5 consecutive failed PIN attempts.
+    Returns short-lived access token, refresh token with rotation family, and membership context.
+    """
+    normalized_phone = normalize_phone_number(phone_number)
+
+    # 1. Lockout check (SEC-006: 30 minutes after 5 failed attempts)
+    lockout_key = build_tenant_cache_key("auth", f"lockout:{normalized_phone}", tenant_id=None)
+    attempts_key = build_tenant_cache_key("auth", f"attempts:{normalized_phone}", tenant_id=None)
+
+    if cache.get(lockout_key):
+        raise AccountLockedError(
+            _(
+                "Account is temporarily locked due to repeated failed login attempts. Please try again in 30 minutes."
+            )
+        )
+
+    # 2. Look up user account
+    user = User.objects.filter(phone_number=normalized_phone).first()
+
+    # 3. Verify credentials
+    if not user or not user.check_pin(pin):
+        max_attempts = getattr(settings, "AUTH_LOGIN_MAX_FAILED_ATTEMPTS", 5)
+        lockout_duration = getattr(settings, "AUTH_LOGIN_LOCKOUT_SECONDS", 1800)
+
+        attempts = cache.get(attempts_key, 0) + 1
+
+        if attempts >= max_attempts:
+            cache.set(lockout_key, True, timeout=lockout_duration)
+            cache.delete(attempts_key)
+            log_account_locked(normalized_phone, lockout_duration, ip_address=ip_address)
+            raise AccountLockedError(
+                _(
+                    "Account is temporarily locked due to repeated failed login attempts. Please try again in 30 minutes."
+                )
+            )
+
+        cache.set(attempts_key, attempts, timeout=lockout_duration)
+        log_login_failed(
+            normalized_phone,
+            reason="invalid_credentials",
+            ip_address=ip_address,
+            attempts_remaining=max_attempts - attempts,
+        )
+        raise AuthenticationFailedError(_("Invalid phone number or PIN."))
+
+    # 4. Check user status
+    if user.status == UserStatus.PENDING:
+        log_login_failed(normalized_phone, reason="account_pending", ip_address=ip_address)
+        raise AccountPendingError(
+            _("Your account registration is pending approval by an institution administrator.")
+        )
+
+    if user.status in (UserStatus.SUSPENDED, UserStatus.INACTIVE) or not user.is_active:
+        log_login_failed(normalized_phone, reason="account_inactive", ip_address=ip_address)
+        raise AccountInactiveError(_("This account is currently inactive or suspended."))
+
+    # 5. Clear failed attempts on successful authentication
+    cache.delete(attempts_key)
+    cache.delete(lockout_key)
+
+    # 6. Issue tokens & create session (AUTH-006, SEC-004, SEC-005)
+    access_token = create_access_token(user)
+    refresh_token, jti, family_id = create_refresh_token(user)
+
+    refresh_lifetime = getattr(settings, "AUTH_REFRESH_TOKEN_LIFETIME", 604800)
+    session = AuthSession.objects.create(
+        user=user,
+        jti=jti,
+        token_hash=hash_token(refresh_token),
+        family_id=family_id,
+        ip_address=ip_address,
+        user_agent=user_agent[:500] if user_agent else "",
+        expires_at=timezone.now() + timedelta(seconds=refresh_lifetime),
+    )
+
+    log_login_success(user, ip_address=ip_address, user_agent=user_agent)
+
+    # 7. Collect active memberships for multi-school context
+    memberships = (
+        InstitutionMembership.all_objects.filter(
+            user=user,
+            status=MembershipStatus.ACTIVE,
+        )
+        .select_related("institution")
+        .order_by("-is_primary", "institution__name")
+    )
+
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "Bearer",
+        "expires_in": getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900),
+        "user": user,
+        "memberships": memberships,
+        "session_id": str(session.id),
+    }
+
+
+def refresh_token_session(
+    refresh_token: str,
+    ip_address: str | None = None,
+    user_agent: str = "",
+) -> dict:
+    """Rotate and refresh access token with replay attack defense (SEC-004, D08)."""
+    try:
+        payload = decode_token(refresh_token, expected_type="refresh")
+    except TokenExpiredError as exc:
+        raise TokenExpiredError(_("Refresh token has expired.")) from exc
+    except InvalidTokenError as exc:
+        raise InvalidTokenError(_("Invalid refresh token.")) from exc
+
+    jti = payload.get("jti")
+
+    session = AuthSession.objects.filter(jti=jti).select_related("user").first()
+    if not session:
+        raise InvalidTokenError(_("Session not found for refresh token."))
+
+    # Replay attack defense: If rotated or revoked, revoke all sessions in the family
+    if session.revoked_at is not None or session.rotated_at is not None:
+        AuthSession.objects.filter(family_id=session.family_id, revoked_at__isnull=True).update(
+            revoked_at=timezone.now()
+        )
+        log_replay_attack_detected(session.user, jti=jti, ip_address=ip_address)
+        raise TokenReplayError(
+            _(
+                "Refresh token replay detected. All active sessions in this family have been revoked."
+            )
+        )
+
+    # Expiry verification
+    if session.expires_at <= timezone.now():
+        raise TokenExpiredError(_("Refresh token has expired."))
+
+    # Verify user eligibility
+    user = session.user
+    if not user.is_active or user.status != UserStatus.ACTIVE:
+        raise AccountInactiveError(_("User account is inactive or suspended."))
+
+    # Mark current session rotated
+    session.rotated_at = timezone.now()
+    session.save(update_fields=["rotated_at"])
+
+    # Issue new token pair within the same rotation family
+    new_access = create_access_token(user)
+    new_refresh, new_jti, _family_id = create_refresh_token(user, family_id=session.family_id)
+    refresh_lifetime = getattr(settings, "AUTH_REFRESH_TOKEN_LIFETIME", 604800)
+
+    AuthSession.objects.create(
+        user=user,
+        jti=new_jti,
+        token_hash=hash_token(new_refresh),
+        family_id=session.family_id,
+        ip_address=ip_address or session.ip_address,
+        user_agent=user_agent or session.user_agent,
+        expires_at=timezone.now() + timedelta(seconds=refresh_lifetime),
+    )
+
+    log_token_refreshed(user, jti=new_jti)
+
+    return {
+        "access_token": new_access,
+        "refresh_token": new_refresh,
+        "token_type": "Bearer",
+        "expires_in": getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900),
+    }
+
+
+def logout_session(
+    refresh_token: str | None = None,
+    user: User | None = None,
+    all_devices: bool = False,
+) -> None:
+    """Revoke session credentials upon user logout (SEC-004, D08)."""
+    if all_devices and user:
+        revoke_all_user_sessions(user, reason="logout_all_devices")
+        return
+
+    if refresh_token:
+        try:
+            payload = decode_token(refresh_token, expected_type="refresh", verify_expiration=False)
+            jti = payload.get("jti")
+            session = AuthSession.objects.filter(jti=jti, revoked_at__isnull=True).first()
+            if session:
+                session.revoke()
+                log_token_revoked(session.user, jti=jti, reason="logout")
+                return
+        except InvalidTokenError:
+            pass
+
+    if user:
+        recent = (
+            AuthSession.objects.filter(user=user, revoked_at__isnull=True)
+            .order_by("-created_at")
+            .first()
+        )
+        if recent:
+            recent.revoke()
+            log_token_revoked(user, jti=recent.jti, reason="logout")

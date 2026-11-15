@@ -295,3 +295,64 @@ class OTPChallenge(models.Model):
 
     def is_pending(self) -> bool:
         return self.status == OTPStatus.PENDING and not self.is_expired()
+
+
+class AuthSession(models.Model):
+    """Authenticated session and refresh token lifecycle (AUTH-006, SEC-004, SEC-005, D08).
+
+    Stores SHA-256 hash of refresh token secret to protect credentials at rest.
+    Enforces Refresh Token Rotation (RTR), family-based replay attack mitigation,
+    revocation, and multi-device sessions.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="auth_sessions",
+        verbose_name=_("User"),
+    )
+    jti = models.CharField(
+        max_length=64,
+        unique=True,
+        db_index=True,
+        help_text=_("Unique identifier for the current refresh token."),
+    )
+    token_hash = models.CharField(
+        max_length=128,
+        db_index=True,
+        help_text=_("SHA-256 hash of the refresh token secret."),
+    )
+    family_id = models.UUIDField(
+        default=uuid.uuid4,
+        db_index=True,
+        help_text=_("Token family UUID for rotation and replay attack mitigation."),
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    rotated_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "auth_sessions"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["user", "expires_at"], name="idx_auth_sess_user_exp"),
+            models.Index(fields=["family_id"], name="idx_auth_sess_family"),
+        ]
+
+    def __str__(self):
+        return f"AuthSession(user={self.user_id}, jti={self.jti[:8]}..., active={self.is_active})"
+
+    @property
+    def is_active(self) -> bool:
+        return (
+            self.revoked_at is None and self.rotated_at is None and self.expires_at > timezone.now()
+        )
+
+    def revoke(self) -> None:
+        if self.revoked_at is None:
+            self.revoked_at = timezone.now()
+            self.save(update_fields=["revoked_at"])

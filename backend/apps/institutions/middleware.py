@@ -54,6 +54,19 @@ class TenantMiddleware:
         user = getattr(request, "user", None)
         is_authenticated = bool(user and user.is_authenticated)
 
+        # Authenticate via TokenAuthentication if not already authenticated by session (AUTH-006)
+        if not is_authenticated:
+            try:
+                from apps.users.authentication import TokenAuthentication
+
+                auth_res = TokenAuthentication().authenticate(request)
+                if auth_res:
+                    user, _ = auth_res
+                    request.user = user
+                    is_authenticated = True
+            except Exception:
+                pass
+
         if requested_inst_id is not None:
             # 1. Verify existence of the requested institution
             try:
@@ -107,7 +120,11 @@ class TenantMiddleware:
             # If no header is passed, check if authenticated user has memberships
             if hasattr(user, "memberships"):
                 active_membership = (
-                    user.memberships.unscoped().filter(status=InstitutionStatus.ACTIVE).first()
+                    user.memberships.model.all_objects.filter(
+                        user=user, status=InstitutionStatus.ACTIVE
+                    )
+                    .order_by("-is_primary", "id")
+                    .first()
                 )
                 if active_membership:
                     tenant = active_membership.institution
