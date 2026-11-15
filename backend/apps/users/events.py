@@ -434,3 +434,116 @@ def log_permission_denied(
         reason,
         extra=payload,
     )
+
+
+def log_guardian_created(guardian: Any, actor: Any | None = None) -> None:
+    """Audit log creation of a guardian contact (M3.6, OCE-68)."""
+    payload = _build_audit_payload(
+        event_type="guardian.created",
+        actor=actor,
+        data={
+            "guardian_id": str(getattr(guardian, "id", "")),
+            "institution_id": getattr(guardian, "institution_id", None),
+            "guardian_name": getattr(guardian, "name", ""),
+            "phone_number": getattr(guardian, "phone_number", ""),
+        },
+    )
+    logger.info(
+        "Guardian created: id=%s inst=%s phone=%s name=%s",
+        getattr(guardian, "id", ""),
+        getattr(guardian, "institution_id", None),
+        getattr(guardian, "phone_number", ""),
+        getattr(guardian, "name", ""),
+        extra=payload,
+    )
+
+
+def log_guardian_updated(
+    guardian: Any, actor: Any | None = None, updated_fields: list[str] | None = None
+) -> None:
+    """Audit log update of a guardian contact (M3.6, OCE-68)."""
+    payload = _build_audit_payload(
+        event_type="guardian.updated",
+        actor=actor,
+        data={
+            "guardian_id": str(getattr(guardian, "id", "")),
+            "institution_id": getattr(guardian, "institution_id", None),
+            "phone_number": getattr(guardian, "phone_number", ""),
+            "updated_fields": updated_fields or [],
+        },
+    )
+    logger.info(
+        "Guardian updated: id=%s inst=%s fields=%s",
+        getattr(guardian, "id", ""),
+        getattr(guardian, "institution_id", None),
+        updated_fields,
+        extra=payload,
+    )
+
+
+def log_guardian_deleted(guardian: Any, actor: Any | None = None) -> None:
+    """Audit log deletion of a guardian contact (M3.6, OCE-68)."""
+    payload = _build_audit_payload(
+        event_type="guardian.deleted",
+        actor=actor,
+        data={
+            "guardian_id": str(getattr(guardian, "id", "")),
+            "institution_id": getattr(guardian, "institution_id", None),
+            "phone_number": getattr(guardian, "phone_number", ""),
+        },
+    )
+    logger.info(
+        "Guardian deleted: id=%s inst=%s phone=%s",
+        getattr(guardian, "id", ""),
+        getattr(guardian, "institution_id", None),
+        getattr(guardian, "phone_number", ""),
+        extra=payload,
+    )
+
+
+def log_student_guardian_linked(student_guardian: Any, actor: Any | None = None) -> None:
+    """Audit log linking of a student to a guardian contact (M3.6, OCE-68)."""
+    payload = _build_audit_payload(
+        event_type="student_guardian.linked",
+        actor=actor,
+        data={
+            "student_guardian_id": str(getattr(student_guardian, "id", "")),
+            "institution_id": getattr(student_guardian, "institution_id", None),
+            "student_id": getattr(student_guardian, "student_id", None),
+            "guardian_id": str(getattr(student_guardian, "guardian_id", "")),
+            "relationship": getattr(student_guardian, "relationship", ""),
+            "is_primary": getattr(student_guardian, "is_primary", False),
+            "can_receive_sms": getattr(student_guardian, "can_receive_sms", True),
+        },
+    )
+    logger.info(
+        "Student guardian linked: id=%s student=%s guardian=%s primary=%s sms=%s",
+        getattr(student_guardian, "id", ""),
+        getattr(student_guardian, "student_id", None),
+        getattr(student_guardian, "guardian_id", ""),
+        getattr(student_guardian, "is_primary", False),
+        getattr(student_guardian, "can_receive_sms", True),
+        extra=payload,
+    )
+
+
+def log_student_guardian_unlinked(student_guardian_or_data: Any, actor: Any | None = None) -> None:
+    """Audit log unlinking of a student from a guardian contact (M3.6, OCE-68)."""
+    sg = student_guardian_or_data
+    payload = _build_audit_payload(
+        event_type="student_guardian.unlinked",
+        actor=actor,
+        data={
+            "student_guardian_id": str(getattr(sg, "id", "")),
+            "institution_id": getattr(sg, "institution_id", None),
+            "student_id": getattr(sg, "student_id", None),
+            "guardian_id": str(getattr(sg, "guardian_id", "")),
+        },
+    )
+    logger.info(
+        "Student guardian unlinked: id=%s student=%s guardian=%s",
+        getattr(sg, "id", ""),
+        getattr(sg, "student_id", None),
+        getattr(sg, "guardian_id", ""),
+        extra=payload,
+    )
