@@ -21,6 +21,12 @@ from .exceptions import (
     TokenReplayError,
 )
 from .models import InstitutionMembership, MembershipStatus, User
+from .permissions import (
+    get_active_membership,
+    get_institution_entitlements,
+    get_institution_plan,
+    get_user_permissions,
+)
 from .serializers import (
     ChangePinSerializer,
     CreateInstitutionMembershipSerializer,
@@ -655,5 +661,75 @@ class MyMembershipsView(APIView):
         )
         return Response(
             InstitutionMembershipSerializer(memberships, many=True).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class MyPermissionsView(APIView):
+    """Introspect effective role, action permissions, and subscription entitlements (D04, OCE-67)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        tenant = getattr(request, "tenant", None)
+
+        if not tenant:
+            inst_param = request.query_params.get("institution_id")
+            if inst_param and inst_param.isdigit():
+                tenant = Institution.objects.filter(id=int(inst_param)).first()
+
+        if not tenant:
+            primary_membership = (
+                InstitutionMembership.all_objects.filter(
+                    user=user,
+                    status=MembershipStatus.ACTIVE,
+                )
+                .order_by("-is_primary", "id")
+                .first()
+            )
+            if primary_membership:
+                tenant = primary_membership.institution
+
+        if not tenant:
+            return Response(
+                {
+                    "institution_id": None,
+                    "institution_name": None,
+                    "institution_type": None,
+                    "role": None,
+                    "permissions": [],
+                    "plan": None,
+                    "entitlements": [],
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        membership = get_active_membership(user, tenant)
+        if not membership:
+            return Response(
+                {
+                    "error": {
+                        "code": "FORBIDDEN_TENANT_ACCESS",
+                        "message": "You do not have active membership in the requested institution.",
+                    }
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        permissions = sorted(get_user_permissions(user, tenant))
+        plan = get_institution_plan(tenant)
+        entitlements = sorted(get_institution_entitlements(tenant))
+
+        return Response(
+            {
+                "institution_id": tenant.id,
+                "institution_name": tenant.name,
+                "institution_type": tenant.institution_type,
+                "role": membership.role,
+                "permissions": permissions,
+                "plan": plan,
+                "entitlements": entitlements,
+            },
             status=status.HTTP_200_OK,
         )

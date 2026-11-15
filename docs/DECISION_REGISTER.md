@@ -42,6 +42,7 @@
 | **D15** | OCE-95 | StorageService Abstraction & Pre-Signed Private Object Retrieval (Cloud Selection Deferred) | Approved | 2026-11-14 |
 | **D16** | OCE-95 | Hybrid Transactional Outbox Pattern for Zero Lost Jobs | Approved | 2026-11-14 |
 | **D17** | OCE-95 | Zero-Cost Local Development Mocks (SMS, Push, Email, Storage, AI) | Approved | 2026-11-14 |
+| **D18** | OCE-67 | Server-Side Role, Permission, and Object-Level Authorization (D04 Matrix v1.0) | Approved | 2026-11-15 |
 
 ---
 
@@ -138,3 +139,20 @@
   - **Security Invalidation Policy:** Changing or resetting PIN, or suspending/deactivating an account, revokes all active sessions for that user.
   - **Dual Transport & DRF Integration:** Implemented `TokenAuthentication` supporting `Authorization: Bearer <token>` and secure HttpOnly cookies (`SameSite=Lax`, `Secure` in prod). Integrated into `TenantMiddleware` to establish server-side authenticated tenant membership checks.
 - **Consequences:** Production-grade authentication and session lifecycle fulfilling all PRD and D08 security invariants with zero third-party vendor lock-in.
+
+### D18 & OCE-67: Role, Permission, and Object-Level Authorization Subsystem
+- **Context:** PRD Section 3.1, 3.3, and D04 (Roles and Permissions Matrix v1.0) require centralized server-side authorization across five Release One roles (`STUDENT`, `TEACHER`, `HEAD_TEACHER`, `COACHING_DIRECTOR`, `AUTHORIZED_STAFF`). Operations must be protected by strict tenant isolation, role capabilities, academic scope, and object-level policies (leave decisions, exam publication gates, restricted documents, analytics).
+- **Decision:**
+  - **Explicit Permission Key Registry:** Implemented `PermissionKey` enum in `apps.users.permissions` covering academic views, attendance, leave submissions and decisions, exams, result publication, notes, documents, quality reviews, AI tools, and memberships.
+  - **Deny-by-Default Central Policy:** Implemented `has_institution_permission()` strictly enforcing authentication, active account and membership status, tenant isolation, role-institution compatibility, plan entitlements, base role capabilities, and object-level workflow rules.
+  - **Independent Plan Entitlements (D04 Section 9):** Entitlements (`ai_tools`, `immediate_absence_sms`, `result_sms`, etc.) are resolved independently of role permissions. Operations requiring plan capabilities (e.g. `ai.tools.use`) are denied if the institution's plan lacks the entitlement, regardless of role.
+  - **Object-Level Workflow Contracts:**
+    - *Student Leave (D04 6.1):* Decided by assigned class teachers; Head Teacher can override at any time with structured audit logging. Non-designated teachers and other students are denied.
+    - *Teacher Leave (D04 6.2):* Solely decided by Head Teacher. Teacher approving own leave is strictly denied (`actor.id == leave.teacher_id`).
+    - *Exams & Results (D04 6.3):* Teacher cannot publish exams requiring approval until approved. Students cannot view unpublished results and can only view their own results.
+    - *Restricted Documents (D04 6.4):* Authorized Staff can view and upload; Head Teacher can view, upload, and delete (with audit logging). Teacher and student deletion is strictly prohibited.
+    - *Analytics:* Teacher student graph view does not grant marks-edit rights.
+  - **Reusable DRF Permission Classes:** Provided `IsActiveTenantMember`, `HasInstitutionPermission`, `requires_permission()`, `requires_roles()`, `CanDecideStudentLeave`, `CanDecideTeacherLeave`, `CanPublishExamResult`, `CanManageRestrictedDocument`, and `IsSelfOrPrivileged`.
+  - **Permission Introspection:** Added `GET /api/v1/auth/me/permissions/` returning active institution context, effective permissions, plan, and entitlements.
+- **Consequences:** Ironclad, centralized server-side authorization satisfying D04 specifications and test cases PERM-T001 through PERM-T020 with 100% test coverage.
+

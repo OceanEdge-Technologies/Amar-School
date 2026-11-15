@@ -11,6 +11,7 @@ from .views import (
     LogoutView,
     MeView,
     MyMembershipsView,
+    MyPermissionsView,
     OTPRequestView,
     OTPVerifyView,
     RefreshTokenView,
@@ -29,6 +30,7 @@ urlpatterns = [
     path("auth/refresh/", RefreshTokenView.as_view(), name="auth-refresh"),
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/me/", MeView.as_view(), name="auth-me"),
+    path("auth/me/permissions/", MyPermissionsView.as_view(), name="my-permissions"),
     path("me/memberships/", MyMembershipsView.as_view(), name="my-memberships"),
     # OTP challenge endpoints (AUTH-002, AUTH-003, AUTH-005, DEC-07)
     path("auth/otp/request/", OTPRequestView.as_view(), name="otp-request"),
