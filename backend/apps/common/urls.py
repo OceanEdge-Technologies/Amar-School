@@ -3,7 +3,13 @@
 from django.urls import path
 
 from .audit.views import InstitutionAuditLogListView
-from .storage.views import private_file_download_view
+from .storage.views import (
+    StoredFileDetailView,
+    StoredFileDownloadView,
+    StoredFileListView,
+    StoredFileUploadView,
+    private_file_download_view,
+)
 from .tasks.views import (
     DeadLetterTaskDetailView,
     DeadLetterTaskListView,
@@ -21,6 +27,26 @@ urlpatterns = [
         "institutions/<str:institution_id>/audit-logs/",
         InstitutionAuditLogListView.as_view(),
         name="institution-audit-logs",
+    ),
+    path(
+        "institutions/<str:institution_id>/files/",
+        StoredFileListView.as_view(),
+        name="institution-files-list",
+    ),
+    path(
+        "institutions/<str:institution_id>/files/upload/",
+        StoredFileUploadView.as_view(),
+        name="institution-files-upload",
+    ),
+    path(
+        "institutions/<str:institution_id>/files/<uuid:id>/",
+        StoredFileDetailView.as_view(),
+        name="institution-files-detail",
+    ),
+    path(
+        "institutions/<str:institution_id>/files/<uuid:id>/download/",
+        StoredFileDownloadView.as_view(),
+        name="institution-files-download",
     ),
     path(
         "institutions/<str:institution_id>/tasks/dead-letters/",
