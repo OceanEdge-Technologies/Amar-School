@@ -32,3 +32,5 @@ class UrlRoutingSmokeTests(SimpleTestCase):
             reverse("v1:private-media-download", kwargs={"file_path": "test.pdf"}),
             "/api/v1/media/private/test.pdf",
         )
+        self.assertEqual(reverse("health-cache"), "/health/cache")
+        self.assertEqual(reverse("v1:health-cache"), "/api/v1/health/cache")

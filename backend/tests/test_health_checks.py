@@ -89,3 +89,20 @@ class HealthCheckEndpointTests(TestCase):
         cache_control = response.headers.get("Cache-Control", "")
         self.assertIn("no-cache", cache_control)
         self.assertIn("no-store", cache_control)
+
+    def test_cache_health_check_returns_200_and_healthy(self):
+        """GET /health/cache returns HTTP 200 with healthy cache status and latency."""
+        response = self.client.get("/health/cache")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["status"], "healthy")
+        self.assertEqual(data["check"], "cache")
+        self.assertIn("latency_ms", data)
+        self.assertIn("metrics", data)
+
+    def test_api_v1_cache_health_check_returns_200(self):
+        """GET /api/v1/health/cache returns HTTP 200."""
+        response = self.client.get("/api/v1/health/cache")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["status"], "healthy")
