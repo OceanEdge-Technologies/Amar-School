@@ -262,3 +262,12 @@ SMS_PROVIDER_TYPE = env("SMS_PROVIDER_TYPE", default="mock")
 EMAIL_BACKEND_TYPE = env("EMAIL_BACKEND_TYPE", default="console")
 PUSH_PROVIDER_TYPE = env("PUSH_PROVIDER_TYPE", default="mock")
 AI_PROVIDER_TYPE = env("AI_PROVIDER_TYPE", default="mock")
+
+# ------------------------------------------------------------------------------
+# OTP & Challenge Verification Configuration (AUTH-002, AUTH-003, AUTH-005, DEC-07)
+# ------------------------------------------------------------------------------
+OTP_LENGTH = env.int("OTP_LENGTH", default=6)
+OTP_EXPIRY_SECONDS = env.int("OTP_EXPIRY_SECONDS", default=300)  # 5 minutes
+OTP_RESEND_COOLDOWN_SECONDS = env.int("OTP_RESEND_COOLDOWN_SECONDS", default=60)  # 60 seconds
+OTP_MAX_ATTEMPTS = env.int("OTP_MAX_ATTEMPTS", default=5)  # 5 attempts lockout
+OTP_TOKEN_EXPIRY_SECONDS = env.int("OTP_TOKEN_EXPIRY_SECONDS", default=900)  # 15 minutes

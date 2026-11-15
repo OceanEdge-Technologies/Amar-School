@@ -1,11 +1,16 @@
-"""URL routes for users and memberships."""
+"""URL routes for users, memberships, and OTP verification."""
 
 from django.urls import path
 
 from .views import (
+    ApproveMembershipView,
     ChangePinView,
     InstitutionMembershipDetailView,
     InstitutionMembershipListCreateView,
+    OTPRequestView,
+    OTPVerifyView,
+    RegisterWithOTPView,
+    RejectMembershipView,
     ResetPinView,
     UserDetailView,
     UserListCreateView,
@@ -14,10 +19,16 @@ from .views import (
 app_name = "users"
 
 urlpatterns = [
+    # OTP challenge endpoints (AUTH-002, AUTH-003, AUTH-005, DEC-07)
+    path("auth/otp/request/", OTPRequestView.as_view(), name="otp-request"),
+    path("auth/otp/verify/", OTPVerifyView.as_view(), name="otp-verify"),
+    path("auth/register/", RegisterWithOTPView.as_view(), name="auth-register"),
+    # User identity endpoints
     path("users/", UserListCreateView.as_view(), name="user-list-create"),
     path("users/reset-pin/", ResetPinView.as_view(), name="user-reset-pin"),
     path("users/<str:id_or_phone>/", UserDetailView.as_view(), name="user-detail"),
     path("users/<int:id>/change-pin/", ChangePinView.as_view(), name="user-change-pin"),
+    # Institution memberships & approval gates (DEC-07)
     path(
         "institutions/<str:institution_id>/memberships/",
         InstitutionMembershipListCreateView.as_view(),
@@ -27,5 +38,15 @@ urlpatterns = [
         "institutions/<str:institution_id>/memberships/<int:id>/",
         InstitutionMembershipDetailView.as_view(),
         name="membership-detail",
+    ),
+    path(
+        "institutions/<str:institution_id>/memberships/<int:id>/approve/",
+        ApproveMembershipView.as_view(),
+        name="membership-approve",
+    ),
+    path(
+        "institutions/<str:institution_id>/memberships/<int:id>/reject/",
+        RejectMembershipView.as_view(),
+        name="membership-reject",
     ),
 ]

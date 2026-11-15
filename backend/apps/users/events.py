@@ -126,3 +126,113 @@ def log_membership_status_changed(
         new_status,
         extra=payload,
     )
+
+
+def log_otp_requested(challenge: Any, actor: Any | None = None) -> None:
+    payload = _build_audit_payload(
+        event_type="otp.requested",
+        actor=actor,
+        data={
+            "challenge_id": str(challenge.id),
+            "phone_number": challenge.phone_number,
+            "purpose": challenge.purpose,
+            "institution_id": getattr(challenge, "institution_id", None),
+        },
+    )
+    # Notice: Raw OTP secret is strictly omitted from logs (PRD AUTH-002, AUTH-004)
+    logger.info(
+        "OTP requested: challenge=%s phone=%s purpose=%s",
+        challenge.id,
+        challenge.phone_number,
+        challenge.purpose,
+        extra=payload,
+    )
+
+
+def log_otp_verified(challenge: Any, actor: Any | None = None) -> None:
+    payload = _build_audit_payload(
+        event_type="otp.verified",
+        actor=actor,
+        data={
+            "challenge_id": str(challenge.id),
+            "phone_number": challenge.phone_number,
+            "purpose": challenge.purpose,
+            "institution_id": getattr(challenge, "institution_id", None),
+            "attempts": challenge.attempts,
+        },
+    )
+    logger.info(
+        "OTP verified: challenge=%s phone=%s purpose=%s attempts=%d",
+        challenge.id,
+        challenge.phone_number,
+        challenge.purpose,
+        challenge.attempts,
+        extra=payload,
+    )
+
+
+def log_otp_failed(challenge: Any, reason: str, actor: Any | None = None) -> None:
+    payload = _build_audit_payload(
+        event_type="otp.failed",
+        actor=actor,
+        data={
+            "challenge_id": str(challenge.id),
+            "phone_number": challenge.phone_number,
+            "purpose": challenge.purpose,
+            "reason": reason,
+            "attempts": challenge.attempts,
+            "status": challenge.status,
+        },
+    )
+    logger.warning(
+        "OTP verification failed: challenge=%s phone=%s reason=%s attempts=%d status=%s",
+        challenge.id,
+        challenge.phone_number,
+        reason,
+        challenge.attempts,
+        challenge.status,
+        extra=payload,
+    )
+
+
+def log_membership_approved(membership: Any, actor: Any | None = None) -> None:
+    payload = _build_audit_payload(
+        event_type="membership.approved",
+        actor=actor,
+        data={
+            "membership_id": membership.id,
+            "institution_id": membership.institution_id,
+            "user_id": membership.user_id,
+            "role": membership.role,
+        },
+    )
+    logger.info(
+        "Membership approved: id=%s user=%s inst=%s role=%s",
+        membership.id,
+        membership.user_id,
+        membership.institution_id,
+        membership.role,
+        extra=payload,
+    )
+
+
+def log_membership_rejected(membership: Any, reason: str = "", actor: Any | None = None) -> None:
+    payload = _build_audit_payload(
+        event_type="membership.rejected",
+        actor=actor,
+        data={
+            "membership_id": membership.id,
+            "institution_id": membership.institution_id,
+            "user_id": membership.user_id,
+            "role": membership.role,
+            "reason": reason,
+        },
+    )
+    logger.info(
+        "Membership rejected: id=%s user=%s inst=%s reason=%s",
+        membership.id,
+        membership.user_id,
+        membership.institution_id,
+        reason,
+        extra=payload,
+    )

@@ -25,7 +25,7 @@ class BaseSMSProvider(ABC):
         self,
         recipient: str,
         message_text: str,
-        institution_id: int,
+        institution_id: int | None = None,
         sender_id: str | None = None,
     ) -> SMSDeliveryResult:
         """Send a single SMS message."""
@@ -36,7 +36,7 @@ class BaseSMSProvider(ABC):
         self,
         recipients: list[str],
         message_text: str,
-        institution_id: int,
+        institution_id: int | None = None,
         sender_id: str | None = None,
     ) -> list[SMSDeliveryResult]:
         """Send a message to multiple recipients in a batch."""

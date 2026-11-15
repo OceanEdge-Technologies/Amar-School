@@ -117,3 +117,13 @@
   - **Credential & Lifecycle Primitives:** Implemented `register_user`, `change_pin`, `reset_pin`, `update_account_status`, `add_institution_membership`, and `update_membership_status`.
   - **Audit Logging:** Emits structured audit logs (`apps.users.audit`) for all registration, PIN, status, and membership changes without sensitive data.
 - **Consequences:** Robust, secure, multi-tenant user authentication and membership management matching PRD specifications.
+
+### DEC-07 & OCE-65: OTP Verification Challenge Lifecycle and Registration Approval Gates
+- **Context:** PRD Section 7 (AUTH-002, AUTH-003, AUTH-005) and DEC-07 require real SMS OTP challenges for registration and PIN change, abuse prevention (rate limits, lockout, cooldown, short expiry), zero plaintext secret storage or logging, and institutional approval gates for student/teacher registration.
+- **Decision:**
+  - **OTP Challenge Lifecycle:** Implemented `apps.users.models.OTPChallenge` with UUID primary keys, normalized phone binding, explicit purpose (`REGISTRATION`, `PIN_RESET`, `LOGIN`, `MEMBERSHIP_REQUEST`), cryptographically hashed OTP secret (`otp_hash`), attempt counter, and state transitions (`PENDING` -> `VERIFIED` / `EXPIRED` / `FAILED_MAX_ATTEMPTS` / `INVALIDATED`).
+  - **Security & Replay Defense:** Verifying a challenge marks it `VERIFIED`, issues a single-use `verification_token`, and locks the challenge against replay attacks. Consuming the token during registration or PIN reset immediately invalidates the challenge.
+  - **Lockout & Rate Limiting:** 60-second cooldown between OTP requests; 5-minute expiry window; lockout after 5 failed verification attempts (`FAILED_MAX_ATTEMPTS`) blocking subsequent attempts even with valid code.
+  - **Provider-Neutral SMS Contract:** Dispatches OTPs via `apps.common.notifications` (`BaseSMSProvider`/`MockSMSProvider`); gateway failures safely invalidate challenges without disclosing secrets.
+  - **Registration Approval Gate (DEC-07):** Self-registration requesting institution membership creates accounts in `PENDING` state. Approving (`/approve/`) or rejecting (`/reject/`) is restricted strictly to authorized institutional administrators (`HEAD_TEACHER`/`COACHING_DIRECTOR`/`AUTHORIZED_STAFF`) within active tenant scope.
+- **Consequences:** Complete, secure OTP challenge lifecycle and tenant-isolated registration approval gates fulfilling PRD and DEC-07 requirements with zero vendor lock-in.
