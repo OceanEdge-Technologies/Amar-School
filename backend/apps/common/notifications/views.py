@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.api.logging import get_current_request_id
+from apps.common.ratelimit import SMSDispatchRateThrottle
 from apps.institutions.models import Institution
 from apps.users.models import UserRole
 from apps.users.permissions import IsActiveTenantMember, get_active_membership
@@ -108,6 +109,7 @@ class InstitutionSMSSendView(BaseSMSTenantView):
     """Dispatch a single or bulk outbound SMS message."""
 
     parser_classes = [JSONParser, FormParser]
+    throttle_classes = [SMSDispatchRateThrottle]
 
     def post(self, request, institution_id):
         tenant = request.tenant
