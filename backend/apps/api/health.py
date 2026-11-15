@@ -70,3 +70,53 @@ def readiness_check(request):
         },
         status=response_status,
     )
+
+
+@require_GET
+@never_cache
+def celery_health_check(request):
+    """Celery broker and worker health check probe (M4.1, OCE-71).
+
+    Verifies connection to the Redis task broker without leaking secrets, hosts, or topology.
+    Optional query parameter ?check_workers=true inspects active Celery worker responses.
+    """
+    dependencies = {}
+    is_healthy = True
+
+    try:
+        from config.celery import app as celery_app
+
+        with celery_app.connection_for_read() as conn:
+            conn.ensure_connection(max_retries=1, timeout=2.0)
+        dependencies["broker"] = "healthy"
+    except Exception as exc:
+        logger.error("Celery health check broker failure: %s", exc)
+        dependencies["broker"] = "unavailable"
+        is_healthy = False
+
+    if request.GET.get("check_workers") == "true":
+        try:
+            from config.celery import app as celery_app
+
+            inspect = celery_app.control.inspect(timeout=1.0)
+            ping_results = inspect.ping() if inspect else None
+            if ping_results:
+                dependencies["workers"] = f"healthy ({len(ping_results)} active)"
+            else:
+                dependencies["workers"] = "no workers responding"
+        except Exception as exc:
+            logger.warning("Celery health check worker ping failed: %s", exc)
+            dependencies["workers"] = "unavailable"
+
+    response_status = 200 if is_healthy else 503
+    status_label = "healthy" if is_healthy else "unhealthy"
+
+    return JsonResponse(
+        {
+            "status": status_label,
+            "service": "amar-school-backend",
+            "check": "celery",
+            "dependencies": dependencies,
+        },
+        status=response_status,
+    )

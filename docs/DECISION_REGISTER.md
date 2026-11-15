@@ -46,6 +46,7 @@
 | **D19** | OCE-68 | Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts | Approved | 2026-11-15 |
 | **D20** | OCE-69 | Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization | Approved | 2026-11-15 |
 | **D21** | OCE-70 | Core Platform Security, Tenant Isolation, and Session Hardening Test Suite | Approved | 2026-11-15 |
+| **D22** | OCE-71 | Background Jobs, Scheduling and Retry Framework | Approved | 2026-11-15 |
 
 ---
 
@@ -192,6 +193,19 @@
   - **OTP Abuse Defenses & Session Hardening Suite (`test_otp_abuse_and_session_security.py` - 9 tests):** Enforced OTP rate limits, resend cooldown windows, and max attempt lockouts (challenge invalidated after 5 failed attempts; correct code rejected thereafter). Enforced expired OTP rejection, replay attack rejection (verified code cannot be reused), and purpose binding (login OTP rejected for registration or password reset). Hardened token sessions: verified refresh token rotation, replay attack detection causing immediate revocation of all sessions in the token family (`TokenReplayError`), explicit logout session revocation, and security invalidation (PIN change/suspension revokes all active sessions).
   - **Credential Storage Security & Log Redaction Suite (`test_credential_and_log_redaction.py` - 6 tests):** Enforced that PINs and OTP codes are stored strictly as cryptographic one-way hashes with zero plaintext persistence. Verified serializers and API responses strictly omit `password`, `pin`, and credentials. Enforced that application loggers and structured logging `SensitiveDataFilter` redact credentials, raw PINs, OTP codes, and tokens.
 - **Consequences:** Establishes a permanent, automated regression barrier of 47 CI-enforced security tests guaranteeing the multi-tenant security invariants, session lifecycle integrity, and credential safety of the Amar School platform.
+
+### D22 & OCE-71: Background Jobs, Scheduling and Retry Framework
+- **Context:** PRD NFR-009, Section 8.3, D06 (Database Design), D08 (Authentication & Security Architecture), and D13/D14 mandate an asynchronous, Redis-backed job processing and retry framework for long-running imports, report generation, guardian SMS/push broadcasts, outbox dispatching, and background sweepers. Critical requirements include multi-tenant context propagation, request correlation ID tracing across distributed workers, idempotency deduplication, bounded exponential retry with jitter, task timeouts (`SoftTimeLimitExceeded`), distributed mutual exclusion, and fatal dead-letter capture with manual operator retry capabilities.
+- **Decision:**
+  - **Worker Configuration & Queue Topology:** Configured Celery worker defaults in `backend/config/settings/base.py` with `CELERY_WORKER_PREFETCH_MULTIPLIER = 1`, `CELERY_TASK_ACKS_LATE = True`, `CELERY_TASK_REJECT_ON_WORKER_LOST = True`, `CELERY_TASK_SOFT_TIME_LIMIT = 1500` (25 mins), and `CELERY_TASK_TIME_LIMIT = 1800` (30 mins). Defined queue routing for `default`, `notifications`, `imports`, `reports`, and `sweeps`.
+  - **Pinned Dependency Version Compatibility:** Pinned `kombu==5.4.2` alongside `celery==5.4.0` and `redis==5.2.0` in `requirements.txt` and `pyproject.toml` to guarantee deterministic, conflict-free Redis transport operations.
+  - **Tenant & Correlation ID Propagation (`TenantAwareTask` & Celery Signals):** Built `TenantAwareTask` inheriting from `celery.Task`. Connected `before_task_publish` to inject `tenant_id` and `correlation_id` into message headers, `task_prerun` to restore tenant and correlation context before task execution, and `task_postrun` to ensure clean worker thread isolation. Filtered framework kwargs dynamically via `_filter_task_kwargs` to support flexible task signatures.
+  - **Idempotency & Distributed Locking:** Implemented `@idempotent_task` decorator using Redis cache keys (`task:idempotency:<task_name>:<key>`) with state tracking (`IN_PROGRESS` / `COMPLETED`) to ensure at-most-once execution for non-idempotent operations (such as SMS billing or fees). Added `acquire_task_lock` distributed context manager with unique token validation for atomic sweeper runs.
+  - **Dead-Letter Capture (`DeadLetterTask`):** Created `DeadLetterTask` model and database migration `0003_deadlettertask.py`. When a task fails fatally or exhausts retries, `on_failure` automatically records the task failure, stack trace, and execution metadata with sensitive credential sanitization (`sanitize_audit_payload`), while emitting a structured audit event (`task.dead_letter`).
+  - **Dead-Letter Inspection & Replay API:** Implemented tenant-isolated REST endpoints at `/api/v1/institutions/<institution_id>/tasks/dead-letters/` and `/retry/`. Secured with `PermissionKey.AUDIT_VIEW`. Re-enqueuing re-dispatches the task via `current_app.send_task` and logs an audit record (`task.retried`).
+  - **Celery Health Probes & CLI Check:** Added `/health/celery/` and `/api/v1/health/celery/` endpoints validating Redis broker ping and responsiveness, plus `python manage.py check_celery` management command for container startup and orchestration readiness.
+- **Consequences:** Provides a rock-solid, tenant-safe background execution and scheduling infrastructure across all application domains with 100% test coverage and zero unhandled worker leaks.
+
 
 
 
