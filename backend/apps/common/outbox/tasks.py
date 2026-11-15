@@ -7,6 +7,8 @@ from celery import shared_task
 from django.db import transaction
 from django.utils import timezone
 
+from apps.institutions.context import tenant_context
+
 from .dispatcher import get_outbox_handler
 from .models import OutboxMessage, OutboxStatus
 
@@ -41,7 +43,8 @@ def dispatch_outbox_message(self, message_id: str):
 
     # Execute outside the lock transaction to avoid holding table locks during network calls
     try:
-        handler(message)
+        with tenant_context(message.institution_id):
+            handler(message)
         with transaction.atomic():
             message.status = OutboxStatus.DELIVERED
             message.processed_at = timezone.now()

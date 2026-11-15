@@ -34,7 +34,8 @@ Amar School/
 │   ├── .venv/                 # Canonical single virtual environment (gitignored)
 │   ├── apps/                  # Modular monolith applications
 │   │   ├── api/               # Versioned API gateway, health checks, and tracing middleware
-│   │   └── common/            # Common infrastructure & provider abstractions (outbox, storage, AI, mocks)
+│   │   ├── common/            # Common infrastructure & provider abstractions (outbox, storage, AI, mocks)
+│   │   └── institutions/      # Multi-tenancy, institution model, isolation managers, and context
 │   ├── config/                # Django project settings
 │   │   ├── settings/
 │   │   │   ├── base.py        # Shared settings (Asia/Dhaka timezone, DRF, logging)
@@ -53,7 +54,8 @@ Amar School/
 │   └── requirements-dev.txt   # Development dependencies (pytest, ruff, pytest-cov)
 ├── docs/
 │   ├── DECISION_REGISTER.md   # Architectural Decision Register (D01–D17)
-│   └── DEVELOPER_RUNBOOK.md   # This runbook
+│   ├── DEVELOPER_RUNBOOK.md   # This runbook
+│   └── TENANCY.md             # Multi-tenancy architecture and developer contracts (TEN-001–TEN-009)
 ├── docker-compose.yml         # Container orchestration (backend + PostgreSQL 16)
 ├── .env.example               # Environment variables template
 └── README.md                  # Project overview and quickstart

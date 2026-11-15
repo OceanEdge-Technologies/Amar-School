@@ -14,4 +14,5 @@ urlpatterns = [
     path("health/ready", readiness_check, name="health-ready"),
     path("health/ready/", readiness_check),
     path("", include("apps.common.urls")),
+    path("", include("apps.institutions.urls")),
 ]

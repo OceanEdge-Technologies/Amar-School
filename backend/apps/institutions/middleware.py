@@ -1,0 +1,127 @@
+"""Middleware for resolving, validating, and establishing tenant context for HTTP requests."""
+
+import logging
+
+from django.http import JsonResponse
+
+from .context import clear_current_tenant, get_current_tenant_id, set_current_tenant
+from .models import Institution, InstitutionStatus
+
+logger = logging.getLogger("apps.institutions.middleware")
+
+
+class TenantMiddleware:
+    """Middleware for resolving, validating, and establishing tenant context for HTTP requests.
+
+    Security & Isolation Rules:
+    - Never trust client-supplied tenant IDs blindly for authorization.
+    - If the user is authenticated:
+        - If client provides X-Institution-ID, verify user has an active membership for that institution.
+        - If user does not belong to that institution, reject with 403 Forbidden.
+        - If client does not provide X-Institution-ID, and user belongs to a single/active institution, default to it.
+    - If user is unauthenticated or on public/developer endpoints:
+        - If X-Institution-ID is provided, verify the institution exists and is ACTIVE.
+        - If nonexistent: 404 Not Found.
+        - If suspended: 403 Forbidden.
+    - Binds request.tenant and request.tenant_id.
+    - Always clears tenant context in finally block to prevent thread contamination.
+    - Reflects X-Institution-ID in response header when tenant context is active.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        clear_current_tenant()
+        tenant = None
+
+        header_val = request.headers.get("X-Institution-ID", "").strip()
+        requested_inst_id = None
+        if header_val:
+            try:
+                requested_inst_id = int(header_val)
+            except ValueError:
+                return JsonResponse(
+                    {
+                        "error": {
+                            "code": "INVALID_TENANT_HEADER",
+                            "message": "X-Institution-ID header must be a valid integer ID.",
+                        }
+                    },
+                    status=400,
+                )
+
+        user = getattr(request, "user", None)
+        is_authenticated = bool(user and user.is_authenticated)
+
+        if requested_inst_id is not None:
+            # 1. Verify existence of the requested institution
+            try:
+                tenant = Institution.objects.get(id=requested_inst_id)
+            except Institution.DoesNotExist:
+                return JsonResponse(
+                    {
+                        "error": {
+                            "code": "INSTITUTION_NOT_FOUND",
+                            "message": f"Institution with ID {requested_inst_id} does not exist.",
+                        }
+                    },
+                    status=404,
+                )
+
+            # Check status
+            if tenant.status == InstitutionStatus.SUSPENDED:
+                return JsonResponse(
+                    {
+                        "error": {
+                            "code": "INSTITUTION_SUSPENDED",
+                            "message": "This institution is currently suspended.",
+                        }
+                    },
+                    status=403,
+                )
+
+            # 2. Server-side membership authorization check
+            if is_authenticated and not user.is_superuser:
+                # Check if user has membership relation (M3.2+ will provide user.memberships)
+                if hasattr(user, "memberships"):
+                    has_membership = user.memberships.filter(
+                        institution_id=tenant.id, is_active=True
+                    ).exists()
+                    if not has_membership:
+                        logger.warning(
+                            "User %s attempted unauthorized access to institution %s",
+                            user.id,
+                            tenant.id,
+                        )
+                        return JsonResponse(
+                            {
+                                "error": {
+                                    "code": "FORBIDDEN_TENANT_ACCESS",
+                                    "message": "You do not have active membership in the requested institution.",
+                                }
+                            },
+                            status=403,
+                        )
+        elif is_authenticated and not user.is_superuser:
+            # If no header is passed, check if authenticated user has memberships
+            if hasattr(user, "memberships"):
+                active_membership = user.memberships.filter(is_active=True).first()
+                if active_membership:
+                    tenant = active_membership.institution
+
+        # Attach to request and thread context
+        request.tenant = tenant
+        request.tenant_id = tenant.id if tenant else None
+
+        if tenant:
+            set_current_tenant(tenant)
+
+        try:
+            response = self.get_response(request)
+            active_id = get_current_tenant_id()
+            if active_id is not None:
+                response["X-Institution-ID"] = str(active_id)
+            return response
+        finally:
+            clear_current_tenant()

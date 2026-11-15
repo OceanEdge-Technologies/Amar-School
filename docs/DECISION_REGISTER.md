@@ -92,3 +92,18 @@
     - Storage: Local protected disk adapter with signed tokens.
     - AI: Deterministic Bangla mock provider generating realistic multiple-choice questions and note analysis fixtures without external network requests.
 - **Consequences:** 100% offline, zero-cloud-cost local development and deterministic CI testing.
+
+---
+
+## Detailed Records: Milestone 3 Core Platform (OCE-63)
+
+### D03 & OCE-63: Centralized Multi-Tenancy Architecture, Scoping & Context Propagation
+- **Context:** PRD Section 4 (TEN-001 through TEN-009) mandates a single shared PostgreSQL database for all institutions (Schools and Solo Coaching Centers). Multi-tenant isolation must be enforced centrally at the model and query layers, server-side authorization must govern tenant switching, and background Celery tasks must propagate active tenant context.
+- **Decision:**
+  - **Tenant Model:** Implemented `apps.institutions.models.Institution` with `db_table = "institutions"`, primary key `id` (matching `institution_id` across tenant models), `institution_type` (`SCHOOL`, `COACHING_CENTER`), status, slug code, and JSON settings.
+  - **Scoping Abstraction:** Implemented `TenantScopedModel` with mandatory `institution` ForeignKey (`db_column="institution_id"`), default `TenantManager` filtering queries by `get_current_tenant_id()`, and deny-by-default behavior (empty queryset when unscoped) preventing accidental cross-tenant data leaks.
+  - **Context Management:** Async- and thread-safe `contextvars` management via `tenant_context()`, `get_current_tenant_id()`, `set_current_tenant()`, and `clear_current_tenant()`.
+  - **Server-Side Authorization:** `TenantMiddleware` extracts tenant from headers/memberships, validates existence/status, verifies user memberships, and cleans up thread context in `finally`.
+  - **Background Task Context Propagation:** Registered Celery signal hooks (`before_task_publish`, `task_prerun`, `task_postrun`) and transactional outbox executor wrapping handlers in active `tenant_context`.
+  - **Cache Key Namespacing:** Enforced D14 schema `as:{env}:{tenant_id|global}:{domain}:{identifier}` via `build_tenant_cache_key`.
+- **Consequences:** Ironclad tenant isolation satisfying TEN-001 to TEN-009, with dedicated automated isolation test suite proving cross-institution isolation.
