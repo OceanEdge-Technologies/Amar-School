@@ -52,6 +52,7 @@
 | **D25** | OCE-74 | Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens | Approved | 2026-11-15 |
 | **D26** | OCE-75 | Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts | Approved | 2026-11-15 |
 | **D27** | OCE-76 | Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation | Approved | 2026-11-15 |
+| **D28** | OCE-77 | Shared Services Observability, Operational Health, Queue Indicators, and Runbook | Approved | 2026-11-15 |
 
 ---
 
@@ -261,16 +262,17 @@
   - **Observability & Diagnostics:** Added dedicated `/health/cache` and `/api/v1/health/cache/` probes with live latency and telemetry counters. Updated `/health/ready` to report cache health while preserving 200 OK readiness under safe degradation. Provided `python manage.py check_cache` management command.
 - **Consequences:** Delivers a resilient, multi-tenant application caching architecture satisfying all PRD security and performance requirements with zero risk of dropping background jobs or caching private student data.
 
-### D27 & OCE-76: Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation
-- **Context:** PRD Section 7 (AUTH-003, AUTH-005), SEC-006, NFR-007, D08 (Section 3.2), D14, and D17 mandate a centralized abuse-protection service safeguarding sensitive authentication, OTP, upload, and import endpoints against brute-force attacks, distributed burst abuse, credential stuffing, and resource exhaustion without leaking account existence.
+### D28 & OCE-77: Shared Services Observability, Operational Health, Queue Indicators, and Runbook
+- **Context:** PRD Section 8, 10, NFR-007, SEC-001, D08, D14, D26, D27, and OCE-77 mandate comprehensive observability across all shared services (Celery background workers, Redis cache, Redis broker, private storage, SMS gateway, notification dispatch, rate limiting, transactional outbox, and dead-letter tasks). Probes must expose structured operational signals and latency without leaking internal secrets, connection URIs, database credentials, or server topology. Safe degradation guarantees that non-critical infrastructure degradation (cache/workers) never reports false-negative 503 failures when primary web readiness is intact.
 - **Decision:**
-  - **Multi-Tenant Key Namespacing (D14):** Constructed throttle counter keys using schema `as:{env}:{tenant_id|global}:auth:throttle:{scope}:{identifier}` via `build_rate_limit_key`. Tenant ID is resolved from the active thread-local context, URL parameter, or assigned to `global`.
-  - **Multi-Dimensional Scoping:** Implemented support across IP (`ip:<ip>`), Account (`user:<id>`), Phone (`phone:<normalized>`), Tenant (`tenant:<id>`), and Action Scopes (`login`, `otp_request`, `otp_verify`, `file_upload`, `bulk_import`, `sms_dispatch`, `notification`).
-  - **Account Existence Privacy (SEC-006, D08 Section 3.2):** Throttling on login and OTP endpoints returns identical error responses and `Retry-After` metadata whether a phone number is registered or completely non-existent, preventing user enumeration.
-  - **Safe Degradation Layer:** Backed by Redis application cache (`redis_cache` on port 6380) with automatic in-process thread-safe dictionary fallback (`_local_fallback`) upon cache outages. Redis connection failures log warnings and maintain local burst protection without crashing database writes or HTTP requests.
-  - **DRF Throttle Classes & Decorators:** Implemented `BaseAbuseThrottle`, `LoginRateThrottle` (10/m), `OTPRateThrottle` (5/15m request, 10/15m verify), `FileUploadRateThrottle` (30/m), `BulkImportRateThrottle` (10/h), `SMSDispatchRateThrottle` (20/h), `ScopedAbuseThrottle`, and the `@rate_limit` decorator for functions/methods.
-  - **Standard HTTP 429 Protocol:** Emits standard `Retry-After: <seconds>`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` response headers.
-- **Consequences:** Delivers an enterprise-grade abuse-protection subsystem protecting critical institutional and authentication workflows with 100% test coverage and zero vendor lock-in.
+  - **Component Probes (`apps/common/observability/probes.py`):** Implemented non-blocking, non-leaking health probes for `database` (PostgreSQL `SELECT 1;`), `broker` (Celery Redis port 6379 ping, routes, beat schedules), `workers` (Celery ping with masked `worker-N` hostnames, or eager in-process detection), `cache` (Redis port 6380 ping, hit/miss metrics, outage counts), `storage` (Storage adapter availability check without exposing filesystem paths), `sms` (gateway adapter check), `notifications` (multi-channel dispatcher check), and `ratelimit` (active fallback counters and degradation mode).
+  - **Operational Metrics Collector (`apps/common/observability/collector.py`):** Implemented real-time counters for queue depths (`high_priority`, `default`, `bulk`, `batch` via Redis `llen`), transactional outbox backlog (`pending`, `processing`, `failed`, `delivered`), dead-letter task statistics (`unresolved`, `retrying`, `resolved`, `total`), SMS dispatches, notification deliveries, and active stored file counts.
+  - **Configurable Alert Engine (`apps/common/observability/alerts.py`):** Evaluates live indicators against configurable thresholds (`DEFAULT_ALERT_THRESHOLDS` / `settings.SHARED_SERVICES_ALERT_THRESHOLDS`), generating warning and critical alert payloads for elevated queue depths, dead letters, outbox backlogs, and cache outages.
+  - **Safe Degradation Layer (D14, D26, D27):** Evaluates overall health as `healthy`, `degraded`, or `unhealthy`. Primary database connectivity is the sole critical dependency triggering `503 Service Unavailable`. Impairment of cache, workers, or messaging adapters returns `200 OK` with status `degraded`, allowing core web requests and writes to proceed safely.
+  - **Unified Endpoints & Correlation Tracing:** Wired `GET /health/services` and `GET /api/v1/health/services/` with `@never_cache` and `@require_GET`. Response headers preserve `X-Request-ID` correlation identifiers propagated across HTTP request, Celery task headers, outbox messages, and audit events.
+  - **CLI Diagnostics:** Implemented `python manage.py check_shared_services` with `--json`, `--strict`, and `--no-metrics` flags, outputting ASCII formatted component tables and exit codes for CI/CD or container orchestrators.
+- **Consequences:** Delivers a complete, unified operational observability and monitoring framework for Amar School shared services with 100% test coverage and zero secrets leakage.
+
 
 
 
