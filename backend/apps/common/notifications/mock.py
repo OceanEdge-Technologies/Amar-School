@@ -31,7 +31,7 @@ class MockSMSProvider(BaseSMSProvider):
         self,
         recipient: str,
         message_text: str,
-        institution_id: int,
+        institution_id: int | None = None,
         sender_id: str | None = None,
     ) -> SMSDeliveryResult:
         message_id = f"mock_sms_{uuid.uuid4().hex[:12]}"
@@ -75,7 +75,7 @@ class MockSMSProvider(BaseSMSProvider):
         self,
         recipients: list[str],
         message_text: str,
-        institution_id: int,
+        institution_id: int | None = None,
         sender_id: str | None = None,
     ) -> list[SMSDeliveryResult]:
         return [

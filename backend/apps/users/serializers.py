@@ -2,7 +2,14 @@
 
 from rest_framework import serializers
 
-from .models import InstitutionMembership, MembershipStatus, User, UserRole, UserStatus
+from .models import (
+    InstitutionMembership,
+    MembershipStatus,
+    OTPPurpose,
+    User,
+    UserRole,
+    UserStatus,
+)
 from .validators import normalize_phone_number, validate_pin_strength
 
 
@@ -99,3 +106,57 @@ class CreateInstitutionMembershipSerializer(serializers.Serializer):
         if not User.objects.filter(id=value).exists():
             raise serializers.ValidationError("User does not exist.")
         return value
+
+
+class OTPRequestSerializer(serializers.Serializer):
+    phone_number = serializers.CharField(max_length=20)
+    purpose = serializers.ChoiceField(choices=OTPPurpose.choices)
+    institution_id = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate_phone_number(self, value):
+        return normalize_phone_number(value)
+
+
+class OTPVerifySerializer(serializers.Serializer):
+    phone_number = serializers.CharField(max_length=20)
+    purpose = serializers.ChoiceField(choices=OTPPurpose.choices)
+    otp_code = serializers.CharField(max_length=10)
+    challenge_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def validate_phone_number(self, value):
+        return normalize_phone_number(value)
+
+
+class RegisterWithOTPSerializer(serializers.Serializer):
+    phone_number = serializers.CharField(max_length=20)
+    pin = serializers.CharField(write_only=True)
+    name = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    verification_token = serializers.CharField(
+        max_length=128, required=False, allow_blank=True, default=""
+    )
+    otp_code = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
+    challenge_id = serializers.UUIDField(required=False, allow_null=True)
+    institution_id = serializers.IntegerField(required=False, allow_null=True)
+    role = serializers.ChoiceField(
+        choices=UserRole.choices, required=False, default=UserRole.STUDENT
+    )
+
+    def validate_phone_number(self, value):
+        return normalize_phone_number(value)
+
+    def validate_pin(self, value):
+        validate_pin_strength(value)
+        return value
+
+    def validate(self, attrs):
+        token = attrs.get("verification_token", "").strip()
+        otp = attrs.get("otp_code", "").strip()
+        if not token and not otp:
+            raise serializers.ValidationError(
+                "Either verification_token or otp_code must be provided."
+            )
+        return attrs
+
+
+class MembershipApprovalActionSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")

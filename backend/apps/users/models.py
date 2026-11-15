@@ -1,4 +1,6 @@
-"""User accounts and institution memberships models (M3.2 / OCE-64)."""
+"""User accounts, memberships, and OTP challenge models (M3.2/M3.3, OCE-64, OCE-65)."""
+
+import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
@@ -26,9 +28,25 @@ class UserRole(models.TextChoices):
 
 
 class MembershipStatus(models.TextChoices):
+    PENDING = "PENDING", _("Pending Approval")
     ACTIVE = "ACTIVE", _("Active")
     SUSPENDED = "SUSPENDED", _("Suspended")
     INACTIVE = "INACTIVE", _("Inactive")
+
+
+class OTPPurpose(models.TextChoices):
+    REGISTRATION = "REGISTRATION", _("Registration")
+    PIN_RESET = "PIN_RESET", _("PIN Reset")
+    LOGIN = "LOGIN", _("Login")
+    MEMBERSHIP_REQUEST = "MEMBERSHIP_REQUEST", _("Membership Request")
+
+
+class OTPStatus(models.TextChoices):
+    PENDING = "PENDING", _("Pending")
+    VERIFIED = "VERIFIED", _("Verified")
+    EXPIRED = "EXPIRED", _("Expired")
+    FAILED_MAX_ATTEMPTS = "FAILED_MAX_ATTEMPTS", _("Failed Max Attempts")
+    INVALIDATED = "INVALIDATED", _("Invalidated")
 
 
 class UserManager(BaseUserManager):
@@ -172,3 +190,108 @@ class InstitutionMembership(TenantScopedModel):
     @property
     def is_active(self) -> bool:
         return self.status == MembershipStatus.ACTIVE
+
+
+class OTPChallenge(models.Model):
+    """Lifecycle model for one-time verification challenges (AUTH-002, AUTH-003, AUTH-005, DEC-07).
+
+    Security invariants:
+    - Plaintext OTP secret is NEVER stored or logged (AUTH-002, AUTH-004). Only cryptographic hash in `otp_hash`.
+    - Bound to normalized phone number and explicit purpose.
+    - Protected by expiry, one-time use, attempt throttling, and resend cooldown.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    phone_number = models.CharField(
+        max_length=20,
+        db_index=True,
+        help_text=_("Normalized phone number in E.164 format (+8801XXXXXXXXX)."),
+    )
+    purpose = models.CharField(
+        max_length=32,
+        choices=OTPPurpose.choices,
+        db_index=True,
+        help_text=_("Purpose of the OTP challenge."),
+    )
+    otp_hash = models.CharField(
+        max_length=255,
+        help_text=_("Cryptographic one-way hash of the OTP secret. Plaintext is never stored."),
+    )
+    status = models.CharField(
+        max_length=32,
+        choices=OTPStatus.choices,
+        default=OTPStatus.PENDING,
+        db_index=True,
+    )
+    attempts = models.PositiveSmallIntegerField(
+        default=0,
+        help_text=_("Number of failed verification attempts."),
+    )
+    max_attempts = models.PositiveSmallIntegerField(
+        default=5,
+        help_text=_("Maximum verification attempts allowed before lockout."),
+    )
+    expires_at = models.DateTimeField(
+        help_text=_("Timestamp when this challenge expires."),
+    )
+    resend_available_at = models.DateTimeField(
+        help_text=_("Timestamp before which a new challenge cannot be requested."),
+    )
+    verified_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=_("Timestamp when challenge was successfully verified."),
+    )
+    verification_token = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text=_(
+            "Single-use token issued upon successful verification to authorize subsequent registration/change."
+        ),
+    )
+    institution = models.ForeignKey(
+        "institutions.Institution",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="otp_challenges",
+        help_text=_("Optional institution scope for tenant-linked challenges."),
+    )
+    metadata = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=_("Contextual metadata associated with the challenge."),
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "otp_challenges"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["phone_number", "purpose", "status"],
+                name="idx_otp_phone_purpose_status",
+            ),
+            models.Index(
+                fields=["expires_at"],
+                name="idx_otp_expires_at",
+            ),
+            models.Index(
+                fields=["verification_token"],
+                name="idx_otp_token",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"OTPChallenge(phone={self.phone_number}, purpose={self.purpose}, status={self.status})"
+        )
+
+    def is_expired(self) -> bool:
+        return timezone.now() > self.expires_at
+
+    def is_pending(self) -> bool:
+        return self.status == OTPStatus.PENDING and not self.is_expired()

@@ -85,11 +85,9 @@ class TenantMiddleware:
             if is_authenticated and not user.is_superuser:
                 # Check if user has membership relation (M3.2+ provides user.memberships)
                 if hasattr(user, "memberships"):
-                    has_membership = (
-                        user.memberships.unscoped()
-                        .filter(institution_id=tenant.id, status=InstitutionStatus.ACTIVE)
-                        .exists()
-                    )
+                    has_membership = user.memberships.model.all_objects.filter(
+                        user=user, institution_id=tenant.id, status=InstitutionStatus.ACTIVE
+                    ).exists()
                     if not has_membership:
                         logger.warning(
                             "User %s attempted unauthorized access to institution %s",

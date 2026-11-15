@@ -1,5 +1,7 @@
 """API views for User accounts, credential operations, and institution memberships."""
 
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
@@ -14,17 +16,26 @@ from .serializers import (
     ChangePinSerializer,
     CreateInstitutionMembershipSerializer,
     InstitutionMembershipSerializer,
+    MembershipApprovalActionSerializer,
+    OTPRequestSerializer,
+    OTPVerifySerializer,
+    RegisterWithOTPSerializer,
     ResetPinSerializer,
     UserRegistrationSerializer,
     UserSerializer,
 )
 from .services import (
     add_institution_membership,
+    approve_institution_membership,
     change_pin,
+    create_otp_challenge,
     register_user,
+    register_user_with_otp,
+    reject_institution_membership,
     reset_pin,
     update_account_status,
     update_membership_status,
+    verify_otp_challenge,
 )
 from .validators import normalize_phone_number
 
@@ -227,3 +238,154 @@ class InstitutionMembershipDetailView(APIView):
                 return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(InstitutionMembershipSerializer(membership).data, status=status.HTTP_200_OK)
+
+
+class OTPRequestView(APIView):
+    """Request a rate-limited OTP challenge dispatched via SMS."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = OTPRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        inst = None
+        inst_id = serializer.validated_data.get("institution_id")
+        if inst_id:
+            inst = generics.get_object_or_404(Institution, id=inst_id)
+
+        try:
+            challenge, _ = create_otp_challenge(
+                phone_number=serializer.validated_data["phone_number"],
+                purpose=serializer.validated_data["purpose"],
+                institution=inst,
+                actor=getattr(request, "user", None),
+            )
+            return Response(
+                {
+                    "success": True,
+                    "message": "Verification code sent successfully.",
+                    "data": {
+                        "challenge_id": str(challenge.id),
+                        "phone_number": challenge.phone_number,
+                        "purpose": challenge.purpose,
+                        "expires_in_seconds": getattr(settings, "OTP_EXPIRY_SECONDS", 300),
+                        "resend_cooldown_seconds": getattr(
+                            settings, "OTP_RESEND_COOLDOWN_SECONDS", 60
+                        ),
+                    },
+                },
+                status=status.HTTP_200_OK,
+            )
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class OTPVerifyView(APIView):
+    """Verify submitted OTP code and receive a single-use verification token."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = OTPVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        challenge_id = serializer.validated_data.get("challenge_id")
+        try:
+            challenge, token = verify_otp_challenge(
+                phone_number=serializer.validated_data["phone_number"],
+                purpose=serializer.validated_data["purpose"],
+                otp_code=serializer.validated_data["otp_code"],
+                challenge_id=str(challenge_id) if challenge_id else None,
+                actor=getattr(request, "user", None),
+            )
+            return Response(
+                {
+                    "success": True,
+                    "message": "Phone number verified successfully.",
+                    "data": {
+                        "challenge_id": str(challenge.id),
+                        "verified": True,
+                        "verification_token": token,
+                    },
+                },
+                status=status.HTTP_200_OK,
+            )
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RegisterWithOTPView(APIView):
+    """Register a new user account verified via SMS OTP (AUTH-002, DEC-07)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = RegisterWithOTPSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        vd = serializer.validated_data
+        try:
+            user, membership = register_user_with_otp(
+                phone_number=vd["phone_number"],
+                pin=vd["pin"],
+                name=vd.get("name", ""),
+                verification_token=vd.get("verification_token"),
+                otp_code=vd.get("otp_code"),
+                challenge_id=str(vd.get("challenge_id")) if vd.get("challenge_id") else None,
+                institution_id=vd.get("institution_id"),
+                role=vd.get("role"),
+                actor=getattr(request, "user", None),
+            )
+            data = {
+                "user": UserSerializer(user).data,
+                "membership": (
+                    InstitutionMembershipSerializer(membership).data if membership else None
+                ),
+            }
+            return Response(data, status=status.HTTP_201_CREATED)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ApproveMembershipView(APIView):
+    """Approve a pending institution membership (DEC-07)."""
+
+    def post(self, request, institution_id, id):
+        try:
+            membership = approve_institution_membership(
+                membership_id=id,
+                actor=request.user,
+            )
+            return Response(
+                InstitutionMembershipSerializer(membership).data,
+                status=status.HTTP_200_OK,
+            )
+        except PermissionDenied as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RejectMembershipView(APIView):
+    """Reject a pending institution membership (DEC-07)."""
+
+    def post(self, request, institution_id, id):
+        serializer = MembershipApprovalActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        reason = serializer.validated_data.get("reason", "")
+        try:
+            membership = reject_institution_membership(
+                membership_id=id,
+                actor=request.user,
+                reason=reason,
+            )
+            return Response(
+                InstitutionMembershipSerializer(membership).data,
+                status=status.HTTP_200_OK,
+            )
+        except PermissionDenied as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
