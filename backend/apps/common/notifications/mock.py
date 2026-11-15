@@ -1,5 +1,7 @@
 """Zero-cost local mock implementations for SMS, Email, and Push notifications."""
 
+from __future__ import annotations
+
 import logging
 import uuid
 from typing import Any
@@ -12,6 +14,8 @@ from .interface import (
     BaseEmailProvider,
     BasePushProvider,
     BaseSMSProvider,
+    EmailDeliveryResult,
+    PushDeliveryResult,
     SMSDeliveryResult,
 )
 
@@ -19,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 # In-memory storage for inspecting sent messages during development and tests
 _MOCK_SMS_OUTBOX: list[dict[str, Any]] = []
+_MOCK_EMAIL_OUTBOX: list[dict[str, Any]] = []
 _MOCK_PUSH_OUTBOX: list[dict[str, Any]] = []
 
 
@@ -134,7 +139,17 @@ class MockSMSProvider(BaseSMSProvider):
 
 
 class MockEmailProvider(BaseEmailProvider):
-    """Zero-cost local email provider utilizing Django mail backends."""
+    """Zero-cost local email provider utilizing Django mail backends and local outbox."""
+
+    def __init__(
+        self,
+        simulate_failure: bool = False,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ):
+        self.simulate_failure = simulate_failure
+        self.error_code = error_code
+        self.error_message = error_message
 
     def send_email(
         self,
@@ -142,7 +157,22 @@ class MockEmailProvider(BaseEmailProvider):
         subject: str,
         body: str,
         html_body: str | None = None,
-    ) -> bool:
+        institution_id: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> EmailDeliveryResult:
+        message_id = f"mock_email_{uuid.uuid4().hex[:12]}"
+        now = timezone.now()
+
+        if self.simulate_failure:
+            return EmailDeliveryResult(
+                success=False,
+                message_id=message_id,
+                status="FAILED",
+                provider="mock",
+                error_code=self.error_code or "MOCK_SMTP_ERROR",
+                error_message=self.error_message or "Simulated mock email failure",
+            )
+
         try:
             send_mail(
                 subject=subject,
@@ -152,14 +182,61 @@ class MockEmailProvider(BaseEmailProvider):
                 html_message=html_body,
                 fail_silently=False,
             )
-            return True
+            record = {
+                "id": message_id,
+                "to_email": to_email,
+                "subject": subject,
+                "body": body,
+                "html_body": html_body,
+                "institution_id": institution_id,
+                "sent_at": now.isoformat(),
+                "metadata": metadata or {},
+            }
+            _MOCK_EMAIL_OUTBOX.append(record)
+            logger.info("[MOCK EMAIL] To: %s | Subject: '%s'", to_email, subject)
+            return EmailDeliveryResult(
+                success=True,
+                message_id=message_id,
+                status="DELIVERED",
+                provider="mock",
+                raw_response={"sent_at": now.isoformat()},
+            )
         except Exception as exc:
             logger.error("Mock email sending failed: %s", exc)
-            return False
+            return EmailDeliveryResult(
+                success=False,
+                message_id=message_id,
+                status="FAILED",
+                provider="mock",
+                error_code="SMTP_SEND_FAILED",
+                error_message=str(exc),
+            )
+
+    @staticmethod
+    def get_outbox(institution_id: int | None = None) -> list[dict[str, Any]]:
+        """Retrieve sent mock email records, optionally filtered by institution."""
+        if institution_id is not None:
+            return [m for m in _MOCK_EMAIL_OUTBOX if m.get("institution_id") == institution_id]
+        return list(_MOCK_EMAIL_OUTBOX)
+
+    @staticmethod
+    def clear():
+        """Clear recorded outbox emails."""
+        _MOCK_EMAIL_OUTBOX.clear()
 
 
 class MockPushProvider(BasePushProvider):
     """Zero-cost local push notification provider."""
+
+    def __init__(
+        self,
+        simulate_failure: bool = False,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ):
+        self.simulate_failure = simulate_failure
+        self.error_code = error_code
+        self.error_message = error_message
 
     def send_push(
         self,
@@ -167,23 +244,60 @@ class MockPushProvider(BasePushProvider):
         title: str,
         body: str,
         data: dict[str, Any] | None = None,
-    ) -> bool:
+        institution_id: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> PushDeliveryResult:
+        message_id = f"mock_push_{uuid.uuid4().hex[:12]}"
+        now = timezone.now()
+
+        if self.simulate_failure:
+            return PushDeliveryResult(
+                success=False,
+                message_id=message_id,
+                status="FAILED",
+                provider="mock",
+                delivered_count=0,
+                failed_count=len(device_tokens),
+                failed_tokens=list(device_tokens),
+                error_code=self.error_code or "MOCK_PUSH_GATEWAY_ERROR",
+                error_message=self.error_message or "Simulated mock push gateway failure",
+            )
+
         record = {
-            "id": f"mock_push_{uuid.uuid4().hex[:12]}",
+            "id": message_id,
             "tokens": device_tokens,
             "title": title,
             "body": body,
             "data": data or {},
-            "sent_at": timezone.now().isoformat(),
+            "institution_id": institution_id,
+            "sent_at": now.isoformat(),
+            "metadata": metadata or {},
         }
         _MOCK_PUSH_OUTBOX.append(record)
-        logger.info("[MOCK PUSH] Sent to %d devices: '%s' - '%s'", len(device_tokens), title, body)
-        return True
+        logger.info(
+            "[MOCK PUSH] Sent to %d devices: '%s' - '%s'",
+            len(device_tokens),
+            title,
+            body,
+        )
+        return PushDeliveryResult(
+            success=True,
+            message_id=message_id,
+            status="DELIVERED",
+            provider="mock",
+            delivered_count=len(device_tokens),
+            failed_count=0,
+            raw_response={"sent_at": now.isoformat(), "device_count": len(device_tokens)},
+        )
 
     @staticmethod
-    def get_outbox() -> list[dict[str, Any]]:
+    def get_outbox(institution_id: int | None = None) -> list[dict[str, Any]]:
+        """Retrieve sent mock push records, optionally filtered by institution."""
+        if institution_id is not None:
+            return [m for m in _MOCK_PUSH_OUTBOX if m.get("institution_id") == institution_id]
         return list(_MOCK_PUSH_OUTBOX)
 
     @staticmethod
     def clear():
+        """Clear recorded outbox pushes."""
         _MOCK_PUSH_OUTBOX.clear()
