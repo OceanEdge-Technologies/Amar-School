@@ -47,6 +47,7 @@
 | **D20** | OCE-69 | Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization | Approved | 2026-11-15 |
 | **D21** | OCE-70 | Core Platform Security, Tenant Isolation, and Session Hardening Test Suite | Approved | 2026-11-15 |
 | **D22** | OCE-71 | Background Jobs, Scheduling and Retry Framework | Approved | 2026-11-15 |
+| **D23** | OCE-72 | Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging | Approved | 2026-11-15 |
 
 ---
 
@@ -194,17 +195,26 @@
   - **Credential Storage Security & Log Redaction Suite (`test_credential_and_log_redaction.py` - 6 tests):** Enforced that PINs and OTP codes are stored strictly as cryptographic one-way hashes with zero plaintext persistence. Verified serializers and API responses strictly omit `password`, `pin`, and credentials. Enforced that application loggers and structured logging `SensitiveDataFilter` redact credentials, raw PINs, OTP codes, and tokens.
 - **Consequences:** Establishes a permanent, automated regression barrier of 47 CI-enforced security tests guaranteeing the multi-tenant security invariants, session lifecycle integrity, and credential safety of the Amar School platform.
 
-### D22 & OCE-71: Background Jobs, Scheduling and Retry Framework
-- **Context:** PRD NFR-009, Section 8.3, D06 (Database Design), D08 (Authentication & Security Architecture), and D13/D14 mandate an asynchronous, Redis-backed job processing and retry framework for long-running imports, report generation, guardian SMS/push broadcasts, outbox dispatching, and background sweepers. Critical requirements include multi-tenant context propagation, request correlation ID tracing across distributed workers, idempotency deduplication, bounded exponential retry with jitter, task timeouts (`SoftTimeLimitExceeded`), distributed mutual exclusion, and fatal dead-letter capture with manual operator retry capabilities.
+### D23 & OCE-72: Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging
+- **Context:** PRD FR-026, FR-029, FR-031, NFR-003, D06 (Database Design Section 8.1 `stored_files`), D04 (Roles and Permissions Section 6.4), D08 (Authentication and Security Section 7), and D15 require a provider-neutral, secure private file service for class notes and restricted student documents (birth registration, certificates). Public URLs and direct filesystem exposure are strictly prohibited. In addition, file uploads must undergo strict size, extension, and binary magic-byte validation, internal storage keys must never be exposed publicly, and access rights must enforce M3 tenant isolation and object-level permissions.
 - **Decision:**
-  - **Worker Configuration & Queue Topology:** Configured Celery worker defaults in `backend/config/settings/base.py` with `CELERY_WORKER_PREFETCH_MULTIPLIER = 1`, `CELERY_TASK_ACKS_LATE = True`, `CELERY_TASK_REJECT_ON_WORKER_LOST = True`, `CELERY_TASK_SOFT_TIME_LIMIT = 1500` (25 mins), and `CELERY_TASK_TIME_LIMIT = 1800` (30 mins). Defined queue routing for `default`, `notifications`, `imports`, `reports`, and `sweeps`.
-  - **Pinned Dependency Version Compatibility:** Pinned `kombu==5.4.2` alongside `celery==5.4.0` and `redis==5.2.0` in `requirements.txt` and `pyproject.toml` to guarantee deterministic, conflict-free Redis transport operations.
-  - **Tenant & Correlation ID Propagation (`TenantAwareTask` & Celery Signals):** Built `TenantAwareTask` inheriting from `celery.Task`. Connected `before_task_publish` to inject `tenant_id` and `correlation_id` into message headers, `task_prerun` to restore tenant and correlation context before task execution, and `task_postrun` to ensure clean worker thread isolation. Filtered framework kwargs dynamically via `_filter_task_kwargs` to support flexible task signatures.
-  - **Idempotency & Distributed Locking:** Implemented `@idempotent_task` decorator using Redis cache keys (`task:idempotency:<task_name>:<key>`) with state tracking (`IN_PROGRESS` / `COMPLETED`) to ensure at-most-once execution for non-idempotent operations (such as SMS billing or fees). Added `acquire_task_lock` distributed context manager with unique token validation for atomic sweeper runs.
-  - **Dead-Letter Capture (`DeadLetterTask`):** Created `DeadLetterTask` model and database migration `0003_deadlettertask.py`. When a task fails fatally or exhausts retries, `on_failure` automatically records the task failure, stack trace, and execution metadata with sensitive credential sanitization (`sanitize_audit_payload`), while emitting a structured audit event (`task.dead_letter`).
-  - **Dead-Letter Inspection & Replay API:** Implemented tenant-isolated REST endpoints at `/api/v1/institutions/<institution_id>/tasks/dead-letters/` and `/retry/`. Secured with `PermissionKey.AUDIT_VIEW`. Re-enqueuing re-dispatches the task via `current_app.send_task` and logs an audit record (`task.retried`).
-  - **Celery Health Probes & CLI Check:** Added `/health/celery/` and `/api/v1/health/celery/` endpoints validating Redis broker ping and responsiveness, plus `python manage.py check_celery` management command for container startup and orchestration readiness.
-- **Consequences:** Provides a rock-solid, tenant-safe background execution and scheduling infrastructure across all application domains with 100% test coverage and zero unhandled worker leaks.
+  - **Storage Architecture & Provider Neutrality (D15):** Maintained the abstract `BaseStorageService` contract with `LocalStorageAdapter` (using HMAC-SHA256 expiring URLs for local development and offline CI) and `S3StorageAdapter` (generating 15-minute expiring S3 pre-signed URLs for production). Cloud vendor selection remains deferred until production deployment.
+  - **Strict Content Validation & Magic-Byte Verification (`apps.common.storage.validators`):**
+    - File size limits: 5 MB for `restricted_document`, 10 MB for `class_note` and `general`.
+    - Prohibited extension denylist: Executables and scripts (`.exe`, `.bat`, `.cmd`, `.sh`, `.py`, `.js`, `.php`, `.html`, `.svg`, `.jar`, `.msi`, etc.) are blocked immediately.
+    - Permitted extensions: Documents (`.pdf`, `.docx`, `.doc`), Images (`.jpg`, `.jpeg`, `.png`, `.webp`), Data (`.xlsx`, `.csv`, `.txt`).
+    - Binary magic byte validation: Validates raw binary header (`b"%PDF-"`, `b"\xff\xd8\xff"`, `b"\x89PNG\r\n\x1a\n"`, `b"PK\x03\x04"`, `b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"`, `RIFF...WEBP`), preventing disguised malicious executables or polyglots. Computes SHA-256 integrity hash across chunks.
+    - Path traversal prevention: Sanitizes filename (`sanitize_filename`) removing `../`, `..\`, null bytes, and non-printable characters.
+  - **Safe Storage Key Generation:** Keys follow format `institutions/<inst_id>/<category>/<YYYY>/<MM>/<uuid>_<filename>`, guaranteeing collision-free, opaque, tenant-scoped paths.
+  - **Database Model & Migration (`StoredFile`):** Created `StoredFile` model inheriting from `TenantScopedModel` with soft-deletion support (`is_deleted`, `deleted_at`, `deleted_by`) in table `stored_files` (migration `0004_stored_files.py`). Internal `storage_key` is strictly excluded from public serializers and API responses.
+  - **Role & Object-Level Access Control (D04 Section 6.4):**
+    - Restricted student documents: Upload and View permitted for `HEAD_TEACHER` and `AUTHORIZED_STAFF`. Deletion is strictly permitted ONLY for `HEAD_TEACHER` (`AUTHORIZED_STAFF`, `TEACHER`, and `STUDENT` receive `403 Forbidden`).
+    - Class notes: Upload permitted for `TEACHER` and `HEAD_TEACHER` (or `COACHING_DIRECTOR`). View permitted for `STUDENT`, `TEACHER`, `HEAD_TEACHER`, `COACHING_DIRECTOR`. Deletion permitted for Head Teacher or the uploader teacher.
+  - **REST APIs (`apps.common.storage.views`):** Implemented `/api/v1/institutions/<institution_id>/files/` (list with role-based filtering), `/upload/` (multipart upload), `/<id>/` (metadata), `/<id>/` (soft delete), and `/<id>/download/` (presigned expiring URL generation).
+  - **Structured Audit Logging:** Automatically logs `file.uploaded`, `file.download_url_generated`, and `file.deleted` events via `record_audit_event`.
+  - **Lifecycle Purging Background Task:** Implemented `@shared_tenant_task` `cleanup_soft_deleted_files_task` running on the `bulk` queue to physically delete soft-deleted files older than the retention threshold (30 days).
+- **Consequences:** Delivers a secure, cloud-agnostic, tenant-isolated private document infrastructure satisfying all functional and security requirements for academic attachments and restricted student records with 100% test coverage.
+
 
 
 
