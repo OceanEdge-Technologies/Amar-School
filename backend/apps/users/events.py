@@ -236,3 +236,129 @@ def log_membership_rejected(membership: Any, reason: str = "", actor: Any | None
         reason,
         extra=payload,
     )
+
+
+def log_login_success(user: Any, ip_address: str | None = None, user_agent: str = "") -> None:
+    payload = _build_audit_payload(
+        event_type="auth.login.success",
+        actor=user,
+        data={
+            "user_id": user.id,
+            "phone_number": user.phone_number,
+            "ip_address": ip_address,
+            "user_agent": user_agent[:255] if user_agent else "",
+        },
+    )
+    logger.info("Login succeeded: user=%s ip=%s", user.id, ip_address, extra=payload)
+
+
+def log_login_failed(
+    phone_number: str,
+    reason: str,
+    ip_address: str | None = None,
+    attempts_remaining: int | None = None,
+) -> None:
+    payload = _build_audit_payload(
+        event_type="auth.login.failed",
+        actor=None,
+        data={
+            "phone_number": phone_number,
+            "reason": reason,
+            "ip_address": ip_address,
+            "attempts_remaining": attempts_remaining,
+        },
+    )
+    logger.warning(
+        "Login failed: phone=%s reason=%s remaining=%s ip=%s",
+        phone_number,
+        reason,
+        attempts_remaining,
+        ip_address,
+        extra=payload,
+    )
+
+
+def log_account_locked(
+    phone_number: str,
+    lockout_duration_seconds: int,
+    ip_address: str | None = None,
+) -> None:
+    payload = _build_audit_payload(
+        event_type="auth.account.locked",
+        actor=None,
+        data={
+            "phone_number": phone_number,
+            "lockout_duration_seconds": lockout_duration_seconds,
+            "ip_address": ip_address,
+        },
+    )
+    logger.warning(
+        "Account locked out: phone=%s duration=%ds ip=%s",
+        phone_number,
+        lockout_duration_seconds,
+        ip_address,
+        extra=payload,
+    )
+
+
+def log_token_refreshed(user: Any, jti: str) -> None:
+    payload = _build_audit_payload(
+        event_type="auth.token.refreshed",
+        actor=user,
+        data={
+            "user_id": user.id,
+            "jti": jti,
+        },
+    )
+    logger.info("Token refreshed: user=%s jti=%s", user.id, jti[:8], extra=payload)
+
+
+def log_token_revoked(user: Any | None, jti: str | None = None, reason: str = "logout") -> None:
+    user_id = getattr(user, "id", None)
+    payload = _build_audit_payload(
+        event_type="auth.token.revoked",
+        actor=user,
+        data={
+            "user_id": user_id,
+            "jti": jti,
+            "reason": reason,
+        },
+    )
+    logger.info(
+        "Token revoked: user=%s jti=%s reason=%s",
+        user_id,
+        jti[:8] if jti else None,
+        reason,
+        extra=payload,
+    )
+
+
+def log_replay_attack_detected(user: Any, jti: str, ip_address: str | None = None) -> None:
+    payload = _build_audit_payload(
+        event_type="auth.token.replay_detected",
+        actor=user,
+        data={
+            "user_id": user.id,
+            "jti": jti,
+            "ip_address": ip_address,
+        },
+    )
+    logger.error(
+        "Token replay attack detected: user=%s jti=%s ip=%s",
+        user.id,
+        jti,
+        ip_address,
+        extra=payload,
+    )
+
+
+def log_all_sessions_revoked(user: Any, reason: str = "security_event") -> None:
+    payload = _build_audit_payload(
+        event_type="auth.sessions.all_revoked",
+        actor=user,
+        data={
+            "user_id": user.id,
+            "reason": reason,
+        },
+    )
+    logger.info("All user sessions revoked: user=%s reason=%s", user.id, reason, extra=payload)

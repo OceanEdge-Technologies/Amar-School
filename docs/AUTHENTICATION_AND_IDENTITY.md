@@ -1,7 +1,7 @@
-# Amar School — Identity, Memberships, OTP & Registration Approval (OCE-64, OCE-65)
+# Amar School — Identity, Memberships, OTP, & Token Lifecycle (OCE-64, OCE-65, OCE-66)
 
-**Milestone:** M3 — Core Platform (M3.2 / OCE-64, M3.3 / OCE-65)  
-**Approved Architecture:** PRD Sections 3.1, 3.3, 4, 7, AUTH-001 through AUTH-007, DEC-02, DEC-07  
+**Milestone:** M3 — Core Platform (M3.2 / OCE-64, M3.3 / OCE-65, M3.4 / OCE-66)  
+**Approved Architecture:** PRD Sections 3.1, 3.3, 4, 7, AUTH-001 through AUTH-007, SEC-001 through SEC-006, DEC-02, DEC-07, D08  
 **Last Updated:** 2026-11-15  
 
 ---
@@ -12,6 +12,7 @@ Amar School separates global authentication identity from institution-specific a
 - **Global User Identity (`apps.users.models.User`):** The single global account identity anchored to a normalized Bangladeshi phone number.
 - **Institution Memberships (`apps.users.models.InstitutionMembership`):** Associates a global user account with a specific institution and role, strictly tenant-scoped (TEN-004).
 - **OTP Verification Challenges (`apps.users.models.OTPChallenge`):** Rate-limited, cryptographically hashed one-time password challenges for registration, PIN reset, and identity verification.
+- **Session & Token Lifecycle (`apps.users.models.AuthSession` & `apps.users.tokens`):** Short-lived HMAC-SHA256 access tokens and refresh tokens with rotation, family-based replay attack mitigation, and session invalidation on credential changes.
 - **Academic Domain Profiles (Deferred to M5):** Detailed student records, roll numbers, teacher designations, class assignments, and enrollments belong strictly in Milestone 5 domain models, keeping core authentication lightweight and secure.
 
 ---
@@ -77,12 +78,53 @@ A single individual may belong to multiple institutions (e.g. a teacher who inst
 
 ---
 
-## 5. Structured Audit Events
+## 5. Authentication, Session & Token Lifecycle (AUTH-001, AUTH-005, AUTH-006, SEC-001, SEC-004, SEC-005, SEC-006, D08)
+
+### 5.1 Token Architecture & Cryptographic Security
+- **HMAC-SHA256 Compact Tokens (`apps.users.tokens`):** Signed using `settings.SECRET_KEY` and constant-time signature verification (`hmac.compare_digest`).
+- **Short-Lived Access Tokens (AUTH-006):** 15-minute lifetime (`AUTH_ACCESS_TOKEN_LIFETIME = 900`). Carries user subject (`sub`), phone number, unique `jti`, and token `type = "access"`.
+- **Refresh Tokens with Rotation (SEC-004, D08 Section 4):** 7-day lifetime (`AUTH_REFRESH_TOKEN_LIFETIME = 604800`). Carries unique `jti`, token `type = "refresh"`, and token `family_id`.
+- **Server-Side Session Storage (`apps.users.models.AuthSession`):**
+  - **Zero Plaintext Token Storage:** Database persists only a SHA-256 hash (`token_hash`) of the refresh token. If the database is compromised, valid refresh tokens cannot be recovered.
+  - **Multi-Device Support (SEC-005):** Unlimited simultaneous sessions across devices. Each device receives a distinct session and token family.
+
+### 5.2 Refresh Token Rotation & Replay Attack Defense (D08 Section 4)
+- **Token Rotation:** Every `/api/v1/auth/refresh/` invocation rotates the refresh token. The previous token is marked `rotated_at = now()`, and a new access/refresh pair is issued in the same `family_id`.
+- **Replay Attack Mitigation:** If a previously rotated or revoked refresh token is presented, the system immediately recognizes a replay attempt. **All sessions in that token family (`family_id`) are instantly revoked**, and an `auth.token.replay_detected` security audit event is logged.
+
+### 5.3 Brute-Force Lockout & Abuse Protections (SEC-006, AUTH-005)
+- **30-Minute Lockout:** After 5 consecutive failed PIN verification attempts, the account is locked for 30 minutes (`AUTH_LOGIN_LOCKOUT_SECONDS = 1800`).
+- **Distributed Cache Tracking:** Tracked via Redis cache keys (`as:{env}:global:auth:attempts:{phone}` and `as:{env}:global:auth:lockout:{phone}`).
+- **Lockout Enforcement:** Subsequent login attempts during lockout immediately return HTTP 429 Too Many Requests, blocking brute-force attacks even if the attacker guesses the valid PIN.
+- **Generic Failure Responses (D08 Section 3.2):** Failed attempts return identical generic messages (`Invalid phone number or PIN.`) without revealing whether the phone number is registered.
+- **Successful Login Reset:** A successful login clears the failed attempt counter.
+
+### 5.4 Credential Change Session Invalidation Policy (D08 Section 4)
+- Changing a PIN (`change_pin`), resetting a PIN (`reset_pin`, `reset_pin_with_otp`), or transitioning user status to `SUSPENDED`/`INACTIVE` automatically revokes all active `AuthSession` records for that user across all devices.
+
+### 5.5 Cookie & Header Transport
+- **Dual Transport:**
+  - Header: `Authorization: Bearer <access_token>`.
+  - Cookies: Automatically sets `access_token` and `refresh_token` as `HttpOnly`, `SameSite=Lax`, and `Secure` (in production).
+- **Frontend Error Contracts:**
+  - `401 Unauthorized`: Access token missing, expired, or invalid. Frontend initiates silent token renewal via `/api/v1/auth/refresh/` using refresh token. If renewal fails, redirects to login.
+  - `403 Forbidden`: Authenticated user lacks required institutional role or is attempting cross-tenant access to an institution without an active membership.
+
+---
+
+## 6. Structured Audit Events
 
 Every critical lifecycle transition, credential modification, and OTP event emits structured audit logs via `apps.users.audit`:
 
-| Event Type | Trigger | Logged Data (Excludes Plaintext PIN / OTP) |
+| Event Type | Trigger | Logged Data (Excludes Plaintext PIN / OTP / Tokens) |
 | :--- | :--- | :--- |
+| `auth.login.success` | Successful phone + PIN login | `user_id`, `phone_number`, `ip_address`, `user_agent` |
+| `auth.login.failed` | Incorrect PIN or non-existent account | `phone_number`, `reason`, `attempts_remaining`, `ip_address` |
+| `auth.account.locked` | Account locked after 5 failed attempts | `phone_number`, `lockout_duration_seconds`, `ip_address` |
+| `auth.token.refreshed` | Successful token rotation | `user_id`, `jti` |
+| `auth.token.revoked` | Token revocation / logout | `user_id`, `jti`, `reason` |
+| `auth.token.replay_detected` | Replay attack detected on rotated token | `user_id`, `jti`, `ip_address` |
+| `auth.sessions.all_revoked` | All user sessions revoked on security event | `user_id`, `reason` |
 | `user.registered` | New account registration | `user_id`, `phone_number`, `status` |
 | `user.pin_changed` | User changes their own PIN | `user_id`, `phone_number` |
 | `user.pin_reset` | Administrative or OTP-verified PIN reset | `user_id`, `phone_number` |
@@ -97,9 +139,18 @@ Every critical lifecycle transition, credential modification, and OTP event emit
 
 ---
 
-## 6. API Endpoints
+## 7. API Endpoints
 
-### Authentication & OTP Challenges
+### Authentication, Sessions & Token Lifecycle
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/auth/login/` | Authenticate using phone + PIN; returns tokens, memberships, sets cookies. |
+| `POST` | `/api/v1/auth/refresh/` | Rotate refresh token and issue new access token (with replay defense). |
+| `POST` | `/api/v1/auth/logout/` | Revoke current session (or all devices) and clear cookies. |
+| `GET` | `/api/v1/auth/me/` | Return authenticated user profile and available active memberships (no PIN). |
+| `GET` | `/api/v1/me/memberships/` | List memberships available to the authenticated person. |
+
+### OTP Challenges & Registration
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/api/v1/auth/otp/request/` | Request an OTP challenge for registration, PIN reset, or login. |
@@ -113,8 +164,8 @@ Every critical lifecycle transition, credential modification, and OTP event emit
 | `POST` | `/api/v1/users/` | Register a new user account with phone and PIN (administrative). |
 | `GET` | `/api/v1/users/<id_or_phone>/` | Retrieve user account details. |
 | `PATCH` | `/api/v1/users/<id_or_phone>/` | Update user display name or account status. |
-| `POST` | `/api/v1/users/<id>/change-pin/` | Change PIN verifying current PIN first. |
-| `POST` | `/api/v1/users/reset-pin/` | Reset PIN by phone number. |
+| `POST` | `/api/v1/users/<id>/change-pin/` | Change PIN verifying current PIN first (invalidates active sessions). |
+| `POST` | `/api/v1/users/reset-pin/` | Reset PIN by phone number (invalidates active sessions). |
 
 ### Institution Memberships & Approval Gates
 | Method | Endpoint | Description |

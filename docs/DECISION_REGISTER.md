@@ -127,3 +127,14 @@
   - **Provider-Neutral SMS Contract:** Dispatches OTPs via `apps.common.notifications` (`BaseSMSProvider`/`MockSMSProvider`); gateway failures safely invalidate challenges without disclosing secrets.
   - **Registration Approval Gate (DEC-07):** Self-registration requesting institution membership creates accounts in `PENDING` state. Approving (`/approve/`) or rejecting (`/reject/`) is restricted strictly to authorized institutional administrators (`HEAD_TEACHER`/`COACHING_DIRECTOR`/`AUTHORIZED_STAFF`) within active tenant scope.
 - **Consequences:** Complete, secure OTP challenge lifecycle and tenant-isolated registration approval gates fulfilling PRD and DEC-07 requirements with zero vendor lock-in.
+
+### DEC-07, D08 & OCE-66: Authentication, Session and Token Lifecycle
+- **Context:** PRD Section 7 (AUTH-001, AUTH-005, AUTH-006), SEC-001 through SEC-006, and D08 mandate phone + PIN login, rate limiting and brute-force lockout, short-lived access credentials, refresh token rotation with replay attack mitigation, multi-device session support, and session invalidation on credential changes.
+- **Decision:**
+  - **Cryptographic Compact Tokens:** Implemented HMAC-SHA256 tokens (`apps.users.tokens`) with constant-time signature verification (`hmac.compare_digest`). Short-lived access tokens (15-minute expiry) and refresh tokens (7-day expiry).
+  - **Session & Token Storage (`AuthSession`):** Persists only a SHA-256 hash (`token_hash`) of the refresh token secret, preventing credential recovery if the database is exposed. Supports multi-device logins (SEC-005) with dedicated token families (`family_id`).
+  - **Refresh Token Rotation & Replay Attack Defense:** Every token refresh rotates the refresh token. Replaying an already-rotated or revoked token immediately revokes all active sessions in that `family_id` and logs an `auth.token.replay_detected` audit event.
+  - **Brute-Force Lockout (SEC-006, AUTH-005):** Locks login for 30 minutes after 5 consecutive failed PIN attempts, tracked via Redis cache (`as:{env}:global:auth:lockout:{phone}`). Returns generic failure messages without leaking user existence.
+  - **Security Invalidation Policy:** Changing or resetting PIN, or suspending/deactivating an account, revokes all active sessions for that user.
+  - **Dual Transport & DRF Integration:** Implemented `TokenAuthentication` supporting `Authorization: Bearer <token>` and secure HttpOnly cookies (`SameSite=Lax`, `Secure` in prod). Integrated into `TenantMiddleware` to establish server-side authenticated tenant membership checks.
+- **Consequences:** Production-grade authentication and session lifecycle fulfilling all PRD and D08 security invariants with zero third-party vendor lock-in.

@@ -1,21 +1,32 @@
-"""API views for User accounts, credential operations, and institution memberships."""
+"""API views for User accounts, authentication, credential operations, and institution memberships."""
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution
 
-from .models import InstitutionMembership, User
+from .exceptions import (
+    AccountInactiveError,
+    AccountLockedError,
+    AccountPendingError,
+    AuthenticationFailedError,
+    InvalidTokenError,
+    TokenExpiredError,
+    TokenReplayError,
+)
+from .models import InstitutionMembership, MembershipStatus, User
 from .serializers import (
     ChangePinSerializer,
     CreateInstitutionMembershipSerializer,
     InstitutionMembershipSerializer,
+    LoginSerializer,
+    LogoutSerializer,
     MembershipApprovalActionSerializer,
     OTPRequestSerializer,
     OTPVerifySerializer,
@@ -29,6 +40,9 @@ from .services import (
     approve_institution_membership,
     change_pin,
     create_otp_challenge,
+    login_user,
+    logout_session,
+    refresh_token_session,
     register_user,
     register_user_with_otp,
     reject_institution_membership,
@@ -389,3 +403,257 @@ class RejectMembershipView(APIView):
             return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except DjangoValidationError as exc:
             return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _set_auth_cookies(
+    response, access_token: str | None = None, refresh_token: str | None = None
+) -> None:
+    samesite = getattr(settings, "AUTH_COOKIE_SAMESITE", "Lax")
+    secure = getattr(settings, "AUTH_COOKIE_SECURE", False)
+    httponly = getattr(settings, "AUTH_COOKIE_HTTPONLY", True)
+
+    if access_token:
+        access_lifetime = getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900)
+        cookie_name = getattr(settings, "AUTH_COOKIE_NAME_ACCESS", "access_token")
+        response.set_cookie(
+            cookie_name,
+            access_token,
+            max_age=access_lifetime,
+            httponly=httponly,
+            samesite=samesite,
+            secure=secure,
+            path="/",
+        )
+
+    if refresh_token:
+        refresh_lifetime = getattr(settings, "AUTH_REFRESH_TOKEN_LIFETIME", 604800)
+        cookie_name = getattr(settings, "AUTH_COOKIE_NAME_REFRESH", "refresh_token")
+        response.set_cookie(
+            cookie_name,
+            refresh_token,
+            max_age=refresh_lifetime,
+            httponly=httponly,
+            samesite=samesite,
+            secure=secure,
+            path="/",
+        )
+
+
+def _clear_auth_cookies(response) -> None:
+    access_name = getattr(settings, "AUTH_COOKIE_NAME_ACCESS", "access_token")
+    refresh_name = getattr(settings, "AUTH_COOKIE_NAME_REFRESH", "refresh_token")
+    response.delete_cookie(access_name, path="/")
+    response.delete_cookie(refresh_name, path="/")
+
+
+class LoginView(APIView):
+    """Authenticate using phone number and PIN (AUTH-001, AUTH-005, SEC-001, SEC-006)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = LoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        phone_number = serializer.validated_data["phone_number"]
+        pin = serializer.validated_data["pin"]
+
+        ip_address = request.META.get("HTTP_X_FORWARDED_FOR")
+        if ip_address:
+            ip_address = ip_address.split(",")[0].strip()
+        else:
+            ip_address = request.META.get("REMOTE_ADDR")
+
+        user_agent = request.META.get("HTTP_USER_AGENT", "")
+
+        try:
+            auth_data = login_user(
+                phone_number=phone_number,
+                pin=pin,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+        except AccountLockedError as exc:
+            return Response(
+                {"error": {"code": "ACCOUNT_LOCKED", "message": str(exc)}},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        except AccountPendingError as exc:
+            return Response(
+                {"error": {"code": "ACCOUNT_PENDING", "message": str(exc)}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        except AccountInactiveError as exc:
+            return Response(
+                {"error": {"code": "ACCOUNT_INACTIVE", "message": str(exc)}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        except AuthenticationFailedError as exc:
+            return Response(
+                {"error": {"code": "INVALID_CREDENTIALS", "message": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except DjangoValidationError as exc:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": exc.messages}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        resp_payload = {
+            "access_token": auth_data["access_token"],
+            "refresh_token": auth_data["refresh_token"],
+            "token_type": auth_data["token_type"],
+            "expires_in": auth_data["expires_in"],
+            "user": UserSerializer(auth_data["user"]).data,
+            "memberships": InstitutionMembershipSerializer(
+                auth_data["memberships"], many=True
+            ).data,
+        }
+        response = Response(resp_payload, status=status.HTTP_200_OK)
+        _set_auth_cookies(
+            response,
+            access_token=auth_data["access_token"],
+            refresh_token=auth_data["refresh_token"],
+        )
+        return response
+
+
+class RefreshTokenView(APIView):
+    """Rotate and refresh access token (AUTH-006, SEC-004, D08)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        refresh_token = request.data.get("refresh_token")
+        if not refresh_token:
+            cookie_name = getattr(settings, "AUTH_COOKIE_NAME_REFRESH", "refresh_token")
+            refresh_token = request.COOKIES.get(cookie_name)
+
+        if not refresh_token:
+            return Response(
+                {
+                    "error": {
+                        "code": "MISSING_TOKEN",
+                        "message": "Refresh token is required in request body or cookie.",
+                    }
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        ip_address = request.META.get("HTTP_X_FORWARDED_FOR")
+        if ip_address:
+            ip_address = ip_address.split(",")[0].strip()
+        else:
+            ip_address = request.META.get("REMOTE_ADDR")
+
+        user_agent = request.META.get("HTTP_USER_AGENT", "")
+
+        try:
+            new_tokens = refresh_token_session(
+                refresh_token=refresh_token,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+        except TokenReplayError as exc:
+            response = Response(
+                {"error": {"code": "TOKEN_REPLAY_DETECTED", "message": str(exc)}},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+            _clear_auth_cookies(response)
+            return response
+        except (TokenExpiredError, InvalidTokenError) as exc:
+            response = Response(
+                {"error": {"code": "TOKEN_INVALID", "message": str(exc)}},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+            _clear_auth_cookies(response)
+            return response
+        except AccountInactiveError as exc:
+            return Response(
+                {"error": {"code": "ACCOUNT_INACTIVE", "message": str(exc)}},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        response = Response(new_tokens, status=status.HTTP_200_OK)
+        _set_auth_cookies(
+            response,
+            access_token=new_tokens["access_token"],
+            refresh_token=new_tokens["refresh_token"],
+        )
+        return response
+
+
+class LogoutView(APIView):
+    """Revoke session credentials and clear authentication cookies (SEC-004, D08)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        refresh_token = serializer.validated_data.get("refresh_token")
+        if not refresh_token:
+            cookie_name = getattr(settings, "AUTH_COOKIE_NAME_REFRESH", "refresh_token")
+            refresh_token = request.COOKIES.get(cookie_name)
+
+        all_devices = serializer.validated_data.get("all_devices", False)
+        auth_user = request.user if getattr(request.user, "is_authenticated", False) else None
+
+        logout_session(
+            refresh_token=refresh_token,
+            user=auth_user,
+            all_devices=all_devices,
+        )
+
+        response = Response(
+            {"detail": "Logged out successfully."},
+            status=status.HTTP_200_OK,
+        )
+        _clear_auth_cookies(response)
+        return response
+
+
+class MeView(APIView):
+    """Return authenticated person and their available memberships without PIN (D07 4.2)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        memberships = (
+            InstitutionMembership.all_objects.filter(
+                user=user,
+                status=MembershipStatus.ACTIVE,
+            )
+            .select_related("institution")
+            .order_by("-is_primary", "institution__name")
+        )
+
+        return Response(
+            {
+                "user": UserSerializer(user).data,
+                "memberships": InstitutionMembershipSerializer(memberships, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class MyMembershipsView(APIView):
+    """List memberships available to the authenticated person (D07 4.2)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        memberships = (
+            InstitutionMembership.all_objects.filter(
+                user=request.user,
+                status=MembershipStatus.ACTIVE,
+            )
+            .select_related("institution")
+            .order_by("-is_primary", "institution__name")
+        )
+        return Response(
+            InstitutionMembershipSerializer(memberships, many=True).data,
+            status=status.HTTP_200_OK,
+        )

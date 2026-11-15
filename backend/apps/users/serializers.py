@@ -160,3 +160,28 @@ class RegisterWithOTPSerializer(serializers.Serializer):
 
 class MembershipApprovalActionSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+
+class LoginSerializer(serializers.Serializer):
+    """Serializer for phone + PIN authentication (AUTH-001, SEC-001)."""
+
+    phone_number = serializers.CharField(max_length=20)
+    pin = serializers.CharField(write_only=True)
+
+    def validate_phone_number(self, value):
+        return normalize_phone_number(value)
+
+
+class RefreshTokenSerializer(serializers.Serializer):
+    """Serializer for rotating and refreshing access tokens (AUTH-006, SEC-004)."""
+
+    refresh_token = serializers.CharField(max_length=1024, required=False, allow_blank=True)
+
+
+class LogoutSerializer(serializers.Serializer):
+    """Serializer for revoking active session tokens upon logout."""
+
+    refresh_token = serializers.CharField(
+        max_length=1024, required=False, allow_blank=True, default=""
+    )
+    all_devices = serializers.BooleanField(required=False, default=False)

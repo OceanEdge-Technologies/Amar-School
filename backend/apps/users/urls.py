@@ -7,8 +7,13 @@ from .views import (
     ChangePinView,
     InstitutionMembershipDetailView,
     InstitutionMembershipListCreateView,
+    LoginView,
+    LogoutView,
+    MeView,
+    MyMembershipsView,
     OTPRequestView,
     OTPVerifyView,
+    RefreshTokenView,
     RegisterWithOTPView,
     RejectMembershipView,
     ResetPinView,
@@ -19,6 +24,12 @@ from .views import (
 app_name = "users"
 
 urlpatterns = [
+    # Authentication, Session & Token Lifecycle endpoints (AUTH-001, AUTH-006, SEC-001, SEC-004, D08)
+    path("auth/login/", LoginView.as_view(), name="auth-login"),
+    path("auth/refresh/", RefreshTokenView.as_view(), name="auth-refresh"),
+    path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
+    path("auth/me/", MeView.as_view(), name="auth-me"),
+    path("me/memberships/", MyMembershipsView.as_view(), name="my-memberships"),
     # OTP challenge endpoints (AUTH-002, AUTH-003, AUTH-005, DEC-07)
     path("auth/otp/request/", OTPRequestView.as_view(), name="otp-request"),
     path("auth/otp/verify/", OTPVerifyView.as_view(), name="otp-verify"),

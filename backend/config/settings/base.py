@@ -127,6 +127,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Django REST Framework configuration
 REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.users.authentication.TokenAuthentication",
+    ],
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],
@@ -271,3 +274,16 @@ OTP_EXPIRY_SECONDS = env.int("OTP_EXPIRY_SECONDS", default=300)  # 5 minutes
 OTP_RESEND_COOLDOWN_SECONDS = env.int("OTP_RESEND_COOLDOWN_SECONDS", default=60)  # 60 seconds
 OTP_MAX_ATTEMPTS = env.int("OTP_MAX_ATTEMPTS", default=5)  # 5 attempts lockout
 OTP_TOKEN_EXPIRY_SECONDS = env.int("OTP_TOKEN_EXPIRY_SECONDS", default=900)  # 15 minutes
+
+# ------------------------------------------------------------------------------
+# Authentication, Session & Token Lifecycle Configuration (AUTH-006, SEC-004, SEC-006, D08)
+# ------------------------------------------------------------------------------
+AUTH_ACCESS_TOKEN_LIFETIME = env.int("AUTH_ACCESS_TOKEN_LIFETIME", default=900)  # 15 minutes
+AUTH_REFRESH_TOKEN_LIFETIME = env.int("AUTH_REFRESH_TOKEN_LIFETIME", default=604800)  # 7 days
+AUTH_LOGIN_MAX_FAILED_ATTEMPTS = env.int("AUTH_LOGIN_MAX_FAILED_ATTEMPTS", default=5)
+AUTH_LOGIN_LOCKOUT_SECONDS = env.int("AUTH_LOGIN_LOCKOUT_SECONDS", default=1800)  # 30 minutes
+AUTH_COOKIE_NAME_ACCESS = "access_token"
+AUTH_COOKIE_NAME_REFRESH = "refresh_token"
+AUTH_COOKIE_SAMESITE = "Lax"
+AUTH_COOKIE_SECURE = env.bool("AUTH_COOKIE_SECURE", default=False)
+AUTH_COOKIE_HTTPONLY = True
