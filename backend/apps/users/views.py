@@ -9,6 +9,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.common.ratelimit import LoginRateThrottle, OTPRateThrottle
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution
 
@@ -286,6 +287,7 @@ class OTPRequestView(APIView):
     """Request a rate-limited OTP challenge dispatched via SMS."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [OTPRateThrottle]
 
     def post(self, request):
         serializer = OTPRequestSerializer(data=request.data)
@@ -327,6 +329,7 @@ class OTPVerifyView(APIView):
     """Verify submitted OTP code and receive a single-use verification token."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [OTPRateThrottle]
 
     def post(self, request):
         serializer = OTPVerifySerializer(data=request.data)
@@ -478,6 +481,7 @@ class LoginView(APIView):
     """Authenticate using phone number and PIN (AUTH-001, AUTH-005, SEC-001, SEC-006)."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)

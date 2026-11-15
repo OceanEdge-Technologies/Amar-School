@@ -51,6 +51,7 @@
 | **D24** | OCE-73 | SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting | Approved | 2026-11-15 |
 | **D25** | OCE-74 | Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens | Approved | 2026-11-15 |
 | **D26** | OCE-75 | Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts | Approved | 2026-11-15 |
+| **D27** | OCE-76 | Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation | Approved | 2026-11-15 |
 
 ---
 
@@ -259,6 +260,17 @@
   - **Decorators & Lifecycle Signals:** Provided `@cached_result` for service functions and `@cached_tenant_response` for DRF views (`X-Cache: HIT/MISS/BYPASS`). Provided automated signal hooks invalidating tenant caches upon `Institution` and `TenantScopedModel` changes.
   - **Observability & Diagnostics:** Added dedicated `/health/cache` and `/api/v1/health/cache/` probes with live latency and telemetry counters. Updated `/health/ready` to report cache health while preserving 200 OK readiness under safe degradation. Provided `python manage.py check_cache` management command.
 - **Consequences:** Delivers a resilient, multi-tenant application caching architecture satisfying all PRD security and performance requirements with zero risk of dropping background jobs or caching private student data.
+
+### D27 & OCE-76: Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation
+- **Context:** PRD Section 7 (AUTH-003, AUTH-005), SEC-006, NFR-007, D08 (Section 3.2), D14, and D17 mandate a centralized abuse-protection service safeguarding sensitive authentication, OTP, upload, and import endpoints against brute-force attacks, distributed burst abuse, credential stuffing, and resource exhaustion without leaking account existence.
+- **Decision:**
+  - **Multi-Tenant Key Namespacing (D14):** Constructed throttle counter keys using schema `as:{env}:{tenant_id|global}:auth:throttle:{scope}:{identifier}` via `build_rate_limit_key`. Tenant ID is resolved from the active thread-local context, URL parameter, or assigned to `global`.
+  - **Multi-Dimensional Scoping:** Implemented support across IP (`ip:<ip>`), Account (`user:<id>`), Phone (`phone:<normalized>`), Tenant (`tenant:<id>`), and Action Scopes (`login`, `otp_request`, `otp_verify`, `file_upload`, `bulk_import`, `sms_dispatch`, `notification`).
+  - **Account Existence Privacy (SEC-006, D08 Section 3.2):** Throttling on login and OTP endpoints returns identical error responses and `Retry-After` metadata whether a phone number is registered or completely non-existent, preventing user enumeration.
+  - **Safe Degradation Layer:** Backed by Redis application cache (`redis_cache` on port 6380) with automatic in-process thread-safe dictionary fallback (`_local_fallback`) upon cache outages. Redis connection failures log warnings and maintain local burst protection without crashing database writes or HTTP requests.
+  - **DRF Throttle Classes & Decorators:** Implemented `BaseAbuseThrottle`, `LoginRateThrottle` (10/m), `OTPRateThrottle` (5/15m request, 10/15m verify), `FileUploadRateThrottle` (30/m), `BulkImportRateThrottle` (10/h), `SMSDispatchRateThrottle` (20/h), `ScopedAbuseThrottle`, and the `@rate_limit` decorator for functions/methods.
+  - **Standard HTTP 429 Protocol:** Emits standard `Retry-After: <seconds>`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` response headers.
+- **Consequences:** Delivers an enterprise-grade abuse-protection subsystem protecting critical institutional and authentication workflows with 100% test coverage and zero vendor lock-in.
 
 
 

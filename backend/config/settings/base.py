@@ -136,6 +136,16 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": [
         "rest_framework.parsers.JSONParser",
     ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "100/minute",
+        "user": "1000/minute",
+        "login": "10/minute",
+        "otp_request": "5/minute",
+        "otp_verify": "10/minute",
+        "file_upload": "30/minute",
+        "bulk_import": "10/hour",
+        "sms_dispatch": "20/hour",
+    },
 }
 
 # Structured Application Logging Configuration

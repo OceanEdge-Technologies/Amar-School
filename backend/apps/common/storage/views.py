@@ -26,6 +26,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.api.logging import get_current_request_id
+from apps.common.ratelimit import FileUploadRateThrottle
 from apps.institutions.models import Institution
 from apps.users.models import UserRole
 from apps.users.permissions import (
@@ -135,6 +136,7 @@ class StoredFileUploadView(BaseStorageTenantView):
     """Upload a private file, enforce validation, and store securely."""
 
     parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [FileUploadRateThrottle]
 
     def post(self, request, institution_id):
         tenant = request.tenant
