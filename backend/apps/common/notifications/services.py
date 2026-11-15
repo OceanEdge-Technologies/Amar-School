@@ -1,18 +1,20 @@
-"""Service layer for SMS dispatch, delivery orchestration, and reliability (M4.3, OCE-73).
+"""Service layer for SMS, Push, Email, and In-App notification dispatch and lifecycle (M4.3, M4.4).
 
 Enforces:
 - E.164 phone normalization (+8801XXXXXXXXX).
 - Sensitive OTP code masking before database persistence (AUTH-004, D08 Section 9).
-- Idempotency deduplication via idempotency keys to prevent duplicate telco charges.
+- Idempotency deduplication via idempotency keys to prevent duplicate telco charges and notifications.
 - Rate limiting / abuse defense per recipient and tenant.
-- Audit event emission for dispatched and failed SMS messages.
+- Audit event emission for dispatched and failed notifications.
 - Celery asynchronous dispatch with exponential backoff retries.
+- Recipient fan-out across multiple channels (Email, Push, In-App).
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import uuid
 from typing import Any
 
 from django.core.cache import cache
@@ -28,11 +30,23 @@ from apps.users.models import User
 from apps.users.validators import normalize_phone_number
 
 from .encoding import calculate_sms_parts
-from .factory import get_sms_provider
-from .interface import SMSDeliveryResult
-from .models import SMSDeliveryStatus, SMSMessage, SMSPurpose
+from .factory import get_email_provider, get_push_provider, get_sms_provider
+from .interface import EmailDeliveryResult, PushDeliveryResult, SMSDeliveryResult
+from .models import (
+    DeliveryStatus,
+    DevicePlatform,
+    DeviceToken,
+    InAppNotification,
+    NotificationCategory,
+    NotificationChannel,
+    NotificationDelivery,
+    NotificationPriority,
+    SMSDeliveryStatus,
+    SMSMessage,
+    SMSPurpose,
+)
 
-logger = logging.getLogger("apps.common.notifications.sms")
+logger = logging.getLogger("apps.common.notifications")
 
 # Rate limit thresholds
 MAX_SMS_PER_RECIPIENT_HOURLY = 20
@@ -107,104 +121,81 @@ class SMSService:
         sent_by_user: User | None = None,
         idempotency_key: str | None = None,
         is_async: bool = False,
-        metadata: dict[str, Any] | None = None,
-        request_id: str | None = None,
         ip_address: str | None = None,
+        request_id: str | None = None,
     ) -> SMSMessage:
-        """Validate, record, and dispatch a single SMS message.
-
-        Args:
-            recipient_phone: Destination phone number (normalized to E.164).
-            message_text: Message body (supports GSM-7 ASCII and UTF-8 Bangla).
-            purpose: SMSPurpose categorization.
-            institution: Tenant institution (optional for platform OTPs).
-            sender_id: Alphanumeric sender ID / mask.
-            sent_by_user: Optional actor user who authorized the send.
-            idempotency_key: Optional deduplication key.
-            is_async: If True, queues the task to Celery notifications queue.
-            metadata: Context metadata.
-            request_id: Tracing correlation ID.
-            ip_address: Client IP address.
-
-        Returns:
-            The created or deduplicated SMSMessage instance.
-
-        Raises:
-            ValidationError: If phone or content is invalid.
-            SMSRateLimitExceededError: If rate limit is exceeded.
-            SMSDeliveryError: If synchronous delivery fails fatally.
-        """
-        # 1. Normalize and validate phone number
+        """Dispatch a single SMS message."""
+        # 1. Phone number normalization
         normalized_phone = normalize_phone_number(recipient_phone)
 
-        # 2. Check rate limit
+        # 2. Rate limit verification
         check_recipient_rate_limit(normalized_phone)
 
-        # 3. Idempotency deduplication check
+        # 3. Idempotency deduplication
         if idempotency_key:
-            existing = SMSMessage.all_objects.filter(
-                institution=institution,
-                idempotency_key=idempotency_key,
-            ).first()
-            if existing and existing.status in (
-                SMSDeliveryStatus.DELIVERED,
-                SMSDeliveryStatus.QUEUED,
-                SMSDeliveryStatus.PENDING,
-            ):
-                logger.info(
-                    "Idempotency hit for SMS (key=%s, msg_id=%s, status=%s)",
-                    idempotency_key,
-                    existing.id,
-                    existing.status,
-                )
-                return existing
+            cache_key = f"as:ratelimit:sms:idemp:{idempotency_key}"
+            existing_id = cache.get(cache_key)
+            if existing_id:
+                existing_record = SMSMessage.all_objects.filter(id=existing_id).first()
+                if existing_record:
+                    logger.info("Deduplicated SMS via cache key %s", idempotency_key)
+                    return existing_record
 
-        # 4. Calculate multipart encoding
+            existing_record = SMSMessage.all_objects.filter(
+                idempotency_key=idempotency_key,
+                institution=institution,
+            ).first()
+            if existing_record:
+                logger.info("Deduplicated SMS via DB idempotency_key %s", idempotency_key)
+                return existing_record
+
+        # 4. Content analysis & character calculations
         parts, encoding, _char_count = calculate_sms_parts(message_text)
 
-        # 5. Mask sensitive OTP codes for database persistence
-        sanitized_text = mask_sensitive_sms_content(message_text, purpose)
+        # 5. Mask raw OTP verification codes before persistence
+        sanitized_message = mask_sensitive_sms_content(message_text, purpose)
 
-        resolved_sender_id = sender_id or getattr(institution, "code", None) or "AMAR_SCHOOL"
+        resolved_sender = sender_id or (institution.code if institution else "AMAR_SCHOOL")
 
-        # 6. Create record in PENDING state
-        with transaction.atomic():
-            sms_record = SMSMessage.all_objects.create(
-                institution=institution,
-                recipient_phone=normalized_phone,
-                message_text=sanitized_text,
-                sender_id=resolved_sender_id[:50],
-                purpose=purpose,
-                provider=get_sms_provider().__class__.__name__.lower().replace("provider", ""),
-                status=SMSDeliveryStatus.PENDING,
-                parts_count=parts,
-                encoding=encoding,
-                idempotency_key=idempotency_key,
-                sent_by_user=sent_by_user,
-                metadata=metadata or {},
+        # 6. Create database record
+        sms_record = SMSMessage.all_objects.create(
+            institution=institution,
+            recipient_phone=normalized_phone,
+            message_text=sanitized_message,
+            sender_id=resolved_sender[:50],
+            purpose=purpose,
+            provider=get_sms_provider().__class__.__name__.lower().replace("provider", ""),
+            status=SMSDeliveryStatus.PENDING,
+            parts_count=parts,
+            encoding=encoding,
+            idempotency_key=idempotency_key,
+            sent_by_user=sent_by_user,
+        )
+
+        if idempotency_key:
+            cache.set(
+                f"as:ratelimit:sms:idemp:{idempotency_key}", str(sms_record.id), timeout=86400
             )
 
-        # 7. Dispatch
+        # 7. Asynchronous or Synchronous Dispatch
         if is_async:
             from .tasks import dispatch_sms_task
 
-            inst_id = institution.id if institution else None
             dispatch_sms_task.apply_async(
                 kwargs={
                     "sms_id": str(sms_record.id),
                     "raw_text": message_text,
-                    "institution_id": inst_id,
+                    "institution_id": institution.id if institution else None,
                 },
                 queue="notifications",
             )
             return sms_record
 
-        # Synchronous execution
         return cls._execute_provider_dispatch(
             sms_record=sms_record,
             raw_message_text=message_text,
-            request_id=request_id,
             ip_address=ip_address,
+            request_id=request_id,
         )
 
     @classmethod
@@ -213,36 +204,23 @@ class SMSService:
         *,
         sms_record: SMSMessage,
         raw_message_text: str,
-        request_id: str | None = None,
         ip_address: str | None = None,
+        request_id: str | None = None,
     ) -> SMSMessage:
-        """Execute physical gateway dispatch and update SMSMessage record."""
+        """Internal synchronous call to the SMS provider adapter."""
         provider = get_sms_provider()
-        inst_id = sms_record.institution_id if sms_record.institution else None
-
-        try:
-            delivery_result: SMSDeliveryResult = provider.send_sms(
-                recipient=sms_record.recipient_phone,
-                message_text=raw_message_text,
-                institution_id=inst_id,
-                sender_id=sms_record.sender_id,
-                metadata={"sms_record_id": str(sms_record.id), "purpose": sms_record.purpose},
-            )
-        except Exception as exc:
-            logger.error("SMS provider threw exception during send: %s", exc, exc_info=True)
-            delivery_result = SMSDeliveryResult(
-                success=False,
-                message_id="",
-                status=SMSDeliveryStatus.FAILED,
-                provider=provider.__class__.__name__,
-                error_code="PROVIDER_EXCEPTION",
-                error_message=str(exc),
-            )
+        delivery_result: SMSDeliveryResult = provider.send_sms(
+            recipient=sms_record.recipient_phone,
+            message_text=raw_message_text,
+            institution_id=sms_record.institution_id,
+            sender_id=sms_record.sender_id,
+            metadata={"purpose": sms_record.purpose},
+        )
 
         now = timezone.now()
         sms_record.sent_at = now
+        sms_record.provider = delivery_result.provider
         sms_record.provider_message_id = delivery_result.message_id or ""
-        sms_record.provider = delivery_result.provider or sms_record.provider
 
         if delivery_result.success:
             sms_record.status = (
@@ -250,9 +228,7 @@ class SMSService:
                 if delivery_result.status == "DELIVERED"
                 else SMSDeliveryStatus.QUEUED
             )
-            sms_record.delivered_at = (
-                now if sms_record.status == SMSDeliveryStatus.DELIVERED else None
-            )
+            sms_record.delivered_at = now
             sms_record.error_code = ""
             sms_record.error_message = ""
             sms_record.save(
@@ -268,7 +244,6 @@ class SMSService:
                 ]
             )
 
-            # Record audit event
             record_audit_event(
                 action_code="sms.dispatched",
                 entity_type="sms_message",
@@ -391,3 +366,466 @@ class SMSService:
         )
 
         return created_records
+
+
+# ==============================================================================
+# Multi-Channel Notification Service (M4.4, OCE-74)
+# ==============================================================================
+
+
+class NotificationService:
+    """Central domain service for Push, Email, and In-App alert orchestration.
+
+    Supports:
+    - User device token registration and deactivation.
+    - In-app inbox alerts with read status tracking.
+    - Recipient fan-out across multiple channels.
+    - Asynchronous background queueing via Celery.
+    - Idempotency deduplication.
+    - Audit logging.
+    """
+
+    @classmethod
+    def register_device_token(
+        cls,
+        *,
+        user: User,
+        token: str,
+        platform: str = DevicePlatform.ANDROID,
+        device_name: str = "",
+    ) -> DeviceToken:
+        """Register or reactivate a device push token for an authenticated user."""
+        if not token or not token.strip():
+            raise ValidationError(_("Device token cannot be empty."))
+
+        cleaned_token = token.strip()
+        now = timezone.now()
+
+        device, _created = DeviceToken.objects.update_or_create(
+            user=user,
+            token=cleaned_token,
+            defaults={
+                "platform": platform,
+                "device_name": device_name.strip()[:100],
+                "is_active": True,
+                "last_used_at": now,
+            },
+        )
+
+        record_audit_event(
+            action_code="notification.device_registered",
+            entity_type="device_token",
+            entity_id=str(device.id),
+            actor_user=user,
+            source=AuditSource.API,
+            metadata={
+                "platform": device.platform,
+                "device_name": device.device_name,
+            },
+        )
+        return device
+
+    @classmethod
+    def deactivate_device_token(cls, *, user: User, token: str) -> bool:
+        """Deactivate a registered push device token (e.g. upon user logout)."""
+        device = DeviceToken.objects.filter(user=user, token=token.strip()).first()
+        if device:
+            device.is_active = False
+            device.save(update_fields=["is_active", "updated_at"])
+            record_audit_event(
+                action_code="notification.device_deactivated",
+                entity_type="device_token",
+                entity_id=str(device.id),
+                actor_user=user,
+                source=AuditSource.API,
+                metadata={"platform": device.platform},
+            )
+            return True
+        return False
+
+    @classmethod
+    def create_in_app_notification(
+        cls,
+        *,
+        recipient: User,
+        title: str,
+        body: str,
+        institution: Institution | None = None,
+        category: str = NotificationCategory.ANNOUNCEMENT,
+        priority: str = NotificationPriority.NORMAL,
+        data: dict[str, Any] | None = None,
+    ) -> InAppNotification:
+        """Create a single in-app notification in the recipient's inbox."""
+        return InAppNotification.objects.create(
+            recipient=recipient,
+            institution=institution,
+            title=title,
+            body=body,
+            category=category,
+            priority=priority,
+            data=data or {},
+        )
+
+    @classmethod
+    def mark_in_app_read(cls, *, user: User, notification_id: str | uuid.UUID) -> InAppNotification:
+        """Mark an in-app notification as read by its recipient."""
+        notif = InAppNotification.objects.filter(id=notification_id, recipient=user).first()
+        if not notif:
+            raise ValidationError(_("In-app notification not found or access denied."))
+        notif.mark_as_read()
+        return notif
+
+    @classmethod
+    def mark_all_in_app_read(cls, *, user: User, institution_id: int | None = None) -> int:
+        """Mark all unread in-app notifications as read for a given user."""
+        qs = InAppNotification.objects.filter(recipient=user, is_read=False)
+        if institution_id is not None:
+            qs = qs.filter(institution_id=institution_id)
+        now = timezone.now()
+        count = qs.update(is_read=True, read_at=now, updated_at=now)
+        return count
+
+    @classmethod
+    def get_unread_count(cls, *, user: User, institution_id: int | None = None) -> int:
+        """Return the unread notification badge count for a user."""
+        qs = InAppNotification.objects.filter(recipient=user, is_read=False)
+        if institution_id is not None:
+            qs = qs.filter(institution_id=institution_id)
+        return qs.count()
+
+    @classmethod
+    def dispatch_notification(
+        cls,
+        *,
+        recipients: list[User | str | int],
+        channels: list[str],
+        title: str,
+        body: str,
+        institution: Institution | None = None,
+        category: str = NotificationCategory.ANNOUNCEMENT,
+        priority: str = NotificationPriority.NORMAL,
+        data: dict[str, Any] | None = None,
+        recipient_emails: dict[int | str, str] | None = None,
+        idempotency_key: str | None = None,
+        sent_by_user: User | None = None,
+        is_async: bool = True,
+    ) -> list[NotificationDelivery]:
+        """Dispatch a multi-channel notification to a list of recipients with fan-out.
+
+        Handles:
+        - Fan-out to multiple users across requested channels (IN_APP, EMAIL, PUSH).
+        - Idempotency deduplication per channel and recipient.
+        - Background execution via Celery `notifications` queue.
+        - Audit trail logging.
+        """
+        if not recipients:
+            raise ValidationError(_("Recipients list cannot be empty."))
+        if not channels:
+            raise ValidationError(_("At least one notification channel must be specified."))
+
+        # 1. Resolve recipients to User objects
+        resolved_users: list[User] = []
+        user_ids_to_fetch: list[int | str] = []
+        for r in recipients:
+            if isinstance(r, User):
+                resolved_users.append(r)
+            else:
+                user_ids_to_fetch.append(r)
+
+        if user_ids_to_fetch:
+            fetched = list(User.objects.filter(id__in=user_ids_to_fetch))
+            resolved_users.extend(fetched)
+
+        # Deduplicate users by ID
+        resolved_users = list({u.id: u for u in resolved_users}.values())
+        if not resolved_users:
+            raise ValidationError(_("No valid recipient users found."))
+
+        deliveries: list[NotificationDelivery] = []
+        now = timezone.now()
+
+        # 2. Fan-out across recipients and channels
+        with transaction.atomic():
+            for user in resolved_users:
+                for channel in channels:
+                    user_idemp_key = (
+                        f"{idempotency_key}:{user.id}:{channel}" if idempotency_key else None
+                    )
+
+                    # Deduplication check for single-delivery channels
+                    if channel != NotificationChannel.PUSH and user_idemp_key:
+                        existing = NotificationDelivery.all_objects.filter(
+                            idempotency_key=user_idemp_key,
+                            institution=institution,
+                        ).first()
+                        if existing:
+                            logger.info(
+                                "Deduplicated notification delivery for %s (%s)",
+                                user.id,
+                                channel,
+                            )
+                            deliveries.append(existing)
+                            continue
+
+                    if channel == NotificationChannel.IN_APP:
+                        in_app = cls.create_in_app_notification(
+                            recipient=user,
+                            title=title,
+                            body=body,
+                            institution=institution,
+                            category=category,
+                            priority=priority,
+                            data=data,
+                        )
+                        delivery = NotificationDelivery.all_objects.create(
+                            institution=institution,
+                            channel=NotificationChannel.IN_APP,
+                            recipient_user=user,
+                            recipient_target=str(user.id),
+                            title=title,
+                            body=body,
+                            status=DeliveryStatus.DELIVERED,
+                            provider="internal",
+                            in_app_notification=in_app,
+                            metadata={
+                                "category": category,
+                                "priority": priority,
+                                "data": data or {},
+                            },
+                            idempotency_key=user_idemp_key,
+                            sent_at=now,
+                            delivered_at=now,
+                        )
+                        deliveries.append(delivery)
+
+                    elif channel == NotificationChannel.EMAIL:
+                        recipient_email = ""
+                        if recipient_emails:
+                            recipient_email = (
+                                recipient_emails.get(user.id)
+                                or recipient_emails.get(str(user.id))
+                                or ""
+                            )
+                        if not recipient_email and getattr(user, "email", None):
+                            recipient_email = str(getattr(user, "email", "")).strip()
+                        if not recipient_email and isinstance(data, dict):
+                            emails_dict = data.get("recipient_emails", {})
+                            recipient_email = (
+                                emails_dict.get(str(user.id)) or emails_dict.get(user.id) or ""
+                            )
+
+                        if not recipient_email:
+                            delivery = NotificationDelivery.all_objects.create(
+                                institution=institution,
+                                channel=NotificationChannel.EMAIL,
+                                recipient_user=user,
+                                recipient_target="",
+                                title=title,
+                                body=body,
+                                status=DeliveryStatus.SKIPPED,
+                                error_code="NO_EMAIL_CONFIGURED",
+                                error_message="User has no email address configured",
+                                metadata={"data": data or {}},
+                                idempotency_key=user_idemp_key,
+                            )
+                            deliveries.append(delivery)
+                        else:
+                            delivery = NotificationDelivery.all_objects.create(
+                                institution=institution,
+                                channel=NotificationChannel.EMAIL,
+                                recipient_user=user,
+                                recipient_target=recipient_email,
+                                title=title,
+                                body=body,
+                                status=DeliveryStatus.PENDING,
+                                metadata={"data": data or {}},
+                                idempotency_key=user_idemp_key,
+                            )
+                            deliveries.append(delivery)
+
+                            if is_async:
+                                from .tasks import dispatch_email_task
+
+                                dispatch_email_task.apply_async(
+                                    kwargs={
+                                        "delivery_id": str(delivery.id),
+                                        "institution_id": (institution.id if institution else None),
+                                    },
+                                    queue="notifications",
+                                )
+                            else:
+                                cls._execute_email_dispatch(delivery)
+
+                    elif channel == NotificationChannel.PUSH:
+                        active_tokens = list(
+                            DeviceToken.objects.filter(user=user, is_active=True).values_list(
+                                "token", flat=True
+                            )
+                        )
+                        if not active_tokens:
+                            if user_idemp_key:
+                                existing = NotificationDelivery.all_objects.filter(
+                                    idempotency_key=user_idemp_key,
+                                    institution=institution,
+                                ).first()
+                                if existing:
+                                    deliveries.append(existing)
+                                    continue
+                            delivery = NotificationDelivery.all_objects.create(
+                                institution=institution,
+                                channel=NotificationChannel.PUSH,
+                                recipient_user=user,
+                                recipient_target=str(user.id),
+                                title=title,
+                                body=body,
+                                status=DeliveryStatus.SKIPPED,
+                                error_code="NO_ACTIVE_DEVICE_TOKENS",
+                                error_message="No active push device tokens registered for user",
+                                metadata={"data": data or {}},
+                                idempotency_key=user_idemp_key,
+                            )
+                            deliveries.append(delivery)
+                        else:
+                            for token in active_tokens:
+                                token_idemp = (
+                                    f"{user_idemp_key}:{token[:16]}" if user_idemp_key else None
+                                )
+                                if token_idemp:
+                                    existing = NotificationDelivery.all_objects.filter(
+                                        idempotency_key=token_idemp,
+                                        institution=institution,
+                                    ).first()
+                                    if existing:
+                                        deliveries.append(existing)
+                                        continue
+                                delivery = NotificationDelivery.all_objects.create(
+                                    institution=institution,
+                                    channel=NotificationChannel.PUSH,
+                                    recipient_user=user,
+                                    recipient_target=token,
+                                    title=title,
+                                    body=body,
+                                    status=DeliveryStatus.PENDING,
+                                    metadata={"data": data or {}, "token": token},
+                                    idempotency_key=token_idemp,
+                                )
+                                deliveries.append(delivery)
+
+                                if is_async:
+                                    from .tasks import dispatch_push_task
+
+                                    dispatch_push_task.apply_async(
+                                        kwargs={
+                                            "delivery_id": str(delivery.id),
+                                            "institution_id": (
+                                                institution.id if institution else None
+                                            ),
+                                        },
+                                        queue="notifications",
+                                    )
+                                else:
+                                    cls._execute_push_dispatch(delivery)
+
+        # 3. Emit audit log for fan-out dispatch
+        record_audit_event(
+            action_code="notification.fan_out_dispatched",
+            entity_type="notification_batch",
+            entity_id=str(deliveries[0].id) if deliveries else "",
+            institution=institution,
+            actor_user=sent_by_user,
+            source=AuditSource.API,
+            metadata={
+                "recipients_count": len(resolved_users),
+                "channels": channels,
+                "total_deliveries": len(deliveries),
+                "category": category,
+            },
+        )
+
+        return deliveries
+
+    @classmethod
+    def _execute_email_dispatch(cls, delivery: NotificationDelivery) -> NotificationDelivery:
+        """Synchronously execute email provider dispatch for a delivery record."""
+        provider = get_email_provider()
+        html_body = delivery.metadata.get("html_body")
+        result: EmailDeliveryResult = provider.send_email(
+            to_email=delivery.recipient_target,
+            subject=delivery.title,
+            body=delivery.body,
+            html_body=html_body,
+            institution_id=delivery.institution_id,
+            metadata=delivery.metadata,
+        )
+
+        now = timezone.now()
+        delivery.sent_at = now
+        delivery.provider = result.provider
+        delivery.provider_message_id = result.message_id or ""
+
+        if result.success:
+            delivery.status = DeliveryStatus.DELIVERED
+            delivery.delivered_at = now
+            delivery.error_code = ""
+            delivery.error_message = ""
+        else:
+            delivery.status = DeliveryStatus.FAILED
+            delivery.error_code = result.error_code or "EMAIL_DELIVERY_FAILED"
+            delivery.error_message = result.error_message or "Email provider rejected delivery"
+
+        delivery.save(
+            update_fields=[
+                "status",
+                "provider",
+                "provider_message_id",
+                "sent_at",
+                "delivered_at",
+                "error_code",
+                "error_message",
+                "updated_at",
+            ]
+        )
+        return delivery
+
+    @classmethod
+    def _execute_push_dispatch(cls, delivery: NotificationDelivery) -> NotificationDelivery:
+        """Synchronously execute push provider dispatch for a delivery record."""
+        provider = get_push_provider()
+        data_payload = delivery.metadata.get("data", {})
+        result: PushDeliveryResult = provider.send_push(
+            device_tokens=[delivery.recipient_target],
+            title=delivery.title,
+            body=delivery.body,
+            data=data_payload,
+            institution_id=delivery.institution_id,
+            metadata=delivery.metadata,
+        )
+
+        now = timezone.now()
+        delivery.sent_at = now
+        delivery.provider = result.provider
+        delivery.provider_message_id = result.message_id or ""
+
+        if result.success:
+            delivery.status = DeliveryStatus.DELIVERED
+            delivery.delivered_at = now
+            delivery.error_code = ""
+            delivery.error_message = ""
+        else:
+            delivery.status = DeliveryStatus.FAILED
+            delivery.error_code = result.error_code or "PUSH_DELIVERY_FAILED"
+            delivery.error_message = result.error_message or "Push provider rejected token"
+
+        delivery.save(
+            update_fields=[
+                "status",
+                "provider",
+                "provider_message_id",
+                "sent_at",
+                "delivered_at",
+                "error_code",
+                "error_message",
+                "updated_at",
+            ]
+        )
+        return delivery

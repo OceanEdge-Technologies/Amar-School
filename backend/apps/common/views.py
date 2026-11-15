@@ -6,17 +6,18 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 
 from .ai.factory import get_ai_provider
-from .notifications.mock import MockPushProvider, MockSMSProvider
+from .notifications.mock import MockEmailProvider, MockPushProvider, MockSMSProvider
 
 
 @api_view(["GET", "DELETE"])
 def dev_messages_inspection_view(request):
-    """Inspect or reset sent mock SMS and push messages during development."""
+    """Inspect or reset sent mock SMS, email, and push messages during development."""
     if not settings.DEBUG:
         raise Http404("Development endpoints are disabled in production.")
 
     if request.method == "DELETE":
         MockSMSProvider.clear()
+        MockEmailProvider.clear()
         MockPushProvider.clear()
         return JsonResponse({"status": "cleared", "message": "Mock message queues cleared."})
 
@@ -29,7 +30,8 @@ def dev_messages_inspection_view(request):
             "environment": "development",
             "data": {
                 "sms_messages": MockSMSProvider.get_outbox(inst_int),
-                "push_notifications": MockPushProvider.get_outbox(),
+                "email_messages": MockEmailProvider.get_outbox(inst_int),
+                "push_notifications": MockPushProvider.get_outbox(inst_int),
             },
         }
     )

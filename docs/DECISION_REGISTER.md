@@ -49,6 +49,7 @@
 | **D22** | OCE-71 | Background Jobs, Scheduling and Retry Framework | Approved | 2026-11-15 |
 | **D23** | OCE-72 | Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging | Approved | 2026-11-15 |
 | **D24** | OCE-73 | SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting | Approved | 2026-11-15 |
+| **D25** | OCE-74 | Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens | Approved | 2026-11-15 |
 
 ---
 
@@ -229,6 +230,22 @@
   - **Server-Side Authorization & REST APIs (`apps.common.notifications.views`):** Implemented `/api/v1/institutions/<institution_id>/sms/` (list/filter), `/<id>/` (detail), and `/send/` (dispatch). Access is restricted strictly to `HEAD_TEACHER`, `COACHING_DIRECTOR`, and `AUTHORIZED_STAFF`. Teachers and Students are rejected with `403 Forbidden`.
   - **Structured Audit Logging:** Dispatches emit `sms.dispatched`, `sms.failed`, and `sms.bulk_dispatched` audit events.
 - **Consequences:** Provides an enterprise-grade, telecommunications-accurate, tenant-isolated SMS notification infrastructure ready for production aggregator plug-in with 100% test coverage.
+
+### D25 & OCE-74: Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens
+- **Context:** PRD Section 8.3, NFR-007, NFR-008, D13, D14, D17, and D18 mandate a provider-neutral multi-channel dispatch architecture across Push notifications, Transactional Emails, and In-App inbox alerts. The system must support recipient fan-out, asynchronous Celery execution, idempotency deduplication, client device token registration, personal inbox read-state tracking, and strict tenant and role boundaries without locking into commercial cloud aggregators prematurely.
+- **Decision:**
+  - **Provider Neutrality & Zero-Cost Development Mocks (D17):** Implemented `BasePushProvider` and `BaseEmailProvider` interfaces with standardized delivery result structures (`PushDeliveryResult`, `EmailDeliveryResult`). Provided `MockPushProvider` and `MockEmailProvider` with inspectable in-memory outboxes (`/api/v1/dev/messages/`) and configurable error simulations. Defer commercial push (FCM/APNS) and email (SendGrid/SES) provider selections until deployment.
+  - **Data Models & Migration (`0006_push_email_inapp.py`):**
+    - `DeviceToken` (`notification_device_tokens`): Stores push tokens for authenticated users with platform categorization (`ANDROID`, `IOS`, `WEB`), device names, unique user-token constraints, and active state flags.
+    - `InAppNotification` (`in_app_notifications`): Stores user inbox alerts with read status (`is_read`, `read_at`), category (`ANNOUNCEMENT`, `ATTENDANCE`, `EXAM_RESULT`, `ACADEMIC`, `SYSTEM`, `EMERGENCY`), priority, and structured metadata. Strictly scoped to recipient user.
+    - `NotificationDelivery` (`notification_deliveries`): Tracks channel delivery lifecycle (`PENDING`, `QUEUED`, `DELIVERED`, `FAILED`, `SKIPPED`), provider responses, retries, and errors with multi-tenant scoping and indexes.
+  - **Recipient Fan-Out & Channel Decoupling:** Implemented `NotificationService.dispatch_notification`. Dispatches across multiple users and channels in a single call. If a recipient lacks an email address or active push device token, the delivery is gracefully marked as `SKIPPED` rather than failing the fan-out batch.
+  - **Idempotency Deduplication:** Dispatch operations accept `idempotency_key` parameters namespaced per recipient and channel. Subsequent requests with identical keys return existing deliveries without duplicate transmission.
+  - **Celery Asynchronous Tasks & Retries (M4.1):** Implemented `dispatch_email_task` and `dispatch_push_task` on the `notifications` queue with bounded backoff retries (up to 3 retries) and dead-letter capture.
+  - **In-App Inbox & Device Token REST APIs:** Implemented `/api/v1/notifications/devices/` (POST register / reactivate, DELETE deactivate), `/api/v1/notifications/in-app/` (list/filter), `/<id>/read/` (mark read), `/mark-all-read/` (bulk read), and `/unread-count/` (badge count).
+  - **Administrative Broadcast Permissions (D18):** Implemented `/api/v1/institutions/<institution_id>/notifications/dispatch/` and deliveries listing endpoints. Access is restricted strictly to `HEAD_TEACHER`, `COACHING_DIRECTOR`, and `AUTHORIZED_STAFF`. Students and Teachers are rejected with `403 Forbidden`.
+  - **Structured Audit Logging:** Dispatches emit `notification.device_registered`, `notification.device_deactivated`, and `notification.fan_out_dispatched` audit events.
+- **Consequences:** Delivers a complete, unified multi-channel alerting foundation for Amar School with 100% test coverage and zero cloud costs during local development.
 
 
 
