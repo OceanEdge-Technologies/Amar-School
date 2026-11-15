@@ -362,3 +362,75 @@ def log_all_sessions_revoked(user: Any, reason: str = "security_event") -> None:
         },
     )
     logger.info("All user sessions revoked: user=%s reason=%s", user.id, reason, extra=payload)
+
+
+def log_leave_override(leave_request: Any, actor: Any, reason: str | None = None) -> None:
+    """Audit log when a Head Teacher overrides a student leave decision (AUTHZ-008, PERM-T007)."""
+    payload = _build_audit_payload(
+        event_type="leave.student.override",
+        actor=actor,
+        data={
+            "leave_request_id": getattr(leave_request, "id", None),
+            "student_id": getattr(leave_request, "student_id", None),
+            "institution_id": getattr(leave_request, "institution_id", None),
+            "status": getattr(leave_request, "status", None),
+            "reason": reason,
+        },
+    )
+    logger.info(
+        "Student leave decision overridden: leave_id=%s student_id=%s actor=%s",
+        getattr(leave_request, "id", None),
+        getattr(leave_request, "student_id", None),
+        getattr(actor, "id", None),
+        extra=payload,
+    )
+
+
+def log_restricted_document_deleted(document: Any, actor: Any, reason: str | None = None) -> None:
+    """Audit log when a restricted student document is permanently deleted (AUTHZ-008, PERM-T014)."""
+    payload = _build_audit_payload(
+        event_type="student_document.deleted",
+        actor=actor,
+        data={
+            "document_id": getattr(document, "id", None),
+            "student_id": getattr(document, "student_id", None),
+            "institution_id": getattr(document, "institution_id", None),
+            "title": getattr(document, "title", None),
+            "reason": reason,
+        },
+    )
+    logger.info(
+        "Restricted student document deleted: doc_id=%s student_id=%s actor=%s",
+        getattr(document, "id", None),
+        getattr(document, "student_id", None),
+        getattr(actor, "id", None),
+        extra=payload,
+    )
+
+
+def log_permission_denied(
+    actor: Any,
+    permission: str,
+    institution: Any | None = None,
+    target: Any | None = None,
+    reason: str | None = None,
+) -> None:
+    """Audit log security-relevant permission denial events (AUTHZ-008)."""
+    payload = _build_audit_payload(
+        event_type="authz.permission_denied",
+        actor=actor,
+        data={
+            "permission": permission,
+            "institution_id": getattr(institution, "id", institution),
+            "target": str(target) if target else None,
+            "reason": reason,
+        },
+    )
+    logger.warning(
+        "Authorization permission denied: actor=%s perm=%s inst=%s reason=%s",
+        getattr(actor, "id", None),
+        permission,
+        getattr(institution, "id", institution),
+        reason,
+        extra=payload,
+    )
