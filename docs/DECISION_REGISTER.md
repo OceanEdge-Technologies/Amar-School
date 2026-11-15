@@ -44,6 +44,7 @@
 | **D17** | OCE-95 | Zero-Cost Local Development Mocks (SMS, Push, Email, Storage, AI) | Approved | 2026-11-14 |
 | **D18** | OCE-67 | Server-Side Role, Permission, and Object-Level Authorization (D04 Matrix v1.0) | Approved | 2026-11-15 |
 | **D19** | OCE-68 | Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts | Approved | 2026-11-15 |
+| **D20** | OCE-69 | Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization | Approved | 2026-11-15 |
 
 ---
 
@@ -168,5 +169,18 @@
   - **Server-Side Authorization & REST APIs:** Exposes CRUD and lookup endpoints at `/api/v1/institutions/<institution_id>/guardians/`, `/students/<student_id>/guardians/`, and `/lookup/`. Secured with `PermissionKey.GUARDIAN_VIEW` and `PermissionKey.GUARDIAN_MANAGE`. Head Teachers, Coaching Directors, and Authorized Staff have full management rights; Teachers have view access; Students have view access restricted strictly to their own guardian contacts.
   - **Structured Audit Logging:** Emits `guardian.created`, `guardian.updated`, `guardian.deleted`, `student_guardian.linked`, and `student_guardian.unlinked` audit log entries.
 - **Consequences:** Eliminates unauthorized guardian portal entry vectors, handles Bangladesh shared-phone realities natively, and establishes an airtight recipient resolution engine for future SMS notification broadcasts.
+
+### D20 & OCE-69: Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization
+- **Context:** D06 (Database Design Section 13.3, 15, 16), D08 (Authentication & Security Section 9), and D04 (Roles Matrix Section 5) mandate a unified, append-only, tenant-isolated audit log foundation. Audit trails must capture actor, action code, target entity, timestamp, correlation request ID, source (`API`, `JOB`, `SYSTEM`), client IP address, user agent, and sanitized state diffs (`before_data`, `after_data`, `metadata`). In addition, raw credentials, PINs, OTPs, and authentication secrets must never be recorded in audit logs or databases.
+- **Decision:**
+  - **Append-Only Immutability:** Implemented `AuditEvent` in `apps.common.audit.models`. Overrode model `.save()`, `.delete()`, and `AuditEventQuerySet.update()` / `.delete()` to raise `PermissionDenied` on any attempt to update or delete audit events via the application or ORM.
+  - **Tenant Scoping & Platform Scoping:** `AuditEvent.objects` enforces tenant context via `get_current_tenant_id()` with deny-by-default returning `.none()` when context is unset. `AuditEvent.objects.platform_events()` provides explicit access to platform-wide events (`institution_id = NULL`), which are strictly prevented from leaking into tenant queries.
+  - **Recursive Secret Sanitization:** Implemented `sanitize_audit_payload` in `apps.common.audit.services`. Recursively scrubs payloads before persistence, replacing all keys matching credential/secret keywords (`password`, `pin`, `otp`, `secret`, `token`, `authorization`, `cookie`, `csrf`, etc.) with `"[REDACTED]"`.
+  - **Role-Based Access Control (D04 Section 5):** Added `PermissionKey.AUDIT_VIEW = "audit.view"`. Granted strictly to `HEAD_TEACHER`, `COACHING_DIRECTOR`, and `AUTHORIZED_STAFF`. Denied to `TEACHER` and `STUDENT` (`403 Forbidden`).
+  - **Tenant Audit REST API:** Implemented `GET /api/v1/institutions/<institution_id>/audit-logs/` with rich filtering (`action_code`, `entity_type`, `entity_id`, `actor_user_id`, `source`, `start_date`, `end_date`, `request_id`, `limit`, `offset`).
+  - **Wire Security & Lifecycle Events:** Connected all 26 security, authentication, and lifecycle functions in `apps.users.events` to persist matching audit records via `record_audit_event()`.
+  - **Open Retention Policy (OQ-PERM-007, SEC-OQ-010, DB-OQ-019):** In Release One, audit retention duration is documented as OPEN. Automated purging and truncation are omitted, preserving all historical records append-only without inventing unapproved retention schedules.
+- **Consequences:** Establishes complete, tamper-resistant, tenant-isolated audit traceability across all modules with zero credential exposure and 100% test coverage.
+
 
 

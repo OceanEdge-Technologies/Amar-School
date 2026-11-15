@@ -1,7 +1,8 @@
-"""Routing for common infrastructure endpoints (private media and dev inspection)."""
+"""Routing for common infrastructure endpoints (private media, audit logs, dev inspection)."""
 
 from django.urls import path
 
+from .audit.views import InstitutionAuditLogListView
 from .storage.views import private_file_download_view
 from .views import dev_ai_preview_view, dev_messages_inspection_view
 
@@ -11,4 +12,9 @@ urlpatterns = [
     ),
     path("dev/messages/", dev_messages_inspection_view, name="dev-messages"),
     path("dev/ai/", dev_ai_preview_view, name="dev-ai"),
+    path(
+        "institutions/<str:institution_id>/audit-logs/",
+        InstitutionAuditLogListView.as_view(),
+        name="institution-audit-logs",
+    ),
 ]
