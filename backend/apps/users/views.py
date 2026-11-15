@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -27,6 +28,7 @@ from .models import (
     MembershipStatus,
     StudentGuardian,
     User,
+    UserRole,
 )
 from .permissions import (
     HasInstitutionPermission,
@@ -784,6 +786,13 @@ class GuardianListCreateView(BaseTenantView):
 
     def get(self, request, institution_id):
         inst = request.tenant
+        # Institution-wide directory listing is not accessible to students (D04 Section 5, PERM-T001)
+        membership = get_active_membership(request.user, inst)
+        if membership and membership.role == UserRole.STUDENT:
+            raise DRFPermissionDenied(
+                "Students may not browse the institution-wide guardian directory."
+            )
+
         with tenant_context(inst.id):
             qs = Guardian.objects.filter(institution=inst)
             search = request.query_params.get("search")
@@ -959,6 +968,11 @@ class GuardianLookupView(BaseTenantView):
     required_permission = PermissionKey.GUARDIAN_VIEW
 
     def get(self, request, institution_id):
+        # Institution-wide directory lookup is not accessible to students (D04 Section 5, PERM-T001)
+        membership = get_active_membership(request.user, request.tenant)
+        if membership and membership.role == UserRole.STUDENT:
+            raise DRFPermissionDenied("Students may not perform guardian lookup.")
+
         phone = request.query_params.get("phone")
         if not phone:
             return Response(
