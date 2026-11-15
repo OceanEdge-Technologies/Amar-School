@@ -4,6 +4,8 @@ import sys
 
 from django.template.context import BaseContext
 
+pytest_plugins = ["tests.security.fixtures"]
+
 if sys.version_info >= (3, 14):
 
     def _patched_base_context_copy(self):

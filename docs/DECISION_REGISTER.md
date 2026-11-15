@@ -45,6 +45,7 @@
 | **D18** | OCE-67 | Server-Side Role, Permission, and Object-Level Authorization (D04 Matrix v1.0) | Approved | 2026-11-15 |
 | **D19** | OCE-68 | Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts | Approved | 2026-11-15 |
 | **D20** | OCE-69 | Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization | Approved | 2026-11-15 |
+| **D21** | OCE-70 | Core Platform Security, Tenant Isolation, and Session Hardening Test Suite | Approved | 2026-11-15 |
 
 ---
 
@@ -181,6 +182,17 @@
   - **Wire Security & Lifecycle Events:** Connected all 26 security, authentication, and lifecycle functions in `apps.users.events` to persist matching audit records via `record_audit_event()`.
   - **Open Retention Policy (OQ-PERM-007, SEC-OQ-010, DB-OQ-019):** In Release One, audit retention duration is documented as OPEN. Automated purging and truncation are omitted, preserving all historical records append-only without inventing unapproved retention schedules.
 - **Consequences:** Establishes complete, tamper-resistant, tenant-isolated audit traceability across all modules with zero credential exposure and 100% test coverage.
+
+### D21 & OCE-70: Core Platform Security, Tenant Isolation, and Session Hardening Test Suite
+- **Context:** PRD Section 4 (Security, Isolation, and Compliance), TEN-004 through TEN-008, AUTH-001 through AUTH-006, AUTHZ-001 through AUTHZ-008, D08 (Authentication and Security Architecture), and D04 (Roles and Permissions Matrix v1.0) require automated, CI-enforced security test coverage proving cross-tenant CRUD isolation, privilege escalation defense, OTP abuse mitigation, session lifecycle integrity, and credential/log redaction.
+- **Decision:**
+  - **Reusable Multi-Tenant Security Topography (`backend/tests/security/fixtures.py`):** Configured `MultiTenantEnvironment` fixture spanning School A (`dhs-sec`), School B (`chg-sec`), Coaching Center C (`ac-sec`), 15+ specialized users across diverse roles (`Head Teacher`, `Teacher`, `Authorized Staff`, `Student`, `Coaching Director`, `Multi-Tenant User`, `Suspended User`, `Pending User`), guardian contact records, student-guardian linkages, audit events, and an authenticated API client helper (`client_for(user, institution)`).
+  - **Cross-Tenant CRUD Isolation Suite (`test_cross_tenant_crud_isolation.py` - 16 tests):** Validated cross-tenant rejection across List, Detail, Create, Update, Delete operations for all tenant-scoped resources (`guardians`, `student-guardians`, `memberships`, `audit-logs`). Enforced server-side tenant context binding rejecting `X-Tenant-ID` header spoofing and URL institution mismatch. Verified ORM deny-by-default behavior returning empty querysets when tenant context is unset.
+  - **Privilege Escalation & Role Boundaries Suite (`test_privilege_escalation_and_roles.py` - 16 tests):** Verified vertical and horizontal privilege escalation defenses (students denied guardian directories and other student records; teachers denied guardian management, membership approvals, institution audit logs, self-leave approvals, and restricted document deletion; authorized staff denied student document deletion and leave decisions). Enforced account status and membership state barriers (suspended users, pending memberships, and suspended memberships are rejected with 401/403). Verified institution type vs role compatibility matrix.
+  - **OTP Abuse Defenses & Session Hardening Suite (`test_otp_abuse_and_session_security.py` - 9 tests):** Enforced OTP rate limits, resend cooldown windows, and max attempt lockouts (challenge invalidated after 5 failed attempts; correct code rejected thereafter). Enforced expired OTP rejection, replay attack rejection (verified code cannot be reused), and purpose binding (login OTP rejected for registration or password reset). Hardened token sessions: verified refresh token rotation, replay attack detection causing immediate revocation of all sessions in the token family (`TokenReplayError`), explicit logout session revocation, and security invalidation (PIN change/suspension revokes all active sessions).
+  - **Credential Storage Security & Log Redaction Suite (`test_credential_and_log_redaction.py` - 6 tests):** Enforced that PINs and OTP codes are stored strictly as cryptographic one-way hashes with zero plaintext persistence. Verified serializers and API responses strictly omit `password`, `pin`, and credentials. Enforced that application loggers and structured logging `SensitiveDataFilter` redact credentials, raw PINs, OTP codes, and tokens.
+- **Consequences:** Establishes a permanent, automated regression barrier of 47 CI-enforced security tests guaranteeing the multi-tenant security invariants, session lifecycle integrity, and credential safety of the Amar School platform.
+
 
 
 
