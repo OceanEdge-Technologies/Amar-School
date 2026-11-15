@@ -1,0 +1,135 @@
+"""Tests for User and InstitutionMembership REST API endpoints."""
+
+import pytest
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from apps.institutions.models import Institution
+from apps.users.models import (
+    User,
+)
+
+
+@pytest.mark.django_db
+class TestUserAndMembershipAPI:
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.client = APIClient()
+        self.inst = Institution.objects.create(name="Central College", code="central-col")
+        self.user = User.objects.create_user(
+            phone_number="01711223344", pin="5829", name="Ayesha Siddiqua"
+        )
+
+    def test_list_users(self):
+        response = self.client.get("/api/v1/users/")
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert len(data) >= 1
+        assert data[0]["phone_number"] == "+8801711223344"
+
+    def test_filter_users_by_phone(self):
+        response = self.client.get("/api/v1/users/?phone=01711223344")
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert len(data) == 1
+        assert data[0]["name"] == "Ayesha Siddiqua"
+
+    def test_register_user_api(self):
+        payload = {
+            "phone_number": "01811334455",
+            "pin": "6821",
+            "name": "Kamal Hossain",
+        }
+        response = self.client.post("/api/v1/users/", payload, format="json")
+        assert response.status_code == status.HTTP_201_CREATED
+        data = response.json()
+        assert data["phone_number"] == "+8801811334455"
+        assert data["name"] == "Kamal Hossain"
+        # Plaintext PIN is omitted from response
+        assert "pin" not in data
+
+    def test_register_duplicate_phone_fails(self):
+        payload = {
+            "phone_number": "01711223344",
+            "pin": "6821",
+            "name": "Duplicate User",
+        }
+        response = self.client.post("/api/v1/users/", payload, format="json")
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_get_user_detail(self):
+        response = self.client.get(f"/api/v1/users/{self.user.id}/")
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert data["phone_number"] == "+8801711223344"
+
+    def test_patch_user(self):
+        payload = {"name": "Ayesha S. Updated", "status": "SUSPENDED"}
+        response = self.client.patch(f"/api/v1/users/{self.user.id}/", payload, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert data["name"] == "Ayesha S. Updated"
+        assert data["status"] == "SUSPENDED"
+
+    def test_change_pin_api(self):
+        payload = {"old_pin": "5829", "new_pin": "9182"}
+        response = self.client.post(
+            f"/api/v1/users/{self.user.id}/change-pin/", payload, format="json"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["message"] == "PIN changed successfully."
+
+    def test_change_pin_api_invalid_old_pin(self):
+        payload = {"old_pin": "0000", "new_pin": "9182"}
+        response = self.client.post(
+            f"/api/v1/users/{self.user.id}/change-pin/", payload, format="json"
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_reset_pin_api(self):
+        payload = {"phone_number": "01711223344", "new_pin": "9182"}
+        response = self.client.post("/api/v1/users/reset-pin/", payload, format="json")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["message"] == "PIN reset successfully."
+
+    def test_membership_list_and_create_api(self):
+        # Create membership
+        create_payload = {
+            "user_id": self.user.id,
+            "role": "TEACHER",
+            "status": "ACTIVE",
+            "is_primary": True,
+        }
+        res_create = self.client.post(
+            f"/api/v1/institutions/{self.inst.id}/memberships/",
+            create_payload,
+            format="json",
+        )
+        assert res_create.status_code == status.HTTP_201_CREATED
+        created_data = res_create.json()
+        assert created_data["role"] == "TEACHER"
+        assert created_data["institution"] == self.inst.id
+        membership_id = created_data["id"]
+
+        # List memberships for institution
+        res_list = self.client.get(f"/api/v1/institutions/{self.inst.id}/memberships/")
+        assert res_list.status_code == status.HTTP_200_OK
+        list_data = res_list.json()
+        assert len(list_data) == 1
+        assert list_data[0]["user_phone"] == "+8801711223344"
+
+        # Retrieve membership detail
+        res_detail = self.client.get(
+            f"/api/v1/institutions/{self.inst.id}/memberships/{membership_id}/"
+        )
+        assert res_detail.status_code == status.HTTP_200_OK
+        assert res_detail.json()["role"] == "TEACHER"
+
+        # Patch membership status
+        res_patch = self.client.patch(
+            f"/api/v1/institutions/{self.inst.id}/memberships/{membership_id}/",
+            {"status": "SUSPENDED"},
+            format="json",
+        )
+        assert res_patch.status_code == status.HTTP_200_OK
+        assert res_patch.json()["status"] == "SUSPENDED"

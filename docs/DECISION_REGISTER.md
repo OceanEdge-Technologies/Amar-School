@@ -107,3 +107,13 @@
   - **Background Task Context Propagation:** Registered Celery signal hooks (`before_task_publish`, `task_prerun`, `task_postrun`) and transactional outbox executor wrapping handlers in active `tenant_context`.
   - **Cache Key Namespacing:** Enforced D14 schema `as:{env}:{tenant_id|global}:{domain}:{identifier}` via `build_tenant_cache_key`.
 - **Consequences:** Ironclad tenant isolation satisfying TEN-001 to TEN-009, with dedicated automated isolation test suite proving cross-institution isolation.
+
+### DEC-02, DEC-07 & OCE-64: User Identity, Phone Identifiers, PIN Security & Memberships
+- **Context:** PRD Section 7 (AUTH-001 through AUTH-007) mandates authentication using normalized phone numbers and securely hashed PINs. Plaintext PIN storage or logging is strictly prohibited. Identity must support multiple institution memberships with release-one roles (`STUDENT`, `TEACHER`, `HEAD_TEACHER`, `COACHING_DIRECTOR`, `AUTHORIZED_STAFF`), and must remain strictly decoupled from M5 domain profiles.
+- **Decision:**
+  - **Custom User Model:** Implemented `apps.users.models.User` (`AUTH_USER_MODEL = "users.User"`) with normalized Bangladeshi phone number (`+8801XXXXXXXXX`) as the unique `USERNAME_FIELD`.
+  - **PIN Security (AUTH-004):** PINs (4-6 digits) validated against repetitive/sequential patterns and hashed using Django's salted cryptographic password hasher (PBKDF2/Argon2). Plaintext PINs are never stored or logged.
+  - **Tenant-Scoped Memberships:** Implemented `InstitutionMembership(TenantScopedModel)` with `institution_id`, `role`, status, and unique composite constraint `("institution", "user", "role")` with composite indexes (TEN-007).
+  - **Credential & Lifecycle Primitives:** Implemented `register_user`, `change_pin`, `reset_pin`, `update_account_status`, `add_institution_membership`, and `update_membership_status`.
+  - **Audit Logging:** Emits structured audit logs (`apps.users.audit`) for all registration, PIN, status, and membership changes without sensitive data.
+- **Consequences:** Robust, secure, multi-tenant user authentication and membership management matching PRD specifications.

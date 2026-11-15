@@ -35,7 +35,8 @@ Amar School/
 │   ├── apps/                  # Modular monolith applications
 │   │   ├── api/               # Versioned API gateway, health checks, and tracing middleware
 │   │   ├── common/            # Common infrastructure & provider abstractions (outbox, storage, AI, mocks)
-│   │   └── institutions/      # Multi-tenancy, institution model, isolation managers, and context
+│   │   ├── institutions/      # Multi-tenancy, institution model, isolation managers, and context
+│   │   └── users/             # User identity, phone identifiers, PIN security, and memberships
 │   ├── config/                # Django project settings
 │   │   ├── settings/
 │   │   │   ├── base.py        # Shared settings (Asia/Dhaka timezone, DRF, logging)
@@ -53,6 +54,7 @@ Amar School/
 │   ├── requirements.txt       # Production dependencies
 │   └── requirements-dev.txt   # Development dependencies (pytest, ruff, pytest-cov)
 ├── docs/
+│   ├── AUTHENTICATION_AND_IDENTITY.md # User identity, phone/PIN security, and memberships (OCE-64)
 │   ├── DECISION_REGISTER.md   # Architectural Decision Register (D01–D17)
 │   ├── DEVELOPER_RUNBOOK.md   # This runbook
 │   └── TENANCY.md             # Multi-tenancy architecture and developer contracts (TEN-001–TEN-009)

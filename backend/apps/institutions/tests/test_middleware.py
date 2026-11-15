@@ -1,7 +1,5 @@
 """Tests for TenantMiddleware (tenant resolution, validation, isolation)."""
 
-from unittest.mock import MagicMock
-
 import pytest
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
@@ -74,11 +72,13 @@ class TestTenantMiddleware:
         assert get_current_tenant_id() is None
 
     def test_authenticated_user_with_memberships_forbidden_access(self):
-        user = User.objects.create_user(username="testuser", password="password123")
-        # Mock memberships on user where user only belongs to a different institution (ID 999)
-        mock_memberships = MagicMock()
-        mock_memberships.filter.return_value.exists.return_value = False
-        user.memberships = mock_memberships
+        user = User.objects.create_user(phone_number="01711000081", pin="5829")
+        other_inst = Institution.objects.create(name="Other School", code="oth-sch")
+        from apps.users.models import InstitutionMembership, UserRole
+
+        InstitutionMembership.objects.create(
+            institution=other_inst, user=user, role=UserRole.TEACHER
+        )
 
         request = self.factory.get("/api/v1/test/", HTTP_X_INSTITUTION_ID=str(self.active_inst.id))
         request.user = user
@@ -88,10 +88,12 @@ class TestTenantMiddleware:
         assert get_current_tenant_id() is None
 
     def test_authenticated_user_with_authorized_membership(self):
-        user = User.objects.create_user(username="validuser", password="password123")
-        mock_memberships = MagicMock()
-        mock_memberships.filter.return_value.exists.return_value = True
-        user.memberships = mock_memberships
+        user = User.objects.create_user(phone_number="01711000082", pin="5829")
+        from apps.users.models import InstitutionMembership, UserRole
+
+        InstitutionMembership.objects.create(
+            institution=self.active_inst, user=user, role=UserRole.TEACHER
+        )
 
         request = self.factory.get("/api/v1/test/", HTTP_X_INSTITUTION_ID=str(self.active_inst.id))
         request.user = user
@@ -102,7 +104,7 @@ class TestTenantMiddleware:
         assert get_current_tenant_id() is None
 
     def test_superuser_bypasses_membership_check(self):
-        admin = User.objects.create_superuser(username="admin", password="password123")
+        admin = User.objects.create_superuser(phone_number="01711000083", pin="5829")
         request = self.factory.get("/api/v1/test/", HTTP_X_INSTITUTION_ID=str(self.active_inst.id))
         request.user = admin
 

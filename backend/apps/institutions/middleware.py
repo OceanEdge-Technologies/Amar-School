@@ -83,11 +83,13 @@ class TenantMiddleware:
 
             # 2. Server-side membership authorization check
             if is_authenticated and not user.is_superuser:
-                # Check if user has membership relation (M3.2+ will provide user.memberships)
+                # Check if user has membership relation (M3.2+ provides user.memberships)
                 if hasattr(user, "memberships"):
-                    has_membership = user.memberships.filter(
-                        institution_id=tenant.id, is_active=True
-                    ).exists()
+                    has_membership = (
+                        user.memberships.unscoped()
+                        .filter(institution_id=tenant.id, status=InstitutionStatus.ACTIVE)
+                        .exists()
+                    )
                     if not has_membership:
                         logger.warning(
                             "User %s attempted unauthorized access to institution %s",
@@ -106,7 +108,9 @@ class TenantMiddleware:
         elif is_authenticated and not user.is_superuser:
             # If no header is passed, check if authenticated user has memberships
             if hasattr(user, "memberships"):
-                active_membership = user.memberships.filter(is_active=True).first()
+                active_membership = (
+                    user.memberships.unscoped().filter(status=InstitutionStatus.ACTIVE).first()
+                )
                 if active_membership:
                     tenant = active_membership.institution
 
