@@ -2,7 +2,7 @@
 
 from django.urls import include, path
 
-from .health import liveness_check, readiness_check
+from .health import celery_health_check, liveness_check, readiness_check
 from .views import ApiV1RootView
 
 app_name = "api_v1"
@@ -13,6 +13,8 @@ urlpatterns = [
     path("health/live/", liveness_check),
     path("health/ready", readiness_check, name="health-ready"),
     path("health/ready/", readiness_check),
+    path("health/celery", celery_health_check, name="health-celery"),
+    path("health/celery/", celery_health_check),
     path("", include("apps.common.urls")),
     path("", include("apps.institutions.urls")),
     path("", include("apps.users.urls")),

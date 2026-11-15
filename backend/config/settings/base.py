@@ -224,13 +224,23 @@ CELERY_RESULT_BACKEND = env("REDIS_BROKER_URL", default="redis://127.0.0.1:6379/
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_ENABLE_UTC = False
 CELERY_TASK_TRACK_STARTED = True
-CELERY_TASK_TIME_LIMIT = 30 * 60  # 30 minutes
+CELERY_TASK_SOFT_TIME_LIMIT = 25 * 60  # 25 minutes soft timeout (allows graceful task cleanup)
+CELERY_TASK_TIME_LIMIT = 30 * 60  # 30 minutes hard timeout
 CELERY_TASK_DEFAULT_QUEUE = "default"
+
+# Reliable worker execution policies (D13, OCE-71)
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # Fair task dispatch, prevents worker task starvation
+CELERY_TASK_ACKS_LATE = True  # Acknowledge task only after successful execution/handling
+CELERY_TASK_REJECT_ON_WORKER_LOST = True  # Re-queue task if worker process terminates abruptly
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
 
 # Task routing across dedicated priority queues
 CELERY_TASK_ROUTES = {
     "apps.common.outbox.tasks.dispatch_outbox_message": {"queue": "high_priority"},
     "apps.common.outbox.tasks.sweep_pending_outbox_messages": {"queue": "default"},
+    "apps.common.tasks.*": {"queue": "default"},
     "apps.common.notifications.tasks.*": {"queue": "bulk"},
     "apps.common.ai.tasks.*": {"queue": "batch"},
 }
