@@ -3,6 +3,11 @@
 from django.urls import path
 
 from .audit.views import InstitutionAuditLogListView
+from .notifications.views import (
+    InstitutionSMSDetailView,
+    InstitutionSMSListView,
+    InstitutionSMSSendView,
+)
 from .storage.views import (
     StoredFileDetailView,
     StoredFileDownloadView,
@@ -47,6 +52,21 @@ urlpatterns = [
         "institutions/<str:institution_id>/files/<uuid:id>/download/",
         StoredFileDownloadView.as_view(),
         name="institution-files-download",
+    ),
+    path(
+        "institutions/<str:institution_id>/sms/",
+        InstitutionSMSListView.as_view(),
+        name="institution-sms-list",
+    ),
+    path(
+        "institutions/<str:institution_id>/sms/send/",
+        InstitutionSMSSendView.as_view(),
+        name="institution-sms-send",
+    ),
+    path(
+        "institutions/<str:institution_id>/sms/<uuid:id>/",
+        InstitutionSMSDetailView.as_view(),
+        name="institution-sms-detail",
     ),
     path(
         "institutions/<str:institution_id>/tasks/dead-letters/",

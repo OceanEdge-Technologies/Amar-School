@@ -7,6 +7,7 @@ from typing import Any
 from django.core.mail import send_mail
 from django.utils import timezone
 
+from .encoding import calculate_sms_parts
 from .interface import (
     BaseEmailProvider,
     BasePushProvider,
@@ -24,8 +25,17 @@ _MOCK_PUSH_OUTBOX: list[dict[str, Any]] = []
 class MockSMSProvider(BaseSMSProvider):
     """Zero-cost local SMS provider for development and testing."""
 
-    def __init__(self, simulate_failure: bool = False):
+    def __init__(
+        self,
+        simulate_failure: bool = False,
+        simulate_rejected: bool = False,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ):
         self.simulate_failure = simulate_failure
+        self.simulate_rejected = simulate_rejected
+        self.error_code = error_code
+        self.error_message = error_message
 
     def send_sms(
         self,
@@ -33,9 +43,11 @@ class MockSMSProvider(BaseSMSProvider):
         message_text: str,
         institution_id: int | None = None,
         sender_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> SMSDeliveryResult:
         message_id = f"mock_sms_{uuid.uuid4().hex[:12]}"
         now = timezone.now()
+        parts, encoding, effective_len = calculate_sms_parts(message_text)
 
         if self.simulate_failure:
             res = SMSDeliveryResult(
@@ -43,7 +55,19 @@ class MockSMSProvider(BaseSMSProvider):
                 message_id=message_id,
                 status="FAILED",
                 provider="mock",
-                error_message="Simulated mock gateway failure",
+                error_code=self.error_code or "MOCK_NET_ERROR",
+                error_message=self.error_message or "Simulated mock gateway failure",
+                parts_count=parts,
+            )
+        elif self.simulate_rejected:
+            res = SMSDeliveryResult(
+                success=False,
+                message_id=message_id,
+                status="REJECTED",
+                provider="mock",
+                error_code=self.error_code or "DND_REJECTED",
+                error_message=self.error_message or "Recipient on Do Not Disturb register",
+                parts_count=parts,
             )
         else:
             record = {
@@ -54,12 +78,17 @@ class MockSMSProvider(BaseSMSProvider):
                 "sender_id": sender_id or "AMAR_SCHOOL",
                 "sent_at": now.isoformat(),
                 "status": "DELIVERED",
+                "parts": parts,
+                "encoding": encoding,
+                "metadata": metadata or {},
             }
             _MOCK_SMS_OUTBOX.append(record)
             logger.info(
-                "[MOCK SMS] To: %s | Inst: %s | Text: '%s'",
+                "[MOCK SMS] To: %s | Inst: %s | Parts: %d (%s) | Text: '%s'",
                 recipient,
                 institution_id,
+                parts,
+                encoding,
                 message_text,
             )
             res = SMSDeliveryResult(
@@ -67,7 +96,14 @@ class MockSMSProvider(BaseSMSProvider):
                 message_id=message_id,
                 status="DELIVERED",
                 provider="mock",
-                raw_response={"timestamp": now.isoformat(), "parts": 1},
+                parts_count=parts,
+                cost_estimate=parts * 0.35,  # Approx BDT 0.35 per SMS part
+                raw_response={
+                    "timestamp": now.isoformat(),
+                    "parts": parts,
+                    "encoding": encoding,
+                    "effective_length": effective_len,
+                },
             )
         return res
 
@@ -77,9 +113,10 @@ class MockSMSProvider(BaseSMSProvider):
         message_text: str,
         institution_id: int | None = None,
         sender_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> list[SMSDeliveryResult]:
         return [
-            self.send_sms(recipient, message_text, institution_id, sender_id)
+            self.send_sms(recipient, message_text, institution_id, sender_id, metadata=metadata)
             for recipient in recipients
         ]
 
