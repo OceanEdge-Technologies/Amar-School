@@ -2,6 +2,8 @@
 
 from django.urls import include, path
 
+from apps.common.observability.views import shared_services_health_check
+
 from .health import (
     cache_health_check,
     celery_health_check,
@@ -22,6 +24,8 @@ urlpatterns = [
     path("health/celery/", celery_health_check),
     path("health/cache", cache_health_check, name="health-cache"),
     path("health/cache/", cache_health_check),
+    path("health/services", shared_services_health_check, name="health-services"),
+    path("health/services/", shared_services_health_check),
     path("", include("apps.common.urls")),
     path("", include("apps.institutions.urls")),
     path("", include("apps.users.urls")),

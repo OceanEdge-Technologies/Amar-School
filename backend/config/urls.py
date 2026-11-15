@@ -9,6 +9,7 @@ from apps.api.health import (
     liveness_check,
     readiness_check,
 )
+from apps.common.observability.views import shared_services_health_check
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -20,5 +21,7 @@ urlpatterns = [
     path("health/celery/", celery_health_check),
     path("health/cache", cache_health_check, name="health-cache"),
     path("health/cache/", cache_health_check),
+    path("health/services", shared_services_health_check, name="health-services"),
+    path("health/services/", shared_services_health_check),
     path("api/v1/", include("apps.api.urls", namespace="v1")),
 ]
