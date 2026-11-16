@@ -39,6 +39,8 @@ import { EmptyState } from '@/components/feedback/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { TokenShowcase } from '@/components/ui/token-showcase';
 import { ComponentShowcase } from '@/components/ui/component-showcase';
+import { AppShell } from '@/components/layout/app-shell';
+import { ShellShowcase } from '@/components/layout/shell-showcase';
 import { I18nProvider } from '@/lib/i18n/context';
 import { ToastProvider } from '@/components/ui/toast';
 
@@ -243,6 +245,32 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
       <I18nProvider initialLocale="bn">
         <ToastProvider>
           <ComponentShowcase />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('AppShell component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <ToastProvider>
+          <AppShell currentRole="HEAD_TEACHER">
+            <p>ড্যাশবোর্ড তথ্য</p>
+          </AppShell>
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('ShellShowcase component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <ToastProvider>
+          <ShellShowcase />
         </ToastProvider>
       </I18nProvider>,
     );

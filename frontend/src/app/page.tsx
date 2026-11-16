@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { TokenShowcase } from '@/components/ui/token-showcase';
 import { ComponentShowcase } from '@/components/ui/component-showcase';
+import { ShellShowcase } from '@/components/layout/shell-showcase';
 
 export default function HomePage() {
   const { dict } = useI18n();
@@ -228,6 +229,11 @@ export default function HomePage() {
             </CardContent>
           </Card>
         </div>
+      </section>
+
+      {/* Responsive Application Shell and Navigation Primitives (OCE-106) */}
+      <section>
+        <ShellShowcase />
       </section>
 
       {/* Accessible Core Component Library Showcase (OCE-105) */}

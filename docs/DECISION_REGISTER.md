@@ -341,3 +341,23 @@
   - **Bilingual & Numeral Usability:** Implemented `toBengaliNumeral` formatting utility for roll numbers, page indicators, and timestamps. Component showcase (`frontend/src/components/ui/component-showcase.tsx`) demonstrates live switching between Bangla (`bn`) and English (`en`) with real educational institutional workflows.
   - **Quality Gates:** 64 Vitest tests passed with 100% success rate, 16 automated axe-core test suites passed, 100% strict TypeScript compliance (`tsc --noEmit`), and clean Next.js 15 production static builds.
 - **Consequences:** Establishes a comprehensive, accessible, lightweight, and cohesive component library providing all UI building blocks required for subsequent application shells, dashboards, and institutional workflows.
+
+### D33 & OCE-106: Responsive Application Shell, Navigation Primitives, and Multi-Role Navigation Architecture
+
+- **Context:** Milestone 6.2.3 and OCE-106 mandate building a responsive, accessible application shell and reusable navigation primitives supporting desktop, tablet, and mobile devices across all six Release One roles (`HEAD_TEACHER`, `COACHING_DIRECTOR`, `ASSISTANT_HEAD_TEACHER`, `TEACHER`, `AUTHORIZED_STAFF`, `STUDENT`) for both Schools and Solo Coaching Centers. The shell must consume the established design tokens (`D31`) and core component library (`D32`), guarantee zero horizontal overflow at target breakpoints, satisfy $\ge 44\text{px}$ touch targets, implement skip-to-content keyboard accessibility, and ensure Bangla-first bilingual localization without role-specific layout code duplication.
+- **Decision:**
+  - **Modular Layout Architecture:** Built `AppShell` (`frontend/src/components/layout/app-shell.tsx`) orchestrating modular layout sub-components: `AppHeader` (global header with branding, role badge, language toggle, notifications, user dropdown), `AppSidebar` (collapsible 256px to 80px sidebar for desktop/tablet with tooltips), `MobileNav` (accessible slide-over drawer with backdrop blur, focus trap, and Escape key dismissal), `MobileBottomBar` (fixed mobile quick-action bar with 4 role-filtered quick links + drawer trigger), and `PageHeader` (integrated breadcrumbs, role badge, actions, and page title).
+  - **Centralized Role-Scoped Navigation Registry:** Created `frontend/src/config/navigation.ts` defining `NAVIGATION_ITEMS` and helper selectors `getNavItemsForRole()` and `getQuickNavItems()`. Filters routes by role and institution type (`SCHOOL` vs `COACHING_CENTER`), correctly scoping school classes and coaching batches, attendance, exams, leave approvals, reports, and administrative settings.
+  - **Multi-Device Adaptability & Zero Overflow:**
+    - Desktop ($\ge 1024$px / `lg`): Persistent 256px sidebar collapsible to 80px icon rail.
+    - Tablet (768px - 1023px / `md`): Collapsible sidebar or off-canvas drawer with full viewport elasticity.
+    - Mobile ($< 768px$): Hidden sidebar, mobile header with hamburger menu, bottom navigation bar with 44px+ touch targets, and slide-over off-canvas drawer. Main content area features `pb-24` padding to prevent bottom bar overlap.
+  - **Accessibility Standards (WCAG 2.2 AA):**
+    - Skip-to-content landmark link (`#main-content`) with high-contrast keyboard focus styling.
+    - Focus trapping and Escape key dismiss in `MobileNav` with `aria-modal="true"` and `role="dialog"`.
+    - Semantic ARIA attributes across all controls: `aria-current="page"`, `aria-expanded`, `aria-controls`, and localized `aria-label`.
+    - Zero axe-core accessibility violations across layout components and interactive showcase (`ShellShowcase`).
+  - **Bangla-First Localization:** Extended `frontend/src/lib/i18n/dictionaries.ts` with complete navigation dictionaries for all section headers, routes, mobile controls, and user menus in both Bengali (`bn`) and English (`en`).
+  - **Interactive Verification Harness:** Built `ShellShowcase` (`frontend/src/components/layout/shell-showcase.tsx`) allowing live role switching across all 6 roles, institution toggling (`SCHOOL` vs `COACHING_CENTER`), and viewport simulation (Desktop, Tablet, Mobile).
+  - **Quality Gates:** 79 Vitest tests passing (100%), 18 automated axe-core test suites passing, 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing, Prettier formatted, and successful Next.js 15 production static builds.
+- **Consequences:** Delivers a unified, role-aware, highly accessible shell and navigation system ready to host all future Milestone 6 dashboards and workflow screens without code duplication or role-specific layout fragmentation.
