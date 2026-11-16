@@ -1,0 +1,376 @@
+/**
+ * Amar School API Endpoints Registry & Availability Matrix (M7.1 / OCE-78)
+ * Maps every frontend operation to its versioned /api/v1 Django route,
+ * verifying backend existence and documenting pending M5 module dependencies.
+ */
+
+export type EndpointStatus = 'VERIFIED_AVAILABLE' | 'PENDING_BACKEND_M5';
+
+export interface EndpointDefinition {
+  path: string;
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  status: EndpointStatus;
+  module: 'M3_PLATFORM' | 'M4_SHARED_SERVICES' | 'M5_ACADEMIC' | 'M5_PENDING';
+  linearDependency?: string;
+  description: string;
+}
+
+export const API_ENDPOINTS = {
+  // ============================================================================
+  // M3: Authentication, Session & Identity Endpoints (VERIFIED_AVAILABLE)
+  // ============================================================================
+  AUTH_LOGIN: {
+    path: '/auth/login/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Phone and PIN authentication with lockout throttling',
+  },
+  AUTH_REFRESH: {
+    path: '/auth/refresh/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Refresh short-lived JWT access token',
+  },
+  AUTH_LOGOUT: {
+    path: '/auth/logout/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Revoke active refresh token and invalidate session',
+  },
+  AUTH_ME: {
+    path: '/auth/me/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Retrieve current authenticated user profile and memberships',
+  },
+  AUTH_PERMISSIONS: {
+    path: '/auth/me/permissions/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Retrieve verified user permissions in current tenant context',
+  },
+  AUTH_MY_MEMBERSHIPS: {
+    path: '/me/memberships/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List all institutions and roles associated with the authenticated user',
+  },
+  AUTH_OTP_REQUEST: {
+    path: '/auth/otp/request/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Request 6-digit OTP challenge for registration or recovery',
+  },
+  AUTH_OTP_VERIFY: {
+    path: '/auth/otp/verify/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Verify 6-digit OTP challenge and issue verification token',
+  },
+  AUTH_REGISTER: {
+    path: '/auth/register/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Complete registration with OTP verification token',
+  },
+
+  // ============================================================================
+  // M3: User, Membership Approval & Guardian Endpoints (VERIFIED_AVAILABLE)
+  // ============================================================================
+  USERS_LIST_CREATE: {
+    path: '/users/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List user records or create administrative accounts',
+  },
+  USERS_RESET_PIN: {
+    path: '/users/reset-pin/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Reset user PIN via administrative action or OTP verification',
+  },
+  MEMBERSHIPS_LIST_CREATE: {
+    path: '/institutions/:institutionId/memberships/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List or add memberships within an institution',
+  },
+  MEMBERSHIP_APPROVE: {
+    path: '/institutions/:institutionId/memberships/:id/approve/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Approve pending registration membership (Head Teacher/Director)',
+  },
+  MEMBERSHIP_REJECT: {
+    path: '/institutions/:institutionId/memberships/:id/reject/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Reject pending registration membership',
+  },
+  GUARDIANS_LIST_CREATE: {
+    path: '/institutions/:institutionId/guardians/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List and register student guardians with phone deduplication',
+  },
+  GUARDIAN_LOOKUP: {
+    path: '/institutions/:institutionId/guardians/lookup/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Lookup existing guardian record by mobile phone number',
+  },
+
+  // ============================================================================
+  // M3: Institution & Tenancy Endpoints (VERIFIED_AVAILABLE)
+  // ============================================================================
+  INSTITUTIONS_LIST_CREATE: {
+    path: '/institutions/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List institutions or onboard new school/coaching center',
+  },
+  INSTITUTIONS_CURRENT: {
+    path: '/institutions/current/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Retrieve current tenant institution profile and settings',
+  },
+  INSTITUTION_DETAIL: {
+    path: '/institutions/:id/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Retrieve or update institution metadata',
+  },
+
+  // ============================================================================
+  // M5.1: Academic Structure Endpoints (VERIFIED_AVAILABLE - D29 / OCE-37)
+  // ============================================================================
+  ACADEMIC_YEARS: {
+    path: '/academic-years/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'List or create academic years (enforces single active year policy)',
+  },
+  ACADEMIC_YEAR_ACTIVATE: {
+    path: '/academic-years/:id/activate/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Activate specific academic year and deactivate previous active year',
+  },
+  CLASSES_GRADES_BATCHES: {
+    path: '/classes/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'List or create classes/grades or coaching batches for active year',
+  },
+  HOLIDAYS: {
+    path: '/holidays/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'List or register institution and national holidays',
+  },
+  ENROLLMENTS: {
+    path: '/enrollments/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'List student enrollments or enroll student into a class/batch',
+  },
+  ENROLLMENTS_BULK_PROMOTE: {
+    path: '/enrollments/bulk-promote/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Bulk promote students across academic years preserving historical records',
+  },
+
+  // ============================================================================
+  // M4: Shared Services, Files & Notifications (VERIFIED_AVAILABLE)
+  // ============================================================================
+  FILES_UPLOAD: {
+    path: '/institutions/:institutionId/files/upload/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Upload private file to institution-scoped storage',
+  },
+  FILES_DOWNLOAD: {
+    path: '/institutions/:institutionId/files/:id/download/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Obtain authorized pre-signed download URL for private file',
+  },
+  NOTIFICATIONS_IN_APP: {
+    path: '/notifications/in-app/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'List in-app notifications for authenticated user',
+  },
+  NOTIFICATIONS_MARK_ALL_READ: {
+    path: '/notifications/in-app/mark-all-read/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Mark all in-app notifications as read',
+  },
+  NOTIFICATIONS_DEVICE_TOKEN: {
+    path: '/notifications/devices/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Register FCM device push token',
+  },
+  SMS_SEND: {
+    path: '/institutions/:institutionId/sms/send/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Queue outbound SMS message through transactional outbox',
+  },
+  AUDIT_LOGS: {
+    path: '/institutions/:institutionId/audit-logs/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Query append-only tenant audit log records',
+  },
+
+  // ============================================================================
+  // Pending M5 Module Endpoints (PENDING_BACKEND_M5 - Blockers for later M7 tasks)
+  // ============================================================================
+  STUDENTS_MANAGEMENT: {
+    path: '/students/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-38',
+    description: 'Student profiles, admission numbers, and demographic CRUD',
+  },
+  TEACHERS_MANAGEMENT: {
+    path: '/teachers/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-39',
+    description: 'Teacher faculty profiles, subject specializations, and assignments',
+  },
+  ATTENDANCE_ROSTER: {
+    path: '/attendance/records/',
+    method: 'POST',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-40',
+    description: 'Daily attendance session recording and automated guardian SMS trigger',
+  },
+  EXAMS_SETUP: {
+    path: '/exams/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-41',
+    description: 'Exam terms, schedules, subjects, and grading configurations',
+  },
+  MARKS_RESULTS_APPROVAL: {
+    path: '/results/approval/',
+    method: 'POST',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-42',
+    description: 'Marks entry submission, Head Teacher review gate, and publication',
+  },
+  LEAVE_APPLICATIONS: {
+    path: '/leaves/applications/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-46',
+    description: 'Student and teacher leave requests, approval transitions, and audit',
+  },
+  CLASS_NOTES: {
+    path: '/notes/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-47',
+    description: 'Class study notes, handout uploads, and subject associations',
+  },
+  STUDENT_DOCUMENTS: {
+    path: '/documents/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-48',
+    description: 'Restricted student archival records and Head Teacher deletion gate',
+  },
+  REPORTS_SUMMARY: {
+    path: '/reports/summary/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-49',
+    description: 'Aggregated attendance and academic grade summaries',
+  },
+  SUBSCRIPTION_ENTITLEMENTS: {
+    path: '/subscriptions/entitlements/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-50',
+    description: 'Institution subscription plan details, student limits, and feature flags',
+  },
+  TEACHER_FEEDBACK: {
+    path: '/feedback/observations/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-53',
+    description: 'Classroom observation notes and pedagogical feedback entries',
+  },
+  TIMETABLE_SCHEDULE: {
+    path: '/timetables/',
+    method: 'GET',
+    status: 'PENDING_BACKEND_M5',
+    module: 'M5_PENDING',
+    linearDependency: 'OCE-57',
+    description: 'Weekly schedule grid, period allocations, and room assignments',
+  },
+} as const satisfies Record<string, EndpointDefinition>;
+
+/**
+ * Replace URL parameters (e.g. /institutions/:institutionId/memberships/ -> /institutions/1/memberships/)
+ */
+export function resolveEndpointPath(
+  template: string,
+  params: Record<string, string | number>,
+): string {
+  let resolved = template;
+  for (const [key, value] of Object.entries(params)) {
+    resolved = resolved.replace(new RegExp(`:${key}\\b`, 'g'), encodeURIComponent(String(value)));
+  }
+  return resolved;
+}

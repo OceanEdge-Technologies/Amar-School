@@ -64,6 +64,7 @@
 | **D37**     | OCE-101      | Role-Specific Dashboards, Overview Experiences, and High-Fidelity Overview Architecture                       | Approved               | 2026-11-16    |
 | **D38**     | OCE-102      | Release One Feature Screens and Workflows Architecture                                                        | Approved               | 2026-11-16    |
 | **D39**     | OCE-103      | Milestone 6 Quality, Localization, Accessibility Sign-Off, and Milestone 7 Handover Gate                     | Approved               | 2026-11-16    |
+| **D40**     | OCE-78       | Centralized Typed API Client, Structured Error Handling, and Backend Availability Registry                   | Approved               | 2026-11-16    |
 
 ---
 
@@ -485,3 +486,29 @@
     - Documented `docs/LOCALIZATION_AND_ACCESSIBILITY_SIGN_OFF.md` with complete audit results and compliance evidence.
   - **Quality Gates:** 235 Vitest tests passing (100% across 17 test files), 51 axe-core test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
 - **Consequences:** Formally satisfies all acceptance criteria for OCE-103, certifying Milestone 6 (Frontend Development from Scratch) as fully complete and ready for Milestone 7 (Live API Integration and Production Wiring).
+
+### D40 & OCE-78: Centralized Typed API Client, Structured Error Handling, and Backend Availability Registry
+
+- **Context:** Milestone 7.1 and OCE-78 initiate Milestone 7 (Frontend–Backend Integration) by establishing the foundational HTTP client infrastructure, error normalization, and typed API contracts connecting the canonical Next.js App Router frontend to the versioned Django REST backend (`/api/v1`). Prior to integrating live backend endpoints module by module, the client layer requires robust timeout handling, request cancellation, multi-tenant and authentication header injection, transparent transient retries with exponential backoff, structured error parsing with Bangla-first user messages, standardized async query/mutation state machines, and an exhaustive audit of backend endpoint availability.
+- **Decision:**
+  - **Centralized Typed HTTP Client (`frontend/src/lib/api/client.ts`):**
+    - Built canonical `ApiClient` class and singleton `apiClient` supporting `get`, `post`, `put`, `patch`, and `delete`.
+    - Configurable base URL defaulting to `process.env.NEXT_PUBLIC_API_URL` or `/api/v1`.
+    - Automated timeout management (default 15,000ms) utilizing internal `AbortController` linked with caller-provided `AbortSignal` for clean unmount teardown.
+    - Dynamic injection of `X-Institution-ID` multi-tenant header and `Authorization: Bearer <token>` without storing secrets in browser `localStorage` or `sessionStorage`.
+    - Dynamic `Accept-Language` header respecting active language (`bn-BD` vs `en-US`).
+    - Transparent retry policy for transient, idempotent failures (status 0 network errors, 429 Too Many Requests honoring `Retry-After`, and 502/503/504 gateway failures) with exponential backoff and jitter. Strict non-retry of deterministic client errors (400, 401, 403, 404, 409).
+    - Seamless handling of HTTP 204 No Content without JSON parse errors.
+  - **Structured Error Normalization & Bilingual Messaging (`frontend/src/lib/api/errors.ts`):**
+    - Built `ApiError` class capturing `status`, `code`, `details` (DRF field-level validation mapping), `traceId` (`X-Request-ID`), `retryAfterSeconds`, and `userMessage`.
+    - Implemented first-class Bengali user messaging (`getUserMessage('bn')`) across all HTTP error categories: 400 validation, 401 unauthenticated / token expired, 403 permission denied / pending approval / inactive account, 404 not found, 409 conflict, 429 rate limit / lockout, 500+ server error, network drops, and timeouts (formatted with Bengali numerals).
+    - Provided comprehensive type guards (`isApiError`, `isAuthError`, `isValidationError`, `isRateLimitError`, `isConflictError`, `isNotFoundError`, `isNetworkError`, `isServerError`).
+  - **Backend Availability Registry & Blocker Identification (`frontend/src/lib/api/endpoints.ts`):**
+    - Cataloged every frontend operation and mapped it to versioned Django endpoints.
+    - Verified 29 existing production endpoints across M3 (Auth, Users, Tenancy, Guardians), M4 (Storage, Notifications, SMS, Audit), and M5.1 (Academic Years, Classes/Batches, Holidays, Enrollments).
+    - Explicitly identified 12 missing/incomplete M5 module backend endpoints as blockers: Students CRUD (`OCE-38`), Teachers (`OCE-39`), Attendance (`OCE-40`), Exams (`OCE-41`), Results (`OCE-42`), Leaves (`OCE-46`), Notes (`OCE-47`), Documents (`OCE-48`), Reports (`OCE-49`), Subscriptions (`OCE-50`), Feedback (`OCE-53`), and Timetables (`OCE-57`). Documented that frontend screens for these modules remain fixture-driven until the respective M5 backend issues are implemented.
+  - **Standardized UI Async State Abstraction (`frontend/src/lib/api/query.ts`):**
+    - Built `useApiQuery` and `useApiMutation` hooks supporting declarative loading, empty (`determineIsEmpty`), error, and retry workflows.
+    - Fully compliant with Next.js 15 / React 19 ESLint compiler constraints (zero refs accessed during render, no synchronous state mutations in effect bodies).
+  - **Quality Gates:** 269 Vitest unit, contract, and flow tests passing (100% across 21 test files), 51 axe-core accessibility test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
+- **Consequences:** Completes Milestone 7.1 (OCE-78), establishing the typed client infrastructure and contract layer required for Milestone 7.2 (OCE-79) authentication and session lifecycle integration.

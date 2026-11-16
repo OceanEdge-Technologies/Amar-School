@@ -1,0 +1,10 @@
+/**
+ * Amar School API Client & Integration Foundations (M7.1 / OCE-78)
+ * Central barrel exports for HTTP client, error parsing, endpoint registry, and query states.
+ */
+
+export * from './client';
+export * from './endpoints';
+export * from './errors';
+export * from './query';
+export * from './types';

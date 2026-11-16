@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { API_ENDPOINTS, resolveEndpointPath } from '../../lib/api/endpoints';
+
+describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => {
+  it('correctly resolves parameterized URL templates', () => {
+    const template = '/institutions/:institutionId/memberships/:id/approve/';
+    const resolved = resolveEndpointPath(template, {
+      institutionId: 'inst-101',
+      id: 42,
+    });
+    expect(resolved).toBe('/institutions/inst-101/memberships/42/approve/');
+  });
+
+  it('validates all registered endpoints have valid paths, methods and status', () => {
+    const endpointEntries = Object.entries(API_ENDPOINTS);
+    expect(endpointEntries.length).toBeGreaterThan(20);
+
+    for (const [key, def] of endpointEntries) {
+      expect(def.path.startsWith('/')).toBe(true);
+      expect(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).toContain(def.method);
+      expect(['VERIFIED_AVAILABLE', 'PENDING_BACKEND_M5']).toContain(def.status);
+      expect(def.description).toBeDefined();
+      expect(def.description.length).toBeGreaterThan(5);
+
+      if (def.status === 'PENDING_BACKEND_M5') {
+        expect(def.linearDependency).toBeDefined();
+        expect(def.linearDependency).toMatch(/^OCE-\d+$/);
+      }
+    }
+  });
+
+  it('verifies verified available endpoints cover M3, M4 and M5.1 foundational services', () => {
+    const available = Object.values(API_ENDPOINTS).filter((e) => e.status === 'VERIFIED_AVAILABLE');
+    const availablePaths = available.map((e) => e.path);
+
+    // M3 Auth & Users
+    expect(availablePaths).toContain('/auth/login/');
+    expect(availablePaths).toContain('/auth/refresh/');
+    expect(availablePaths).toContain('/auth/me/');
+    expect(availablePaths).toContain('/auth/otp/verify/');
+    expect(availablePaths).toContain('/users/');
+
+    // M3 Institutions
+    expect(availablePaths).toContain('/institutions/');
+    expect(availablePaths).toContain('/institutions/current/');
+
+    // M5.1 Academic structure
+    expect(availablePaths).toContain('/academic-years/');
+    expect(availablePaths).toContain('/classes/');
+    expect(availablePaths).toContain('/holidays/');
+    expect(availablePaths).toContain('/enrollments/');
+
+    // M4 Shared services
+    expect(availablePaths).toContain('/notifications/in-app/');
+    expect(availablePaths).toContain('/notifications/devices/');
+  });
+
+  it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
+    const pending = Object.values(API_ENDPOINTS).filter((e) => e.status === 'PENDING_BACKEND_M5');
+
+    const expectedDependencies: Record<string, string> = {
+      STUDENTS_MANAGEMENT: 'OCE-38',
+      TEACHERS_MANAGEMENT: 'OCE-39',
+      ATTENDANCE_ROSTER: 'OCE-40',
+      EXAMS_SETUP: 'OCE-41',
+      MARKS_RESULTS_APPROVAL: 'OCE-42',
+      LEAVE_APPLICATIONS: 'OCE-46',
+      CLASS_NOTES: 'OCE-47',
+      STUDENT_DOCUMENTS: 'OCE-48',
+      REPORTS_SUMMARY: 'OCE-49',
+      SUBSCRIPTION_ENTITLEMENTS: 'OCE-50',
+      TEACHER_FEEDBACK: 'OCE-53',
+      TIMETABLE_SCHEDULE: 'OCE-57',
+    };
+
+    for (const [key, expectedIssue] of Object.entries(expectedDependencies)) {
+      const endpointDef = API_ENDPOINTS[key as keyof typeof API_ENDPOINTS];
+      expect(endpointDef).toBeDefined();
+      expect(endpointDef.status).toBe('PENDING_BACKEND_M5');
+      if ('linearDependency' in endpointDef) {
+        expect(endpointDef.linearDependency).toBe(expectedIssue);
+      }
+    }
+  });
+});
