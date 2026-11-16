@@ -188,4 +188,3 @@ export function formatOrdinal(value: number, locale: Locale): string {
   const mod = value % 100;
   return `${value}${suffix[(mod - 20) % 10] || suffix[mod] || suffix[0]}`;
 }
-
