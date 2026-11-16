@@ -50,6 +50,13 @@ import {
   InlineError,
   SuccessFeedback,
 } from '@/components/feedback';
+import {
+  LoginForm,
+  OTPVerification,
+  RegistrationForm,
+  RegistrationPending,
+  AuthShowcase,
+} from '@/components/auth';
 import { I18nProvider } from '@/lib/i18n/context';
 import { ToastProvider } from '@/components/ui/toast';
 
@@ -344,6 +351,56 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
           <RetryPanel title="লোড ব্যর্থ" onRetry={() => {}} />
           <SuccessFeedback title="সম্পন্ন" description="অপারেশন সফল" />
         </div>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('LoginForm component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <LoginForm />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('OTPVerification component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <OTPVerification phone="01711000001" />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('RegistrationForm component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <RegistrationForm />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('RegistrationPending component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <RegistrationPending />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('AuthShowcase component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <AuthShowcase />
       </I18nProvider>,
     );
     const results = await axe.run(container);
