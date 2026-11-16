@@ -29,15 +29,21 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
   return <div className={cn('flex flex-col space-y-1.5 p-6', className)} {...props} />;
 }
 
-export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return (
-    <h3
-      className={cn(
+export interface CardTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {
+  headingLevel?: 'h2' | 'h3' | 'h4' | 'h5';
+}
+
+export function CardTitle({ className, headingLevel = 'h3', children, ...props }: CardTitleProps) {
+  return React.createElement(
+    headingLevel,
+    {
+      className: cn(
         'text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100',
         className,
-      )}
-      {...props}
-    />
+      ),
+      ...props,
+    },
+    children,
   );
 }
 

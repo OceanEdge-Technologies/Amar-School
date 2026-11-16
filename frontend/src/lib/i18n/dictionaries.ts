@@ -30,6 +30,17 @@ export interface Dictionary {
     exams: string;
     leave: string;
     notes: string;
+    documents: string;
+    reports: string;
+    batches: string;
+    classes: string;
+    notifications: string;
+    collapseSidebar: string;
+    expandSidebar: string;
+    openMenu: string;
+    closeMenu: string;
+    quickNav: string;
+    mainMenu: string;
     settings: string;
     profile: string;
     logout: string;
@@ -101,6 +112,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
       exams: 'পরীক্ষা ও ফলাফল',
       leave: 'ছুটির আবেদন',
       notes: 'ক্লাস নোট ও ডকুমেন্টস',
+      documents: 'নথিপত্র ও সার্টিফিকেট',
+      reports: 'রিপোর্ট ও বিশ্লেষণ',
+      batches: 'কোচিং ব্যাচ',
+      classes: 'শ্রেণি ও শাখা',
+      notifications: 'বিজ্ঞপ্তি',
+      collapseSidebar: 'সাইডবার সঙ্কুচিত করুন',
+      expandSidebar: 'সাইডবার প্রসারিত করুন',
+      openMenu: 'মেনু খুলুন',
+      closeMenu: 'মেনু বন্ধ করুন',
+      quickNav: 'দ্রুত নেভিগেশন',
+      mainMenu: 'মূল মেনু',
       settings: 'প্রতিষ্ঠান সেটিংস',
       profile: 'প্রোফাইল',
       logout: 'লগআউট',
@@ -170,6 +192,17 @@ export const dictionaries: Record<Locale, Dictionary> = {
       exams: 'Exams & Results',
       leave: 'Leave Requests',
       notes: 'Notes & Documents',
+      documents: 'Documents & Certificates',
+      reports: 'Reports & Analytics',
+      batches: 'Coaching Batches',
+      classes: 'Classes & Sections',
+      notifications: 'Notifications',
+      collapseSidebar: 'Collapse Sidebar',
+      expandSidebar: 'Expand Sidebar',
+      openMenu: 'Open Menu',
+      closeMenu: 'Close Menu',
+      quickNav: 'Quick Navigation',
+      mainMenu: 'Main Menu',
       settings: 'Institution Settings',
       profile: 'Profile',
       logout: 'Sign Out',
