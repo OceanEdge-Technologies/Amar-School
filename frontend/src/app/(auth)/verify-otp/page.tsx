@@ -4,6 +4,8 @@ import React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { OTPVerification } from '@/components/auth/otp-verification';
 import { useI18n } from '@/lib/i18n/context';
+import { authService } from '@/lib/api/auth-service';
+import { isApiError } from '@/lib/api/errors';
 
 function VerifyOTPContent() {
   const { dict, locale } = useI18n();
@@ -12,7 +14,9 @@ function VerifyOTPContent() {
   const isBn = locale === 'bn';
 
   const phone = searchParams?.get('phone') || '01711000001';
-  const purpose = searchParams?.get('purpose') || 'LOGIN';
+  const purpose =
+    (searchParams?.get('purpose') as 'LOGIN' | 'REGISTRATION' | 'RESET_PIN') || 'LOGIN';
+  const challengeId = searchParams?.get('challenge_id') || undefined;
 
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
@@ -21,25 +25,44 @@ function VerifyOTPContent() {
     setIsLoading(true);
     setErrorMessage(null);
 
-    // M6 UI fixture validation: Test OTP is 123456
-    await new Promise((r) => setTimeout(r, 600));
-    setIsLoading(false);
+    try {
+      const res = await authService.verifyOtp({
+        phone_number: phone,
+        otp_code: otp,
+        purpose,
+        challenge_id: challengeId,
+      });
 
-    if (otp !== '123456') {
-      setErrorMessage(
-        isBn
-          ? 'ভুল ওটিপি কোড প্রদান করা হয়েছে (টেস্ট ওটিপি: 123456)'
-          : 'Invalid OTP code (Test OTP: 123456)',
-      );
-      return;
+      if (purpose === 'REGISTRATION') {
+        const token = res.data?.verification_token || res.verification_token || '';
+        router.push(
+          `/register?phone=${encodeURIComponent(phone)}&token=${encodeURIComponent(token)}`,
+        );
+      } else {
+        router.push('/dashboard');
+      }
+    } catch (err: unknown) {
+      if (isApiError(err)) {
+        setErrorMessage(err.getUserMessage(isBn ? 'bn' : 'en'));
+      } else {
+        setErrorMessage(isBn ? 'ভুল ওটিপি কোড প্রদান করা হয়েছে।' : 'Invalid OTP code.');
+      }
+    } finally {
+      setIsLoading(false);
     }
-
-    // Direct to dashboard or root
-    router.push('/');
   };
 
   const handleResendOtp = async () => {
-    await new Promise((r) => setTimeout(r, 400));
+    try {
+      await authService.requestOtp({
+        phone_number: phone,
+        purpose,
+      });
+    } catch (err: unknown) {
+      if (isApiError(err)) {
+        setErrorMessage(err.getUserMessage(isBn ? 'bn' : 'en'));
+      }
+    }
   };
 
   return (

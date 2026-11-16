@@ -3,8 +3,10 @@
  * Central barrel exports for HTTP client, error parsing, endpoint registry, and query states.
  */
 
+export * from './auth-service';
 export * from './client';
 export * from './endpoints';
 export * from './errors';
 export * from './query';
+export * from './token-store';
 export * from './types';
