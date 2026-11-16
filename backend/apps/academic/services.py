@@ -1,0 +1,553 @@
+"""Domain services for Academic Structure operations, promotions, and lifecycle rules (OCE-37)."""
+
+from __future__ import annotations
+
+import datetime
+from typing import Any
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+
+from apps.common.audit.services import record_audit_event
+from apps.institutions.models import Institution, InstitutionType
+from apps.users.models import InstitutionMembership, MembershipStatus, User, UserRole
+
+from .constants import (
+    AcademicYearStatus,
+    ClassType,
+    EnrollmentStatus,
+    HolidayType,
+)
+from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Section
+
+
+class AcademicYearService:
+    """Service managing academic year lifecycle, active year rules, and archival."""
+
+    @staticmethod
+    def create_academic_year(
+        institution: Institution,
+        *,
+        name: str,
+        start_date: datetime.date,
+        end_date: datetime.date,
+        code: str = "",
+        is_active: bool = False,
+        description: str = "",
+        settings: dict[str, Any] | None = None,
+        actor_user: User | None = None,
+    ) -> AcademicYear:
+        """Create a new academic year for an institution."""
+        if end_date < start_date:
+            raise ValidationError({"end_date": _("End date must be on or after start date.")})
+
+        with transaction.atomic():
+            if is_active:
+                # Deactivate any currently active academic year
+                AcademicYear.all_objects.select_for_update().filter(
+                    institution=institution,
+                    is_active=True,
+                ).update(is_active=False, status=AcademicYearStatus.COMPLETED)
+
+            academic_year = AcademicYear(
+                institution=institution,
+                name=name,
+                code=code,
+                start_date=start_date,
+                end_date=end_date,
+                status=AcademicYearStatus.ACTIVE if is_active else AcademicYearStatus.PLANNED,
+                is_active=is_active,
+                description=description,
+                settings=settings or {},
+            )
+            academic_year.save()
+
+            record_audit_event(
+                action_code="academic_year.created",
+                entity_type="AcademicYear",
+                entity_id=str(academic_year.id),
+                institution=institution,
+                actor_user=actor_user,
+                metadata={
+                    "name": name,
+                    "start_date": str(start_date),
+                    "end_date": str(end_date),
+                    "is_active": is_active,
+                },
+            )
+
+        return academic_year
+
+    @staticmethod
+    def activate_academic_year(
+        academic_year: AcademicYear,
+        *,
+        actor_user: User | None = None,
+    ) -> AcademicYear:
+        """Atomically activate an academic year and transition prior active year."""
+        with transaction.atomic():
+            academic_year.activate()
+            record_audit_event(
+                action_code="academic_year.activated",
+                entity_type="AcademicYear",
+                entity_id=str(academic_year.id),
+                institution=academic_year.institution,
+                actor_user=actor_user,
+                metadata={"academic_year_id": str(academic_year.id), "name": academic_year.name},
+            )
+        return academic_year
+
+    @staticmethod
+    def archive_academic_year(
+        academic_year: AcademicYear,
+        *,
+        actor_user: User | None = None,
+    ) -> AcademicYear:
+        """Safely transition academic year to ARCHIVED."""
+        academic_year.archive()
+        record_audit_event(
+            action_code="academic_year.archived",
+            entity_type="AcademicYear",
+            entity_id=str(academic_year.id),
+            institution=academic_year.institution,
+            actor_user=actor_user,
+            metadata={"academic_year_id": str(academic_year.id), "name": academic_year.name},
+        )
+        return academic_year
+
+    @staticmethod
+    def get_active_academic_year(institution: Institution) -> AcademicYear | None:
+        """Retrieve the currently active academic year for an institution."""
+        return AcademicYear.all_objects.filter(
+            institution=institution,
+            is_active=True,
+        ).first()
+
+
+class AcademicClassService:
+    """Service managing Class/Grade (Schools) and Batch (Coaching Centers) structures."""
+
+    @staticmethod
+    def create_class(
+        institution: Institution,
+        *,
+        name: str,
+        code: str = "",
+        class_type: str | None = None,
+        academic_year: AcademicYear | None = None,
+        sort_order: int = 0,
+        is_active: bool = True,
+        capacity: int | None = None,
+        description: str = "",
+        actor_user: User | None = None,
+    ) -> AcademicClass:
+        """Create a new class or coaching batch structure."""
+        if not class_type:
+            if institution.institution_type == InstitutionType.COACHING_CENTER:
+                class_type = ClassType.COACHING_BATCH
+            else:
+                class_type = ClassType.CLASS_GRADE
+
+        if academic_year and academic_year.institution_id != institution.id:
+            raise ValidationError(
+                {"academic_year": _("Academic year belongs to a different institution.")}
+            )
+
+        academic_class = AcademicClass(
+            institution=institution,
+            name=name,
+            code=code,
+            class_type=class_type,
+            academic_year=academic_year,
+            sort_order=sort_order,
+            is_active=is_active,
+            capacity=capacity,
+            description=description,
+        )
+        academic_class.save()
+
+        record_audit_event(
+            action_code="academic_class.created",
+            entity_type="AcademicClass",
+            entity_id=str(academic_class.id),
+            institution=institution,
+            actor_user=actor_user,
+            metadata={"name": name, "class_type": class_type, "is_active": is_active},
+        )
+        return academic_class
+
+    @staticmethod
+    def archive_class(
+        academic_class: AcademicClass,
+        *,
+        actor_user: User | None = None,
+    ) -> AcademicClass:
+        """Safely soft-archive class/batch without altering historical enrollments."""
+        academic_class.is_active = False
+        academic_class.save(update_fields=["is_active", "updated_at"])
+
+        record_audit_event(
+            action_code="academic_class.archived",
+            entity_type="AcademicClass",
+            entity_id=str(academic_class.id),
+            institution=academic_class.institution,
+            actor_user=actor_user,
+            metadata={"name": academic_class.name},
+        )
+        return academic_class
+
+
+class HolidayService:
+    """Service managing institution-specific holidays and closure calendar."""
+
+    @staticmethod
+    def create_holiday(
+        institution: Institution,
+        *,
+        name: str,
+        start_date: datetime.date,
+        end_date: datetime.date,
+        holiday_type: str = HolidayType.INSTITUTIONAL,
+        academic_year: AcademicYear | None = None,
+        description: str = "",
+        actor_user: User | None = None,
+    ) -> Holiday:
+        """Create an institution-specific holiday or calendar closure."""
+        if end_date < start_date:
+            raise ValidationError({"end_date": _("End date must be on or after start date.")})
+
+        if academic_year and academic_year.institution_id != institution.id:
+            raise ValidationError(
+                {"academic_year": _("Academic year belongs to a different institution.")}
+            )
+
+        holiday = Holiday(
+            institution=institution,
+            name=name,
+            start_date=start_date,
+            end_date=end_date,
+            holiday_type=holiday_type,
+            academic_year=academic_year,
+            description=description,
+        )
+        holiday.save()
+
+        record_audit_event(
+            action_code="holiday.created",
+            entity_type="Holiday",
+            entity_id=str(holiday.id),
+            institution=institution,
+            actor_user=actor_user,
+            metadata={
+                "name": name,
+                "start_date": str(start_date),
+                "end_date": str(end_date),
+                "holiday_type": holiday_type,
+            },
+        )
+        return holiday
+
+    @staticmethod
+    def is_holiday(institution: Institution, check_date: datetime.date) -> bool:
+        """Determine if a given date is an institution holiday."""
+        return Holiday.all_objects.filter(
+            institution=institution,
+            start_date__lte=check_date,
+            end_date__gte=check_date,
+        ).exists()
+
+
+class EnrollmentService:
+    """Service orchestrating student enrollments, promotions, and immutable history (DEC-05)."""
+
+    @staticmethod
+    def enroll_student(
+        institution: Institution,
+        *,
+        student: User,
+        academic_year: AcademicYear,
+        class_grade: AcademicClass,
+        roll_number: str = "",
+        start_date: datetime.date | None = None,
+        section: Section | None = None,
+        remarks: str = "",
+        actor_user: User | None = None,
+    ) -> Enrollment:
+        """Enroll a student in a class/batch for an academic year.
+
+        Enforces:
+        - Student has active STUDENT membership in this institution.
+        - Academic year and class belong to the same institution.
+        - Single active enrollment per student per academic year.
+        - Roll number unique within class and year when set.
+        """
+        if academic_year.institution_id != institution.id:
+            raise ValidationError(
+                {"academic_year": _("Academic year belongs to a different institution.")}
+            )
+
+        if class_grade.institution_id != institution.id:
+            raise ValidationError(
+                {"class_grade": _("Class / batch belongs to a different institution.")}
+            )
+
+        if section and section.institution_id != institution.id:
+            raise ValidationError({"section": _("Section belongs to a different institution.")})
+
+        # Verify active student membership in this tenant
+        has_active_membership = InstitutionMembership.all_objects.filter(
+            institution=institution,
+            user=student,
+            role=UserRole.STUDENT,
+            status=MembershipStatus.ACTIVE,
+        ).exists()
+
+        if not has_active_membership:
+            raise ValidationError(
+                {"student": _("User must have an active STUDENT membership in this institution.")}
+            )
+
+        start = start_date or academic_year.start_date
+
+        with transaction.atomic():
+            # Check for existing active enrollment in this academic year
+            existing_active = Enrollment.all_objects.filter(
+                institution=institution,
+                student=student,
+                academic_year=academic_year,
+                status=EnrollmentStatus.ACTIVE,
+            ).first()
+
+            if existing_active:
+                raise ValidationError(
+                    {"student": _("Student is already actively enrolled in this academic year.")}
+                )
+
+            # Check roll number uniqueness if supplied
+            if roll_number:
+                roll_conflict = Enrollment.all_objects.filter(
+                    institution=institution,
+                    academic_year=academic_year,
+                    class_grade=class_grade,
+                    roll_number=roll_number,
+                    status=EnrollmentStatus.ACTIVE,
+                ).exists()
+                if roll_conflict:
+                    raise ValidationError(
+                        {
+                            "roll_number": _(
+                                f"Roll number '{roll_number}' is already assigned in this class and year."
+                            )
+                        }
+                    )
+
+            enrollment = Enrollment(
+                institution=institution,
+                student=student,
+                academic_year=academic_year,
+                class_grade=class_grade,
+                section=section,
+                roll_number=roll_number,
+                status=EnrollmentStatus.ACTIVE,
+                start_date=start,
+                remarks=remarks,
+            )
+            enrollment.save()
+
+            record_audit_event(
+                action_code="enrollment.created",
+                entity_type="Enrollment",
+                entity_id=str(enrollment.id),
+                institution=institution,
+                actor_user=actor_user,
+                metadata={
+                    "student_id": student.id,
+                    "academic_year_id": str(academic_year.id),
+                    "class_grade_id": str(class_grade.id),
+                    "roll_number": roll_number,
+                },
+            )
+
+        return enrollment
+
+    @staticmethod
+    def promote_student(
+        enrollment: Enrollment,
+        *,
+        target_academic_year: AcademicYear,
+        target_class_grade: AcademicClass,
+        new_roll_number: str | None = None,
+        effective_date: datetime.date | None = None,
+        section: Section | None = None,
+        remarks: str = "",
+        actor_user: User | None = None,
+    ) -> Enrollment:
+        """Promote a student to a new class and academic year (DEC-05, D06 4.7, BR-AC-012).
+
+        CRITICAL ARCHITECTURAL INVARIANT:
+        - Creates a NEW Enrollment record linked to the previous one via `previous_enrollment`.
+        - Updates the prior enrollment to status `PROMOTED` with `end_date = effective_date`.
+        - The prior class, year, and roll number are NEVER overwritten.
+        """
+        inst_id = enrollment.institution_id
+
+        if target_academic_year.institution_id != inst_id:
+            raise ValidationError(
+                {
+                    "target_academic_year": _(
+                        "Target academic year belongs to a different institution."
+                    )
+                }
+            )
+
+        if target_class_grade.institution_id != inst_id:
+            raise ValidationError(
+                {
+                    "target_class_grade": _(
+                        "Target class / batch belongs to a different institution."
+                    )
+                }
+            )
+
+        if section and section.institution_id != inst_id:
+            raise ValidationError({"section": _("Section belongs to a different institution.")})
+
+        roll = new_roll_number if new_roll_number is not None else enrollment.roll_number
+        eff_date = effective_date or target_academic_year.start_date
+
+        with transaction.atomic():
+            # Check if student is already enrolled in target year
+            if Enrollment.all_objects.filter(
+                institution_id=inst_id,
+                student=enrollment.student,
+                academic_year=target_academic_year,
+                status=EnrollmentStatus.ACTIVE,
+            ).exists():
+                raise ValidationError(
+                    {
+                        "student": _(
+                            "Student is already actively enrolled in the target academic year."
+                        )
+                    }
+                )
+
+            # Check roll number uniqueness in target class/year
+            if roll:
+                roll_conflict = Enrollment.all_objects.filter(
+                    institution_id=inst_id,
+                    academic_year=target_academic_year,
+                    class_grade=target_class_grade,
+                    roll_number=roll,
+                    status=EnrollmentStatus.ACTIVE,
+                ).exists()
+                if roll_conflict:
+                    raise ValidationError(
+                        {
+                            "roll_number": _(
+                                f"Roll number '{roll}' is already assigned in target class and year."
+                            )
+                        }
+                    )
+
+            # 1. Update prior enrollment to PROMOTED without modifying class/roll
+            enrollment.status = EnrollmentStatus.PROMOTED
+            enrollment.end_date = eff_date
+            enrollment.save(update_fields=["status", "end_date", "updated_at"])
+
+            # 2. Create brand-new promotion enrollment record
+            new_enrollment = Enrollment(
+                institution_id=inst_id,
+                student=enrollment.student,
+                academic_year=target_academic_year,
+                class_grade=target_class_grade,
+                section=section,
+                roll_number=roll,
+                status=EnrollmentStatus.ACTIVE,
+                start_date=eff_date,
+                previous_enrollment=enrollment,
+                remarks=remarks
+                or f"Promoted from {enrollment.class_grade.name} ({enrollment.academic_year.name})",
+            )
+            new_enrollment.save()
+
+            record_audit_event(
+                action_code="enrollment.promoted",
+                entity_type="Enrollment",
+                entity_id=str(new_enrollment.id),
+                institution=enrollment.institution,
+                actor_user=actor_user,
+                metadata={
+                    "student_id": enrollment.student_id,
+                    "previous_enrollment_id": str(enrollment.id),
+                    "from_class": enrollment.class_grade.name,
+                    "from_year": enrollment.academic_year.name,
+                    "to_class": target_class_grade.name,
+                    "to_year": target_academic_year.name,
+                    "new_roll_number": roll,
+                },
+            )
+
+        return new_enrollment
+
+    @staticmethod
+    def bulk_promote_class(
+        institution: Institution,
+        *,
+        source_class: AcademicClass,
+        source_academic_year: AcademicYear,
+        target_class: AcademicClass,
+        target_academic_year: AcademicYear,
+        student_ids: list[int] | None = None,
+        effective_date: datetime.date | None = None,
+        actor_user: User | None = None,
+    ) -> list[Enrollment]:
+        """Bulk promote active students from one class/year to a target class/year."""
+        qs = Enrollment.all_objects.filter(
+            institution=institution,
+            class_grade=source_class,
+            academic_year=source_academic_year,
+            status=EnrollmentStatus.ACTIVE,
+        )
+        if student_ids:
+            qs = qs.filter(student_id__in=student_ids)
+
+        promoted: list[Enrollment] = []
+        with transaction.atomic():
+            for enr in qs.select_related("student", "class_grade", "academic_year"):
+                new_enr = EnrollmentService.promote_student(
+                    enr,
+                    target_academic_year=target_academic_year,
+                    target_class_grade=target_class,
+                    effective_date=effective_date,
+                    actor_user=actor_user,
+                )
+                promoted.append(new_enr)
+
+        return promoted
+
+    @staticmethod
+    def withdraw_student(
+        enrollment: Enrollment,
+        *,
+        effective_date: datetime.date | None = None,
+        remarks: str = "",
+        actor_user: User | None = None,
+    ) -> Enrollment:
+        """Mark student enrollment as WITHDRAWN."""
+        enrollment.status = EnrollmentStatus.WITHDRAWN
+        enrollment.end_date = effective_date or timezone.now().date()
+        if remarks:
+            enrollment.remarks = f"{enrollment.remarks}\nWithdrawn: {remarks}".strip()
+        enrollment.save(update_fields=["status", "end_date", "remarks", "updated_at"])
+
+        record_audit_event(
+            action_code="enrollment.withdrawn",
+            entity_type="Enrollment",
+            entity_id=str(enrollment.id),
+            institution=enrollment.institution,
+            actor_user=actor_user,
+            metadata={"student_id": enrollment.student_id, "remarks": remarks},
+        )
+        return enrollment

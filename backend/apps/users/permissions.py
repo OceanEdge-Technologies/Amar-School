@@ -95,6 +95,17 @@ class PermissionKey(StrEnum):
     # Audit Logs (M3.7, OCE-69)
     AUDIT_VIEW = "audit.view"
 
+    # Academic Structure & Operations (M5.1, OCE-37)
+    ACADEMIC_YEAR_VIEW = "academic_year.view"
+    ACADEMIC_YEAR_MANAGE = "academic_year.manage"
+    CLASS_VIEW = "class.view"
+    CLASS_MANAGE = "class.manage"
+    HOLIDAY_VIEW = "holiday.view"
+    HOLIDAY_MANAGE = "holiday.manage"
+    ENROLLMENT_VIEW = "enrollment.view"
+    ENROLLMENT_MANAGE = "enrollment.manage"
+    ENROLLMENT_PROMOTE = "enrollment.promote"
+
 
 class PlanEntitlement(StrEnum):
     """Subscription entitlements independent of role permissions (D04 Section 9)."""
@@ -149,6 +160,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.NOTE_VIEW,  # Permitted class notes only
         PermissionKey.FEEDBACK_TEACHER_SUBMIT,  # Own teacher feedback
         PermissionKey.GUARDIAN_VIEW,  # Own guardian contacts only
+        PermissionKey.ACADEMIC_YEAR_VIEW,  # View current academic year
+        PermissionKey.CLASS_VIEW,  # View enrolled class/batch
+        PermissionKey.HOLIDAY_VIEW,  # View institution holiday calendar
+        PermissionKey.ENROLLMENT_VIEW,  # View own enrollment history
     },
     UserRole.TEACHER: {
         PermissionKey.STUDENT_RECORD_VIEW,  # Scoped to assigned classes/students
@@ -166,6 +181,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.NOTE_VIEW,  # Scoped notes view
         PermissionKey.AI_TOOLS_USE,  # Premium plan entitlement required
         PermissionKey.GUARDIAN_VIEW,  # View student guardian contacts
+        PermissionKey.ACADEMIC_YEAR_VIEW,  # View academic years
+        PermissionKey.CLASS_VIEW,  # View school classes / batches
+        PermissionKey.HOLIDAY_VIEW,  # View institution holiday calendar
+        PermissionKey.ENROLLMENT_VIEW,  # View institution student enrollments
     },
     UserRole.HEAD_TEACHER: {
         PermissionKey.STUDENT_RECORD_VIEW,  # School-wide view
@@ -187,6 +206,15 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.GUARDIAN_VIEW,  # School-wide guardian contacts view
         PermissionKey.GUARDIAN_MANAGE,  # Manage school guardian contacts
         PermissionKey.AUDIT_VIEW,  # View institution audit logs (M3.7, OCE-69)
+        PermissionKey.ACADEMIC_YEAR_VIEW,  # School academic years view
+        PermissionKey.ACADEMIC_YEAR_MANAGE,  # School academic years management
+        PermissionKey.CLASS_VIEW,  # School classes view
+        PermissionKey.CLASS_MANAGE,  # School classes management
+        PermissionKey.HOLIDAY_VIEW,  # School holiday calendar view
+        PermissionKey.HOLIDAY_MANAGE,  # School holiday calendar management
+        PermissionKey.ENROLLMENT_VIEW,  # School student enrollments view
+        PermissionKey.ENROLLMENT_MANAGE,  # School student enrollments management
+        PermissionKey.ENROLLMENT_PROMOTE,  # School student promotions
     },
     UserRole.COACHING_DIRECTOR: {
         PermissionKey.STUDENT_RECORD_VIEW,  # Coaching-center scope
@@ -204,6 +232,15 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.GUARDIAN_VIEW,  # Coaching-wide guardian contacts view
         PermissionKey.GUARDIAN_MANAGE,  # Manage coaching guardian contacts
         PermissionKey.AUDIT_VIEW,  # View coaching audit logs (M3.7, OCE-69)
+        PermissionKey.ACADEMIC_YEAR_VIEW,  # Coaching academic years view
+        PermissionKey.ACADEMIC_YEAR_MANAGE,  # Coaching academic years management
+        PermissionKey.CLASS_VIEW,  # Coaching batches view
+        PermissionKey.CLASS_MANAGE,  # Coaching batches management
+        PermissionKey.HOLIDAY_VIEW,  # Coaching holiday calendar view
+        PermissionKey.HOLIDAY_MANAGE,  # Coaching holiday calendar management
+        PermissionKey.ENROLLMENT_VIEW,  # Coaching student enrollments view
+        PermissionKey.ENROLLMENT_MANAGE,  # Coaching student enrollments management
+        PermissionKey.ENROLLMENT_PROMOTE,  # Coaching student promotions
     },
     UserRole.AUTHORIZED_STAFF: {
         PermissionKey.STUDENT_DOCUMENT_VIEW,  # Confirmed: view restricted documents
@@ -212,6 +249,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.GUARDIAN_VIEW,  # Confirmed: view guardian contacts
         PermissionKey.GUARDIAN_MANAGE,  # Confirmed: manage guardian contacts
         PermissionKey.AUDIT_VIEW,  # View institution audit logs (M3.7, OCE-69)
+        PermissionKey.ACADEMIC_YEAR_VIEW,  # View academic years
+        PermissionKey.CLASS_VIEW,  # View school classes
+        PermissionKey.HOLIDAY_VIEW,  # View holiday calendar
+        PermissionKey.ENROLLMENT_VIEW,  # View student enrollments
         # Note: Delete restricted documents is strictly NO for Authorized Staff (PERM-T012)
         # All other capabilities remain OPEN -> Denied by default (AUTHZ-001)
     },
@@ -679,6 +720,13 @@ def has_institution_permission(
             UserRole.COACHING_DIRECTOR,
             UserRole.AUTHORIZED_STAFF,
         )
+
+    # 8.9 Academic Structure & Enrollment (M5.1, OCE-37)
+    if perm_str == PermissionKey.ENROLLMENT_VIEW:
+        if role == UserRole.STUDENT:
+            student_id = getattr(obj, "student_id", None) or getattr(obj, "user_id", None)
+            return student_id is not None and int(student_id) == int(user.id)
+        return True
 
     return True
 

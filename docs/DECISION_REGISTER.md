@@ -53,6 +53,7 @@
 | **D26** | OCE-75 | Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts | Approved | 2026-11-15 |
 | **D27** | OCE-76 | Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation | Approved | 2026-11-15 |
 | **D28** | OCE-77 | Shared Services Observability, Operational Health, Queue Indicators, and Runbook | Approved | 2026-11-15 |
+| **D29** | OCE-37 | Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History | Approved | 2026-11-16 |
 
 ---
 
@@ -272,6 +273,19 @@
   - **Unified Endpoints & Correlation Tracing:** Wired `GET /health/services` and `GET /api/v1/health/services/` with `@never_cache` and `@require_GET`. Response headers preserve `X-Request-ID` correlation identifiers propagated across HTTP request, Celery task headers, outbox messages, and audit events.
   - **CLI Diagnostics:** Implemented `python manage.py check_shared_services` with `--json`, `--strict`, and `--no-metrics` flags, outputting ASCII formatted component tables and exit codes for CI/CD or container orchestrators.
 - **Consequences:** Delivers a complete, unified operational observability and monitoring framework for Amar School shared services with 100% test coverage and zero secrets leakage.
+
+### D29 & OCE-37: Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History
+- **Context:** PRD Section 3, 4, DEC-05, D01, D02, D04, D05, D06, D07, PRD Addendum v1.1, and OCE-37 mandate the core academic structure for both Schools and Solo Coaching Centers. The platform requires multi-tenant academic-year lifecycle management (enforcing a single active year per institution), class and batch structures (`CLASS_GRADE` vs `COACHING_BATCH`), institution-specific holiday calendars, and immutable student enrollment history. In accordance with DEC-05, sections are supported in the database data model for future readiness, but section management MUST NOT be exposed in Release One APIs or UI. Furthermore, student promotions must never erase or overwrite historical class and roll number records.
+- **Decision:**
+  - **Academic Year Lifecycle & Single Active Invariant (`AcademicYear`):** Scoped strictly to tenant via `TenantScopedModel`. Enforces `end_date >= start_date`, uniqueness on `(institution, name)`, and a partial unique database constraint ensuring exactly one active academic year per institution (`unique_active_academic_year_per_institution`). Implemented `activate()` which atomically deactivates and transitions any prior active year to `COMPLETED` under a transaction lock. Safe archival transitions years to `ARCHIVED` preserving historical references.
+  - **Unified School Classes and Coaching Batches (`AcademicClass`):** Uses a shared table `academic_classes` with `class_type` differentiating `CLASS_GRADE` (for Schools) from `COACHING_BATCH` (for Solo Coaching Centers). Auto-detects institution type from tenant context. Soft archival via `is_active=False` preserves historical records without cascading deletes.
+  - **Future-Ready Section Data Model (`Section`):** Model defined in DB with `(institution, class_grade, name)` unique constraint and foreign key links. In accordance with DEC-05 and OCE-37, section CRUD and endpoints are explicitly omitted from Release One public APIs.
+  - **Institution Holiday Calendar (`Holiday`):** Implemented date-validated calendar closures (`end_date >= start_date`) categorizing holidays (`NATIONAL`, `RELIGIOUS`, `INSTITUTIONAL`, `VACATION`, `EMERGENCY`). Implemented `HolidayService.is_holiday()` for attendance calculation and absence differentiation.
+  - **Immutable Enrollment History & Promotion Invariant (`Enrollment`):** Requires students to possess an active `STUDENT` membership within the institution. Uniqueness constraints enforce at most one active enrollment per student per academic year, and unique active roll numbers per class and year. Student promotions (`EnrollmentService.promote_student` / `EnrollmentPromoteView`) transition the existing enrollment to `PROMOTED` with `end_date`, and create a brand-new `Enrollment` record pointing to the prior record via `previous_enrollment`. The previous class, year, and roll number are never overwritten or erased. Implemented `bulk_promote_class` for cohort advancement and `withdraw_student` for withdrawal management.
+  - **REST API Endpoints & Role Authorization:** Implemented versioned REST endpoints at `/api/v1/academic-years/`, `/api/v1/classes/`, `/api/v1/holidays/`, and `/api/v1/enrollments/` (with dual support for `/institutions/<institution_id>/...` routing). Enforced role-based permissions: `HEAD_TEACHER` and `COACHING_DIRECTOR` have full management and promotion control; `TEACHER` and `AUTHORIZED_STAFF` have view access; `STUDENT` has view access and can view only their own private enrollment history (cross-student enrollment viewing returns `403 Forbidden`).
+  - **Structured Audit Logging:** Operations emit structured audit events (`academic_year.created`, `academic_year.activated`, `academic_year.archived`, `academic_class.created`, `academic_class.archived`, `holiday.created`, `enrollment.created`, `enrollment.promoted`, `enrollment.withdrawn`).
+- **Consequences:** Delivers a complete, rock-solid academic foundation for Milestone 5 with 100% test pass rate, comprehensive cross-tenant isolation, immutable enrollment preservation, and zero architecture drift.
+
 
 
 
