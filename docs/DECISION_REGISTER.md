@@ -2,15 +2,15 @@
 
 **Repository:** `Amar-School`  
 **Current Milestone:** Milestone 2 Finalization (M2.9 / OCE-95) & Milestone 3 Preparation  
-**Last Updated:** 2026-11-14  
+**Last Updated:** 2026-11-14
 
 ---
 
 ## Project Owner Approval (M2.9 / OCE-95)
 
-- **Approved By:** Project Owner  
-- **Approval Date:** 2026-11-14  
-- **Scope:** Milestone 2 Finalization (OCE-95 Foundation: Task Queues, Redis Topology, Storage, Outbox, and Zero-Cost Mocks)  
+- **Approved By:** Project Owner
+- **Approval Date:** 2026-11-14
+- **Scope:** Milestone 2 Finalization (OCE-95 Foundation: Task Queues, Redis Topology, Storage, Outbox, and Zero-Cost Mocks)
 - **Explicit Approvals:**
   - **D13 (Approved):** Celery for background task processing across dedicated priority queues.
   - **D14 (Approved):** Separate Redis roles for Celery broker (`noeviction`) and application cache (`allkeys-lru`).
@@ -23,45 +23,46 @@
 
 ## Index of Architecture Decisions
 
-| Decision ID | Linear Issue | Title | Status | Approval Date |
-| :--- | :--- | :--- | :--- | :--- |
-| **D01** | OCE-29 | Modular Monolith Architecture over Microservices | Approved | 2026-11-14 |
-| **D02** | OCE-29 | Core Tech Stack: Python 3.12, Django 5.1+, DRF | Approved | 2026-11-14 |
-| **D03** | OCE-31 | Single Shared PostgreSQL 16 with Centralized Tenant Scoping (`institution_id`) | Approved (Re-affirmed) | 2026-11-14 |
-| **D04** | OCE-29 | Redis as Cache, Broker, and Rate-Limiter Infrastructure | Approved | 2026-11-14 |
-| **D05** | OCE-30 | 12-Factor App Environment Configuration and Secrets Validation | Approved | 2026-11-14 |
-| **D06** | OCE-31 | Spec-Driven Development: No Premature Domain Tables Before Scheduled Milestone | Approved | 2026-11-14 |
-| **D07** | OCE-33 | Quality Assurance: Ruff Linting & Formatter, Pytest Coverage Threshold (>=85%) | Approved | 2026-11-14 |
-| **D08** | OCE-34 | Structured Observability: Request-ID Tracing, Health Probes & Sensitive Data Redaction | Approved | 2026-11-14 |
-| **D09** | OCE-29 | Containerized Multi-Service Local Development via Docker Compose | Approved | 2026-11-14 |
-| **D10** | OCE-32 | Automated GitHub Actions CI Matrix (Lint, Test-Migrations, Docker-Build) | Approved | 2026-11-14 |
-| **D11** | OCE-30 | Canonical Single Virtual Environment at `backend/.venv/` | Approved | 2026-11-14 |
-| **D12** | OCE-35 | Branch Naming (`feature/<issue-key>-<desc>`) and Pull Request Workflow | Approved | 2026-11-14 |
-| **D13** | OCE-95 | Asynchronous Task Execution via Celery and Redis Broker | Approved | 2026-11-14 |
-| **D14** | OCE-95 | Dual-Role Redis Topology & Multi-Tenant Key Namespacing | Approved | 2026-11-14 |
-| **D15** | OCE-95 | StorageService Abstraction & Pre-Signed Private Object Retrieval (Cloud Selection Deferred) | Approved | 2026-11-14 |
-| **D16** | OCE-95 | Hybrid Transactional Outbox Pattern for Zero Lost Jobs | Approved | 2026-11-14 |
-| **D17** | OCE-95 | Zero-Cost Local Development Mocks (SMS, Push, Email, Storage, AI) | Approved | 2026-11-14 |
-| **D18** | OCE-67 | Server-Side Role, Permission, and Object-Level Authorization (D04 Matrix v1.0) | Approved | 2026-11-15 |
-| **D19** | OCE-68 | Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts | Approved | 2026-11-15 |
-| **D20** | OCE-69 | Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization | Approved | 2026-11-15 |
-| **D21** | OCE-70 | Core Platform Security, Tenant Isolation, and Session Hardening Test Suite | Approved | 2026-11-15 |
-| **D22** | OCE-71 | Background Jobs, Scheduling and Retry Framework | Approved | 2026-11-15 |
-| **D23** | OCE-72 | Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging | Approved | 2026-11-15 |
-| **D24** | OCE-73 | SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting | Approved | 2026-11-15 |
-| **D25** | OCE-74 | Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens | Approved | 2026-11-15 |
-| **D26** | OCE-75 | Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts | Approved | 2026-11-15 |
-| **D27** | OCE-76 | Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation | Approved | 2026-11-15 |
-| **D28** | OCE-77 | Shared Services Observability, Operational Health, Queue Indicators, and Runbook | Approved | 2026-11-15 |
-| **D29** | OCE-37 | Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History | Approved | 2026-11-16 |
-| **D30** | OCE-97 | Canonical Next.js App Router Frontend Architecture, Strict Typing, and Accessibility Foundations | Approved | 2026-11-16 |
-| **D31** | OCE-104 | Systematic Design Tokens, Multi-Role Visual Identity, and Accessible Typography Foundations | Approved | 2026-11-16 |
+| Decision ID | Linear Issue | Title                                                                                                         | Status                 | Approval Date |
+| :---------- | :----------- | :------------------------------------------------------------------------------------------------------------ | :--------------------- | :------------ |
+| **D01**     | OCE-29       | Modular Monolith Architecture over Microservices                                                              | Approved               | 2026-11-14    |
+| **D02**     | OCE-29       | Core Tech Stack: Python 3.12, Django 5.1+, DRF                                                                | Approved               | 2026-11-14    |
+| **D03**     | OCE-31       | Single Shared PostgreSQL 16 with Centralized Tenant Scoping (`institution_id`)                                | Approved (Re-affirmed) | 2026-11-14    |
+| **D04**     | OCE-29       | Redis as Cache, Broker, and Rate-Limiter Infrastructure                                                       | Approved               | 2026-11-14    |
+| **D05**     | OCE-30       | 12-Factor App Environment Configuration and Secrets Validation                                                | Approved               | 2026-11-14    |
+| **D06**     | OCE-31       | Spec-Driven Development: No Premature Domain Tables Before Scheduled Milestone                                | Approved               | 2026-11-14    |
+| **D07**     | OCE-33       | Quality Assurance: Ruff Linting & Formatter, Pytest Coverage Threshold (>=85%)                                | Approved               | 2026-11-14    |
+| **D08**     | OCE-34       | Structured Observability: Request-ID Tracing, Health Probes & Sensitive Data Redaction                        | Approved               | 2026-11-14    |
+| **D09**     | OCE-29       | Containerized Multi-Service Local Development via Docker Compose                                              | Approved               | 2026-11-14    |
+| **D10**     | OCE-32       | Automated GitHub Actions CI Matrix (Lint, Test-Migrations, Docker-Build)                                      | Approved               | 2026-11-14    |
+| **D11**     | OCE-30       | Canonical Single Virtual Environment at `backend/.venv/`                                                      | Approved               | 2026-11-14    |
+| **D12**     | OCE-35       | Branch Naming (`feature/<issue-key>-<desc>`) and Pull Request Workflow                                        | Approved               | 2026-11-14    |
+| **D13**     | OCE-95       | Asynchronous Task Execution via Celery and Redis Broker                                                       | Approved               | 2026-11-14    |
+| **D14**     | OCE-95       | Dual-Role Redis Topology & Multi-Tenant Key Namespacing                                                       | Approved               | 2026-11-14    |
+| **D15**     | OCE-95       | StorageService Abstraction & Pre-Signed Private Object Retrieval (Cloud Selection Deferred)                   | Approved               | 2026-11-14    |
+| **D16**     | OCE-95       | Hybrid Transactional Outbox Pattern for Zero Lost Jobs                                                        | Approved               | 2026-11-14    |
+| **D17**     | OCE-95       | Zero-Cost Local Development Mocks (SMS, Push, Email, Storage, AI)                                             | Approved               | 2026-11-14    |
+| **D18**     | OCE-67       | Server-Side Role, Permission, and Object-Level Authorization (D04 Matrix v1.0)                                | Approved               | 2026-11-15    |
+| **D19**     | OCE-68       | Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts                             | Approved               | 2026-11-15    |
+| **D20**     | OCE-69       | Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization                                 | Approved               | 2026-11-15    |
+| **D21**     | OCE-70       | Core Platform Security, Tenant Isolation, and Session Hardening Test Suite                                    | Approved               | 2026-11-15    |
+| **D22**     | OCE-71       | Background Jobs, Scheduling and Retry Framework                                                               | Approved               | 2026-11-15    |
+| **D23**     | OCE-72       | Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging                               | Approved               | 2026-11-15    |
+| **D24**     | OCE-73       | SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting                                        | Approved               | 2026-11-15    |
+| **D25**     | OCE-74       | Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens                           | Approved               | 2026-11-15    |
+| **D26**     | OCE-75       | Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts                    | Approved               | 2026-11-15    |
+| **D27**     | OCE-76       | Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation                 | Approved               | 2026-11-15    |
+| **D28**     | OCE-77       | Shared Services Observability, Operational Health, Queue Indicators, and Runbook                              | Approved               | 2026-11-15    |
+| **D29**     | OCE-37       | Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History | Approved               | 2026-11-16    |
+| **D30**     | OCE-97       | Canonical Next.js App Router Frontend Architecture, Strict Typing, and Accessibility Foundations              | Approved               | 2026-11-16    |
+| **D31**     | OCE-104      | Systematic Design Tokens, Multi-Role Visual Identity, and Accessible Typography Foundations                   | Approved               | 2026-11-16    |
 
 ---
 
 ## Detailed Records: Milestone 3 Foundation (OCE-95)
 
 ### D13: Asynchronous Task Execution via Celery and Redis Broker
+
 - **Context:** Slow external operations (guardian attendance SMS broadcasts, result publication notifications, bulk CSV parsing, AI note analysis) must never block synchronous HTTP requests (PRD NFR-009, 8.3).
 - **Decision:** Adopt Celery with Redis as the message broker. Configure dedicated priority queues (`high_priority`, `default`, `bulk`, `batch`) and Celery Beat for periodic scheduled tasks.
 - **Consequences:**
@@ -70,6 +71,7 @@
   - In unit tests (`pytest`), `CELERY_TASK_ALWAYS_EAGER = True` is used to maintain sub-second test execution without requiring a live broker.
 
 ### D14: Dual-Role Redis Topology & Multi-Tenant Key Namespacing
+
 - **Context:** Redis serves both as a transient job broker (which must NEVER drop or evict tasks) and as an application cache / rate limiter (which requires LRU memory eviction when full).
 - **Decision:**
   - In Docker Compose and production, provide isolated Redis service roles:
@@ -79,6 +81,7 @@
 - **Consequences:** Eliminates the catastrophic risk of Celery tasks being dropped during cache memory pressure.
 
 ### D15: StorageService Abstraction & Pre-Signed Private Object Retrieval
+
 - **Context:** Class notes and restricted student documents (birth registration, certificates) require secure, authorized storage. Public URLs are strictly prohibited (PRD FR-026, FR-029, FR-031, NFR-003).
 - **Decision:**
   - Build an abstract `StorageService` interface.
@@ -88,6 +91,7 @@
 - **Consequences:** Total provider portability (zero vendor lock-in) with enterprise-grade private document security.
 
 ### D16: Hybrid Transactional Outbox Pattern for Zero Lost Jobs
+
 - **Context:** Publishing marks or saving attendance involves updating the database and sending SMS/push notifications. A dual-write hazard exists: database rollback after task dispatch creates phantom messages; broker failure after commit drops messages.
 - **Decision:**
   - Implement an `OutboxMessage` model written in the same relational transaction as the business entity.
@@ -96,6 +100,7 @@
 - **Consequences:** Ironclad at-least-once delivery guarantee satisfying PRD NFR-007, NFR-008, and Gate G-009.
 
 ### D17: Zero-Cost Local Development Mocks
+
 - **Context:** Developers must be able to run and test the complete platform locally without cloud subscriptions, paid API keys, or credit cards (PRD 10, DATA-004).
 - **Decision:**
   - Implement pluggable provider interfaces (`BaseSMSProvider`, `BaseEmailProvider`, `BasePushProvider`, `BaseAIProvider`).
@@ -112,6 +117,7 @@
 ## Detailed Records: Milestone 3 Core Platform (OCE-63)
 
 ### D03 & OCE-63: Centralized Multi-Tenancy Architecture, Scoping & Context Propagation
+
 - **Context:** PRD Section 4 (TEN-001 through TEN-009) mandates a single shared PostgreSQL database for all institutions (Schools and Solo Coaching Centers). Multi-tenant isolation must be enforced centrally at the model and query layers, server-side authorization must govern tenant switching, and background Celery tasks must propagate active tenant context.
 - **Decision:**
   - **Tenant Model:** Implemented `apps.institutions.models.Institution` with `db_table = "institutions"`, primary key `id` (matching `institution_id` across tenant models), `institution_type` (`SCHOOL`, `COACHING_CENTER`), status, slug code, and JSON settings.
@@ -123,6 +129,7 @@
 - **Consequences:** Ironclad tenant isolation satisfying TEN-001 to TEN-009, with dedicated automated isolation test suite proving cross-institution isolation.
 
 ### DEC-02, DEC-07 & OCE-64: User Identity, Phone Identifiers, PIN Security & Memberships
+
 - **Context:** PRD Section 7 (AUTH-001 through AUTH-007) mandates authentication using normalized phone numbers and securely hashed PINs. Plaintext PIN storage or logging is strictly prohibited. Identity must support multiple institution memberships with release-one roles (`STUDENT`, `TEACHER`, `HEAD_TEACHER`, `COACHING_DIRECTOR`, `AUTHORIZED_STAFF`), and must remain strictly decoupled from M5 domain profiles.
 - **Decision:**
   - **Custom User Model:** Implemented `apps.users.models.User` (`AUTH_USER_MODEL = "users.User"`) with normalized Bangladeshi phone number (`+8801XXXXXXXXX`) as the unique `USERNAME_FIELD`.
@@ -133,6 +140,7 @@
 - **Consequences:** Robust, secure, multi-tenant user authentication and membership management matching PRD specifications.
 
 ### DEC-07 & OCE-65: OTP Verification Challenge Lifecycle and Registration Approval Gates
+
 - **Context:** PRD Section 7 (AUTH-002, AUTH-003, AUTH-005) and DEC-07 require real SMS OTP challenges for registration and PIN change, abuse prevention (rate limits, lockout, cooldown, short expiry), zero plaintext secret storage or logging, and institutional approval gates for student/teacher registration.
 - **Decision:**
   - **OTP Challenge Lifecycle:** Implemented `apps.users.models.OTPChallenge` with UUID primary keys, normalized phone binding, explicit purpose (`REGISTRATION`, `PIN_RESET`, `LOGIN`, `MEMBERSHIP_REQUEST`), cryptographically hashed OTP secret (`otp_hash`), attempt counter, and state transitions (`PENDING` -> `VERIFIED` / `EXPIRED` / `FAILED_MAX_ATTEMPTS` / `INVALIDATED`).
@@ -143,6 +151,7 @@
 - **Consequences:** Complete, secure OTP challenge lifecycle and tenant-isolated registration approval gates fulfilling PRD and DEC-07 requirements with zero vendor lock-in.
 
 ### DEC-07, D08 & OCE-66: Authentication, Session and Token Lifecycle
+
 - **Context:** PRD Section 7 (AUTH-001, AUTH-005, AUTH-006), SEC-001 through SEC-006, and D08 mandate phone + PIN login, rate limiting and brute-force lockout, short-lived access credentials, refresh token rotation with replay attack mitigation, multi-device session support, and session invalidation on credential changes.
 - **Decision:**
   - **Cryptographic Compact Tokens:** Implemented HMAC-SHA256 tokens (`apps.users.tokens`) with constant-time signature verification (`hmac.compare_digest`). Short-lived access tokens (15-minute expiry) and refresh tokens (7-day expiry).
@@ -154,22 +163,24 @@
 - **Consequences:** Production-grade authentication and session lifecycle fulfilling all PRD and D08 security invariants with zero third-party vendor lock-in.
 
 ### D18 & OCE-67: Role, Permission, and Object-Level Authorization Subsystem
+
 - **Context:** PRD Section 3.1, 3.3, and D04 (Roles and Permissions Matrix v1.0) require centralized server-side authorization across five Release One roles (`STUDENT`, `TEACHER`, `HEAD_TEACHER`, `COACHING_DIRECTOR`, `AUTHORIZED_STAFF`). Operations must be protected by strict tenant isolation, role capabilities, academic scope, and object-level policies (leave decisions, exam publication gates, restricted documents, analytics).
 - **Decision:**
   - **Explicit Permission Key Registry:** Implemented `PermissionKey` enum in `apps.users.permissions` covering academic views, attendance, leave submissions and decisions, exams, result publication, notes, documents, quality reviews, AI tools, and memberships.
   - **Deny-by-Default Central Policy:** Implemented `has_institution_permission()` strictly enforcing authentication, active account and membership status, tenant isolation, role-institution compatibility, plan entitlements, base role capabilities, and object-level workflow rules.
   - **Independent Plan Entitlements (D04 Section 9):** Entitlements (`ai_tools`, `immediate_absence_sms`, `result_sms`, etc.) are resolved independently of role permissions. Operations requiring plan capabilities (e.g. `ai.tools.use`) are denied if the institution's plan lacks the entitlement, regardless of role.
   - **Object-Level Workflow Contracts:**
-    - *Student Leave (D04 6.1):* Decided by assigned class teachers; Head Teacher can override at any time with structured audit logging. Non-designated teachers and other students are denied.
-    - *Teacher Leave (D04 6.2):* Solely decided by Head Teacher. Teacher approving own leave is strictly denied (`actor.id == leave.teacher_id`).
-    - *Exams & Results (D04 6.3):* Teacher cannot publish exams requiring approval until approved. Students cannot view unpublished results and can only view their own results.
-    - *Restricted Documents (D04 6.4):* Authorized Staff can view and upload; Head Teacher can view, upload, and delete (with audit logging). Teacher and student deletion is strictly prohibited.
-    - *Analytics:* Teacher student graph view does not grant marks-edit rights.
+    - _Student Leave (D04 6.1):_ Decided by assigned class teachers; Head Teacher can override at any time with structured audit logging. Non-designated teachers and other students are denied.
+    - _Teacher Leave (D04 6.2):_ Solely decided by Head Teacher. Teacher approving own leave is strictly denied (`actor.id == leave.teacher_id`).
+    - _Exams & Results (D04 6.3):_ Teacher cannot publish exams requiring approval until approved. Students cannot view unpublished results and can only view their own results.
+    - _Restricted Documents (D04 6.4):_ Authorized Staff can view and upload; Head Teacher can view, upload, and delete (with audit logging). Teacher and student deletion is strictly prohibited.
+    - _Analytics:_ Teacher student graph view does not grant marks-edit rights.
   - **Reusable DRF Permission Classes:** Provided `IsActiveTenantMember`, `HasInstitutionPermission`, `requires_permission()`, `requires_roles()`, `CanDecideStudentLeave`, `CanDecideTeacherLeave`, `CanPublishExamResult`, `CanManageRestrictedDocument`, and `IsSelfOrPrivileged`.
   - **Permission Introspection:** Added `GET /api/v1/auth/me/permissions/` returning active institution context, effective permissions, plan, and entitlements.
 - **Consequences:** Ironclad, centralized server-side authorization satisfying D04 specifications and test cases PERM-T001 through PERM-T020 with 100% test coverage.
 
 ### D19 & OCE-68: Guardian Contacts, Shared-Phone Recipient Identity, and Absence of Login Accounts
+
 - **Context:** PRD Section 3.1, 5.4, 6.2, BR-005, AUTHZ-009, and D06 Section 4.6 mandate that in Release One, guardians do NOT have login accounts, credentials, or authenticated portals. Instead, guardians are contact records maintained by school administrators for delivery of SMS, attendance alerts, and exam results. In Bangladesh, households commonly share a single feature phone or smartphone across multiple siblings attending the same or different schools, or multiple guardians (father, mother) share a family phone. A phone number must never be assumed to uniquely identify a single student or individual.
 - **Decision:**
   - **Contact Separation (BR-005, AUTHZ-009):** Implemented `Guardian` as a `TenantScopedModel` without PINs, passwords, or authentication endpoints. If a school teacher or staff member is also a guardian to their child, their `User` account and `Guardian` contact record remain completely decoupled.
@@ -182,6 +193,7 @@
 - **Consequences:** Eliminates unauthorized guardian portal entry vectors, handles Bangladesh shared-phone realities natively, and establishes an airtight recipient resolution engine for future SMS notification broadcasts.
 
 ### D20 & OCE-69: Central Append-Only Audit Log Storage, Immutability, and Payload Sanitization
+
 - **Context:** D06 (Database Design Section 13.3, 15, 16), D08 (Authentication & Security Section 9), and D04 (Roles Matrix Section 5) mandate a unified, append-only, tenant-isolated audit log foundation. Audit trails must capture actor, action code, target entity, timestamp, correlation request ID, source (`API`, `JOB`, `SYSTEM`), client IP address, user agent, and sanitized state diffs (`before_data`, `after_data`, `metadata`). In addition, raw credentials, PINs, OTPs, and authentication secrets must never be recorded in audit logs or databases.
 - **Decision:**
   - **Append-Only Immutability:** Implemented `AuditEvent` in `apps.common.audit.models`. Overrode model `.save()`, `.delete()`, and `AuditEventQuerySet.update()` / `.delete()` to raise `PermissionDenied` on any attempt to update or delete audit events via the application or ORM.
@@ -194,6 +206,7 @@
 - **Consequences:** Establishes complete, tamper-resistant, tenant-isolated audit traceability across all modules with zero credential exposure and 100% test coverage.
 
 ### D21 & OCE-70: Core Platform Security, Tenant Isolation, and Session Hardening Test Suite
+
 - **Context:** PRD Section 4 (Security, Isolation, and Compliance), TEN-004 through TEN-008, AUTH-001 through AUTH-006, AUTHZ-001 through AUTHZ-008, D08 (Authentication and Security Architecture), and D04 (Roles and Permissions Matrix v1.0) require automated, CI-enforced security test coverage proving cross-tenant CRUD isolation, privilege escalation defense, OTP abuse mitigation, session lifecycle integrity, and credential/log redaction.
 - **Decision:**
   - **Reusable Multi-Tenant Security Topography (`backend/tests/security/fixtures.py`):** Configured `MultiTenantEnvironment` fixture spanning School A (`dhs-sec`), School B (`chg-sec`), Coaching Center C (`ac-sec`), 15+ specialized users across diverse roles (`Head Teacher`, `Teacher`, `Authorized Staff`, `Student`, `Coaching Director`, `Multi-Tenant User`, `Suspended User`, `Pending User`), guardian contact records, student-guardian linkages, audit events, and an authenticated API client helper (`client_for(user, institution)`).
@@ -204,6 +217,7 @@
 - **Consequences:** Establishes a permanent, automated regression barrier of 47 CI-enforced security tests guaranteeing the multi-tenant security invariants, session lifecycle integrity, and credential safety of the Amar School platform.
 
 ### D23 & OCE-72: Private File Storage, Upload Validation, Pre-Signed URLs, and Lifecycle Purging
+
 - **Context:** PRD FR-026, FR-029, FR-031, NFR-003, D06 (Database Design Section 8.1 `stored_files`), D04 (Roles and Permissions Section 6.4), D08 (Authentication and Security Section 7), and D15 require a provider-neutral, secure private file service for class notes and restricted student documents (birth registration, certificates). Public URLs and direct filesystem exposure are strictly prohibited. In addition, file uploads must undergo strict size, extension, and binary magic-byte validation, internal storage keys must never be exposed publicly, and access rights must enforce M3 tenant isolation and object-level permissions.
 - **Decision:**
   - **Storage Architecture & Provider Neutrality (D15):** Maintained the abstract `BaseStorageService` contract with `LocalStorageAdapter` (using HMAC-SHA256 expiring URLs for local development and offline CI) and `S3StorageAdapter` (generating 15-minute expiring S3 pre-signed URLs for production). Cloud vendor selection remains deferred until production deployment.
@@ -224,6 +238,7 @@
 - **Consequences:** Delivers a secure, cloud-agnostic, tenant-isolated private document infrastructure satisfying all functional and security requirements for academic attachments and restricted student records with 100% test coverage.
 
 ### D24 & OCE-73: SMS Gateway Adapter, Delivery Reliability, Encoding, and Rate Limiting
+
 - **Context:** PRD Section 3.1, 5.4, 6.2, FR-003, FR-023, NFR-003, NFR-007, D08 (Authentication and Security Section 7, 9), D14, and D17 mandate a provider-neutral SMS gateway integration powering M3 authentication OTPs and M5 guardian broadcasts (attendance alerts, emergency notices, result publication). The system must normalize gateway responses and delivery statuses, compute billable parts across GSM-7 (160 chars) and UCS-2 Bangla (70 chars) encodings, prevent duplicate dispatch via idempotency keys, enforce rate limits against abuse, redact raw OTP codes from persistent logs, and handle asynchronous queueing and retries without premature commercial vendor lock-in.
 - **Decision:**
   - **Provider Neutrality & Zero-Cost Mock Adapter (D17):** Implemented `BaseSMSProvider` interface with normalized `SMSDeliveryResult` (`success`, `message_id`, `status`, `provider`, `parts_count`, `cost_estimate`, `raw_response`, `error_code`, `error_message`). Provided `MockSMSProvider` with delivery outbox inspection, latency simulation, and configurable gateway failures. Deferred commercial provider selection (e.g. SSL Wireless, BulkSMS BD) to deployment sign-off.
@@ -238,6 +253,7 @@
 - **Consequences:** Provides an enterprise-grade, telecommunications-accurate, tenant-isolated SMS notification infrastructure ready for production aggregator plug-in with 100% test coverage.
 
 ### D25 & OCE-74: Push, Email, and In-App Notification Dispatch, Recipient Fan-Out, and Device Tokens
+
 - **Context:** PRD Section 8.3, NFR-007, NFR-008, D13, D14, D17, and D18 mandate a provider-neutral multi-channel dispatch architecture across Push notifications, Transactional Emails, and In-App inbox alerts. The system must support recipient fan-out, asynchronous Celery execution, idempotency deduplication, client device token registration, personal inbox read-state tracking, and strict tenant and role boundaries without locking into commercial cloud aggregators prematurely.
 - **Decision:**
   - **Provider Neutrality & Zero-Cost Development Mocks (D17):** Implemented `BasePushProvider` and `BaseEmailProvider` interfaces with standardized delivery result structures (`PushDeliveryResult`, `EmailDeliveryResult`). Provided `MockPushProvider` and `MockEmailProvider` with inspectable in-memory outboxes (`/api/v1/dev/messages/`) and configurable error simulations. Defer commercial push (FCM/APNS) and email (SendGrid/SES) provider selections until deployment.
@@ -254,6 +270,7 @@
 - **Consequences:** Delivers a complete, unified multi-channel alerting foundation for Amar School with 100% test coverage and zero cloud costs during local development.
 
 ### D26 & OCE-75: Multi-Tenant Redis Cache Layer, Standardized TTLs, and Non-Blocking Invalidation Contracts
+
 - **Context:** PRD Section 4, 10, NFR-003, NFR-007, SEC-001, SEC-006, D14, and D17 mandate a dedicated multi-tenant Redis application caching infrastructure strictly separated from the Celery job broker. The platform requires multi-tenant key namespacing, centralized TTL conventions, non-blocking pattern invalidation, strict prohibitions against caching credentials, OTPs, PINs, or private documents, and safe degradation guaranteeing that Redis outages never break core writes, HTTP requests, or transactional operations.
 - **Decision:**
   - **Multi-Tenant Key Schema (D14):** Enforced `as:{env}:{tenant_id|global}:{domain}:{identifier}` across all caching operations via `build_tenant_cache_key`. Tenant ID is resolved from the active thread-local context or explicit caller parameter, with unscoped entries assigned to `global`.
@@ -266,6 +283,7 @@
 - **Consequences:** Delivers a resilient, multi-tenant application caching architecture satisfying all PRD security and performance requirements with zero risk of dropping background jobs or caching private student data.
 
 ### D28 & OCE-77: Shared Services Observability, Operational Health, Queue Indicators, and Runbook
+
 - **Context:** PRD Section 8, 10, NFR-007, SEC-001, D08, D14, D26, D27, and OCE-77 mandate comprehensive observability across all shared services (Celery background workers, Redis cache, Redis broker, private storage, SMS gateway, notification dispatch, rate limiting, transactional outbox, and dead-letter tasks). Probes must expose structured operational signals and latency without leaking internal secrets, connection URIs, database credentials, or server topology. Safe degradation guarantees that non-critical infrastructure degradation (cache/workers) never reports false-negative 503 failures when primary web readiness is intact.
 - **Decision:**
   - **Component Probes (`apps/common/observability/probes.py`):** Implemented non-blocking, non-leaking health probes for `database` (PostgreSQL `SELECT 1;`), `broker` (Celery Redis port 6379 ping, routes, beat schedules), `workers` (Celery ping with masked `worker-N` hostnames, or eager in-process detection), `cache` (Redis port 6380 ping, hit/miss metrics, outage counts), `storage` (Storage adapter availability check without exposing filesystem paths), `sms` (gateway adapter check), `notifications` (multi-channel dispatcher check), and `ratelimit` (active fallback counters and degradation mode).
@@ -277,6 +295,7 @@
 - **Consequences:** Delivers a complete, unified operational observability and monitoring framework for Amar School shared services with 100% test coverage and zero secrets leakage.
 
 ### D29 & OCE-37: Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History
+
 - **Context:** PRD Section 3, 4, DEC-05, D01, D02, D04, D05, D06, D07, PRD Addendum v1.1, and OCE-37 mandate the core academic structure for both Schools and Solo Coaching Centers. The platform requires multi-tenant academic-year lifecycle management (enforcing a single active year per institution), class and batch structures (`CLASS_GRADE` vs `COACHING_BATCH`), institution-specific holiday calendars, and immutable student enrollment history. In accordance with DEC-05, sections are supported in the database data model for future readiness, but section management MUST NOT be exposed in Release One APIs or UI. Furthermore, student promotions must never erase or overwrite historical class and roll number records.
 - **Decision:**
   - **Academic Year Lifecycle & Single Active Invariant (`AcademicYear`):** Scoped strictly to tenant via `TenantScopedModel`. Enforces `end_date >= start_date`, uniqueness on `(institution, name)`, and a partial unique database constraint ensuring exactly one active academic year per institution (`unique_active_academic_year_per_institution`). Implemented `activate()` which atomically deactivates and transitions any prior active year to `COMPLETED` under a transaction lock. Safe archival transitions years to `ARCHIVED` preserving historical references.
@@ -289,6 +308,7 @@
 - **Consequences:** Delivers a complete, rock-solid academic foundation for Milestone 5 with 100% test pass rate, comprehensive cross-tenant isolation, immutable enrollment preservation, and zero architecture drift.
 
 ### D30 & OCE-97: Canonical Next.js App Router Frontend Architecture, Strict Typing, and Accessibility Foundations
+
 - **Context:** Milestone 6 (Gate G4) and OCE-97 mandate building the complete, canonical Amar School frontend from scratch using Next.js, TypeScript, and Tailwind CSS. The frontend must support both Schools and Solo Coaching Centers across all six approved Release One roles, enforce a strict boundary between Milestone 6 UI implementation (using isolated typed fixtures) and Milestone 7 real API integration, prioritize Bangladesh-first usability and Bangla localization, and meet WCAG 2.2 AA accessibility standards.
 - **Decision:**
   - **Framework & Directory Hierarchy:** Adopted Next.js 15 App Router located at `/frontend` alongside `/backend`. Standardized directory structure: `src/app/` (routes, layouts, loading, errors), `src/components/` (`ui/`, `layout/`, `feedback/`), `src/fixtures/` (isolated typed mock data), `src/lib/` (Zod-validated `env.ts`, `utils.ts`, `i18n/`), `src/types/` (`api.ts`, `roles.ts`, `institutions.ts`), and `src/tests/` (`setup.ts`, `components/`, `a11y/`, `i18n/`).
@@ -300,6 +320,7 @@
 - **Consequences:** Provides a clean, modern, accessible, and type-safe frontend baseline ready for subsequent Milestone 6 screen and workflow implementations.
 
 ### D31 & OCE-104: Systematic Design Tokens, Multi-Role Visual Identity, and Accessible Typography Foundations
+
 - **Context:** Milestone 6.2.1 and OCE-104 mandate establishing the visual identity and design tokens for Amar School. The visual language must support all six approved Release One roles without assuming a single dashboard, enforce high text contrast and accessible touch targets for everyday Bangladeshi users, provide first-class Bengali typography with font fallbacks, and integrate seamlessly into Next.js 15, TypeScript, and Tailwind CSS v4.
 - **Decision:**
   - **Color Palette Architecture:** Grounded in an Emerald brand scale (`#059669` primary) for schools, Teal accent scale (`#0d9488` / `#0f766e`) for solo coaching centers, and Slate neutral surface scale (`#f8fafc` background to `#0f172a` high-contrast text). Defined semantic status colors (`success`, `warning`, `danger`, `info`) with verified $\ge 4.5:1$ contrast ratios.
@@ -310,12 +331,13 @@
   - **Integration & Validation:** Embedded design tokens in Tailwind v4 `@theme` block (`frontend/src/app/globals.css`), exported typed TypeScript constants (`frontend/src/lib/tokens/`), built an interactive live showcase (`frontend/src/components/ui/token-showcase.tsx`), and implemented 13 automated token tests and axe-core accessibility checks.
 - **Consequences:** Provides an authoritative, type-safe, accessible, and cohesive visual foundation across all six Release One roles, completely eliminating arbitrary per-page styling.
 
+### D32 & OCE-105: Canonical Accessible Core Component Library and Multi-Role UI Primitives
 
-
-
-
-
-
-
-
-
+- **Context:** Milestone 6.2.2 and OCE-105 mandate building the production-quality accessible core component library for Amar School. The components must consume the established design tokens (`D31`), enforce WCAG 2.2 AA accessibility, satisfy a minimum 44px × 44px mobile touch target, support all six Release One roles, deliver Bangla-first bilingual support with Bengali numerals, and avoid bloated third-party component dependencies.
+- **Decision:**
+  - **Component Catalog:** Implemented 18 production-ready core UI primitives natively in React 19, TypeScript, and Tailwind CSS v4 without external component libraries: `Button`, `Input`, `Select`, `Checkbox`, `RadioGroup`, `Badge`, `Card`, `Alert`, `Tooltip`, `DropdownMenu`, `Tabs`, `Dialog`, `Drawer`, `Table`, `Pagination`, `Breadcrumb`, `StatusIndicator`, and `Toast`.
+  - **Accessibility Standards:** Verified zero axe-core violations across all components. Enforced focus traps in overlays (`Dialog`, `Drawer`), Escape key dismissal, roving tabIndex keyboard navigation (`Tabs`, `RadioGroup`), ARIA attributes (`aria-expanded`, `aria-controls`, `aria-describedby`, `aria-invalid`, `aria-modal`), and semantic heading hierarchies.
+  - **Never Color Alone:** Formulated `StatusIndicator`, `Badge`, and `Alert` to always combine semantic color with explicit SVG iconography or localized textual labels.
+  - **Bilingual & Numeral Usability:** Implemented `toBengaliNumeral` formatting utility for roll numbers, page indicators, and timestamps. Component showcase (`frontend/src/components/ui/component-showcase.tsx`) demonstrates live switching between Bangla (`bn`) and English (`en`) with real educational institutional workflows.
+  - **Quality Gates:** 64 Vitest tests passed with 100% success rate, 16 automated axe-core test suites passed, 100% strict TypeScript compliance (`tsc --noEmit`), and clean Next.js 15 production static builds.
+- **Consequences:** Establishes a comprehensive, accessible, lightweight, and cohesive component library providing all UI building blocks required for subsequent application shells, dashboards, and institutional workflows.

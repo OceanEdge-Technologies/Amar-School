@@ -20,6 +20,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { TokenShowcase } from '@/components/ui/token-showcase';
+import { ComponentShowcase } from '@/components/ui/component-showcase';
 
 export default function HomePage() {
   const { dict } = useI18n();
@@ -227,6 +228,11 @@ export default function HomePage() {
             </CardContent>
           </Card>
         </div>
+      </section>
+
+      {/* Accessible Core Component Library Showcase (OCE-105) */}
+      <section>
+        <ComponentShowcase />
       </section>
 
       {/* Design Tokens & Visual Identity Showcase (OCE-104) */}

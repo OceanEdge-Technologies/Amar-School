@@ -33,6 +33,8 @@ describe('Button component', () => {
     render(<Button isLoading>সংরক্ষণ</Button>);
     const button = screen.getByRole('button');
     expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('লোড হচ্ছে...')).toBeInTheDocument();
   });
 
   it('applies primary variant classes by default', () => {
@@ -41,11 +43,34 @@ describe('Button component', () => {
     expect(button.className).toContain('bg-emerald-600');
   });
 
-  it('applies secondary and outline variant classes', () => {
+  it('applies all variants properly', () => {
     const { rerender } = render(<Button variant="secondary">সেকেন্ডারি</Button>);
     expect(screen.getByRole('button').className).toContain('bg-slate-100');
 
     rerender(<Button variant="outline">আউটলাইন</Button>);
     expect(screen.getByRole('button').className).toContain('border-slate-300');
+
+    rerender(<Button variant="destructive">মুছুন</Button>);
+    expect(screen.getByRole('button').className).toContain('bg-rose-600');
+
+    rerender(<Button variant="ghost">ঘোস্ট</Button>);
+    expect(screen.getByRole('button').className).toContain('bg-transparent');
+
+    rerender(<Button variant="link">লিংক</Button>);
+    expect(screen.getByRole('button').className).toContain('hover:underline');
+  });
+
+  it('renders with left and right icons', () => {
+    render(
+      <Button
+        leftIcon={<span data-testid="left-icon">L</span>}
+        rightIcon={<span data-testid="right-icon">R</span>}
+      >
+        আইকন সহ
+      </Button>,
+    );
+    expect(screen.getByTestId('left-icon')).toBeInTheDocument();
+    expect(screen.getByTestId('right-icon')).toBeInTheDocument();
+    expect(screen.getByText('আইকন সহ')).toBeInTheDocument();
   });
 });
