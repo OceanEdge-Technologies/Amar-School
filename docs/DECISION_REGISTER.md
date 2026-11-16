@@ -55,6 +55,7 @@
 | **D28** | OCE-77 | Shared Services Observability, Operational Health, Queue Indicators, and Runbook | Approved | 2026-11-15 |
 | **D29** | OCE-37 | Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History | Approved | 2026-11-16 |
 | **D30** | OCE-97 | Canonical Next.js App Router Frontend Architecture, Strict Typing, and Accessibility Foundations | Approved | 2026-11-16 |
+| **D31** | OCE-104 | Systematic Design Tokens, Multi-Role Visual Identity, and Accessible Typography Foundations | Approved | 2026-11-16 |
 
 ---
 
@@ -297,6 +298,17 @@
   - **Bangladesh-First Localization:** Built first-class bilingual dictionary system (`bn` and `en`) with Bengali system font fallbacks (`Noto Sans Bengali`, `Hind Siliguri`, `Kalpurush`).
   - **CI/CD Quality Gate:** Updated `.github/workflows/ci.yml` with the `frontend-quality` job executing lint, format, type-check, test, and production build checks.
 - **Consequences:** Provides a clean, modern, accessible, and type-safe frontend baseline ready for subsequent Milestone 6 screen and workflow implementations.
+
+### D31 & OCE-104: Systematic Design Tokens, Multi-Role Visual Identity, and Accessible Typography Foundations
+- **Context:** Milestone 6.2.1 and OCE-104 mandate establishing the visual identity and design tokens for Amar School. The visual language must support all six approved Release One roles without assuming a single dashboard, enforce high text contrast and accessible touch targets for everyday Bangladeshi users, provide first-class Bengali typography with font fallbacks, and integrate seamlessly into Next.js 15, TypeScript, and Tailwind CSS v4.
+- **Decision:**
+  - **Color Palette Architecture:** Grounded in an Emerald brand scale (`#059669` primary) for schools, Teal accent scale (`#0d9488` / `#0f766e`) for solo coaching centers, and Slate neutral surface scale (`#f8fafc` background to `#0f172a` high-contrast text). Defined semantic status colors (`success`, `warning`, `danger`, `info`) with verified $\ge 4.5:1$ contrast ratios.
+  - **Multi-Role Visual Accents:** Mapped distinct visual tokens across all six roles: `HEAD_TEACHER` (Deep Emerald `#047857`), `COACHING_DIRECTOR` (Deep Teal `#0f766e`), `ASSISTANT_HEAD_TEACHER` (Indigo `#4338ca`), `TEACHER` (Teal `#0d9488`), `AUTHORIZED_STAFF` (Amber `#b45309`), and `STUDENT` (Violet `#6d28d9`).
+  - **Bengali Typography Stack:** Configured primary UI font stack with native Bengali fallbacks (`Noto Sans Bengali`, `Hind Siliguri`, `Kalpurush`, `system-ui`). Paired font sizes (`xs` 12px to `4xl` 36px) with strict line-heights to cleanly render complex Bengali conjuncts (যুক্তাক্ষর) and vowel marks (কার).
+  - **Spacing & Touch Targets:** Established 4px grid base. Enforced a mandatory minimum 44px × 44px touch target on all interactive controls (`.touch-target`), vital for mobile teachers and staff.
+  - **Radii, Elevation & Motion:** Standardized radii from `sm` (4px) to `full` (9999px). Defined 4-tier elevation shadow system. Standardized motion durations with strict reduced-motion suppression (`animation-duration: 0.01ms`).
+  - **Integration & Validation:** Embedded design tokens in Tailwind v4 `@theme` block (`frontend/src/app/globals.css`), exported typed TypeScript constants (`frontend/src/lib/tokens/`), built an interactive live showcase (`frontend/src/components/ui/token-showcase.tsx`), and implemented 13 automated token tests and axe-core accessibility checks.
+- **Consequences:** Provides an authoritative, type-safe, accessible, and cohesive visual foundation across all six Release One roles, completely eliminating arbitrary per-page styling.
 
 
 

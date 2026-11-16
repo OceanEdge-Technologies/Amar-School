@@ -19,6 +19,7 @@ import {
   BookOpen,
   ArrowRight,
 } from 'lucide-react';
+import { TokenShowcase } from '@/components/ui/token-showcase';
 
 export default function HomePage() {
   const { dict } = useI18n();
@@ -226,6 +227,11 @@ export default function HomePage() {
             </CardContent>
           </Card>
         </div>
+      </section>
+
+      {/* Design Tokens & Visual Identity Showcase (OCE-104) */}
+      <section>
+        <TokenShowcase />
       </section>
 
       {/* Architectural Principles & Guarantees */}

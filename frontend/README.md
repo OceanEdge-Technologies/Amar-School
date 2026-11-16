@@ -47,11 +47,13 @@ frontend/
     ├── lib/                  # Utilities and infrastructure
     │   ├── env.ts            # Zod-validated environment configuration
     │   ├── utils.ts          # Class merging (`cn`) utility
-    │   └── i18n/             # Bangla/English dictionaries & React context
+    │   ├── i18n/             # Bangla/English dictionaries & React context
+    │   └── tokens/           # Design tokens & visual identity system (OCE-104)
     ├── tests/                # Test suites
     │   ├── a11y/             # axe-core automated accessibility tests
     │   ├── components/       # Unit tests for UI primitives
     │   ├── i18n/             # Dictionary completeness tests
+    │   ├── tokens/           # Design token & contrast ratio tests (OCE-104)
     │   └── setup.ts          # Vitest global setup
     └── types/                # TypeScript interfaces and API contract models
         ├── api.ts            # D07/OpenAPI response envelopes and models
