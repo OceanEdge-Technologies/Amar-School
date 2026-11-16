@@ -8,3 +8,6 @@ export * from './shell-showcase';
 export * from './nav-icon';
 export * from './navbar';
 export * from './footer';
+export * from './route-shell';
+export * from './role-route-guard';
+export * from './role-navigation-showcase';

@@ -1,10 +1,17 @@
 'use client';
 
 import React from 'react';
+import { usePathname } from 'next/navigation';
 import { useI18n } from '@/lib/i18n/context';
 
 export function Footer() {
+  const pathname = usePathname();
   const { dict } = useI18n();
+
+  // In App Router, AppShell and AuthLayout provide full-screen layouts on application routes
+  if (pathname !== '/' && !pathname.startsWith('/showcase')) {
+    return null;
+  }
 
   return (
     <footer className="border-t border-slate-200 bg-white py-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
