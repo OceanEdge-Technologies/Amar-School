@@ -97,6 +97,56 @@ export interface Dictionary {
     confirmDescription: string;
     inlineErrorTitle: string;
   };
+  auth: {
+    loginTitle: string;
+    loginSubtitle: string;
+    phoneLabel: string;
+    phonePlaceholder: string;
+    pinLabel: string;
+    pinPlaceholder: string;
+    showPin: string;
+    hidePin: string;
+    rememberPhone: string;
+    forgotPin: string;
+    loginButton: string;
+    noAccount: string;
+    registerNow: string;
+    haveAccount: string;
+    loginNow: string;
+    otpTitle: string;
+    otpSubtitle: string;
+    otpSentTo: string;
+    resendIn: string;
+    resendOtp: string;
+    resendSuccess: string;
+    editPhone: string;
+    verifyButton: string;
+    registerTitle: string;
+    registerSubtitle: string;
+    fullNameBn: string;
+    fullNameEn: string;
+    institutionLabel: string;
+    selectInstitution: string;
+    roleLabel: string;
+    selectRole: string;
+    confirmPinLabel: string;
+    confirmPinPlaceholder: string;
+    registerButton: string;
+    pendingTitle: string;
+    pendingSubtitle: string;
+    pendingNotice: string;
+    refNumber: string;
+    submissionDate: string;
+    backToLogin: string;
+    contactSupport: string;
+    invalidPhone: string;
+    invalidPin: string;
+    pinMismatch: string;
+    invalidOtp: string;
+    otpExpired: string;
+    loginFailed: string;
+    secNote: string;
+  };
 }
 
 export const dictionaries: Record<Locale, Dictionary> = {
@@ -197,6 +247,57 @@ export const dictionaries: Record<Locale, Dictionary> = {
       confirmDescription: 'এই পদক্ষেপটি অপরিবর্তনীয়। আপনি কি নিশ্চিত যে আপনি এটি চালিয়ে যেতে চান?',
       inlineErrorTitle: 'ত্রুটি',
     },
+    auth: {
+      loginTitle: 'লগইন করুন',
+      loginSubtitle: 'আপনার প্রতিষ্ঠান ও অ্যাকাউন্টে প্রবেশ করতে মোবাইল নম্বর ও পিন দিন',
+      phoneLabel: 'মোবাইল নম্বর',
+      phonePlaceholder: '০১XXXXXXXXX',
+      pinLabel: '৬ ডিজিটের পিন',
+      pinPlaceholder: '••••••',
+      showPin: 'পিন দেখুন',
+      hidePin: 'পিন লুকান',
+      rememberPhone: 'মোবাইল নম্বর মনে রাখুন',
+      forgotPin: 'পিন ভুলে গেছেন?',
+      loginButton: 'লগইন',
+      noAccount: 'কোনো অ্যাকাউন্ট নেই?',
+      registerNow: 'নিবন্ধন করুন',
+      haveAccount: 'ইতিমধ্যে অ্যাকাউন্ট আছে?',
+      loginNow: 'লগইন করুন',
+      otpTitle: 'ওটিপি যাচাইকরণ',
+      otpSubtitle: 'নিরাপত্তা নিশ্চিত করতে প্রেরিত ৬ ডিজিটের ওটিপি কোডটি লিখুন',
+      otpSentTo: 'কোড পাঠানো হয়েছে',
+      resendIn: 'সেকেন্ড পর পুনরায় পাঠানো যাবে',
+      resendOtp: 'কোড পুনরায় পাঠান',
+      resendSuccess: 'নতুন ওটিপি কোড পাঠানো হয়েছে',
+      editPhone: 'নম্বর পরিবর্তন করুন',
+      verifyButton: 'যাচাই ও প্রবেশ',
+      registerTitle: 'নতুন অ্যাকাউন্ট আবেদন',
+      registerSubtitle: 'আমার স্কুলে শিক্ষক, স্টাফ বা শিক্ষার্থী হিসেবে আবেদন করুন',
+      fullNameBn: 'পূর্ণ নাম (বাংলায়)',
+      fullNameEn: 'পূর্ণ নাম (ইংরেজিতে)',
+      institutionLabel: 'প্রতিষ্ঠান নির্বাচন',
+      selectInstitution: 'আপনার প্রতিষ্ঠান বেছে নিন',
+      roleLabel: 'আবেদিত ভূমিকা',
+      selectRole: 'ভূমিকা নির্বাচন করুন',
+      confirmPinLabel: 'পিন নিশ্চিত করুন',
+      confirmPinPlaceholder: '••••••',
+      registerButton: 'আবেদন জমা দিন',
+      pendingTitle: 'আবেদন পর্যালোচনার জন্য জমা হয়েছে',
+      pendingSubtitle: 'আপনার রেজিস্ট্রেশন সফলভাবে জমা হয়েছে এবং অনুমোদনের অপেক্ষায় রয়েছে।',
+      pendingNotice:
+        'আপনার প্রতিষ্ঠানের প্রধান শিক্ষক বা কোচিং পরিচালক আপনার আবেদন যাচাই করে অনুমোদন করবেন। অনুমোদন সম্পন্ন হলে আপনি এসএমএস নোটিফিকেশন পাবেন।',
+      refNumber: 'রেফারেন্স নম্বর',
+      submissionDate: 'জমার তারিখ ও সময়',
+      backToLogin: 'লগইন পেজে ফিরুন',
+      contactSupport: 'সহায়তা কেন্দ্র',
+      invalidPhone: 'সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)',
+      invalidPin: 'পিন অবশ্যই ৬ ডিজিটের সংখ্যা হতে হবে',
+      pinMismatch: 'দুই ঘরের পিন নম্বর মেলেনি',
+      invalidOtp: '৬ ডিজিটের সঠিক ওটিপি কোড দিন',
+      otpExpired: 'ওটিপি কোডের মেয়াদ শেষ হয়েছে। পুনরায় কোড চান।',
+      loginFailed: 'মোবাইল নম্বর অথবা পিন সঠিক নয়',
+      secNote: 'আমরা কখনো আপনার পিন বা পাসওয়ার্ড কারো সাথে শেয়ার করতে বলি না।',
+    },
   },
   en: {
     common: {
@@ -294,6 +395,58 @@ export const dictionaries: Record<Locale, Dictionary> = {
       confirmTitle: 'Are you sure?',
       confirmDescription: 'This action cannot be undone. Are you sure you want to proceed?',
       inlineErrorTitle: 'Error',
+    },
+    auth: {
+      loginTitle: 'Sign In to Amar School',
+      loginSubtitle: 'Enter your mobile number and 6-digit PIN to access your account',
+      phoneLabel: 'Mobile Number',
+      phonePlaceholder: '01XXXXXXXXX',
+      pinLabel: '6-Digit PIN',
+      pinPlaceholder: '••••••',
+      showPin: 'Show PIN',
+      hidePin: 'Hide PIN',
+      rememberPhone: 'Remember mobile number',
+      forgotPin: 'Forgot PIN?',
+      loginButton: 'Sign In',
+      noAccount: "Don't have an account?",
+      registerNow: 'Apply for Registration',
+      haveAccount: 'Already have an account?',
+      loginNow: 'Sign in here',
+      otpTitle: 'OTP Verification',
+      otpSubtitle: 'Enter the 6-digit security verification code sent to your phone',
+      otpSentTo: 'Code sent to',
+      resendIn: 'seconds to resend code',
+      resendOtp: 'Resend Code',
+      resendSuccess: 'A new OTP code has been dispatched',
+      editPhone: 'Change phone number',
+      verifyButton: 'Verify & Continue',
+      registerTitle: 'Account Registration Request',
+      registerSubtitle: 'Apply for a teacher, staff, or student account at your institution',
+      fullNameBn: 'Full Name (Bangla)',
+      fullNameEn: 'Full Name (English)',
+      institutionLabel: 'Select Institution',
+      selectInstitution: 'Choose your school or coaching center',
+      roleLabel: 'Requested Role',
+      selectRole: 'Select your role',
+      confirmPinLabel: 'Confirm 6-Digit PIN',
+      confirmPinPlaceholder: '••••••',
+      registerButton: 'Submit Application',
+      pendingTitle: 'Registration Awaiting Approval',
+      pendingSubtitle:
+        'Your application has been received and is awaiting administrator verification.',
+      pendingNotice:
+        'Your institution Head Teacher or Coaching Director will verify and approve your account. You will receive an SMS notification upon approval.',
+      refNumber: 'Reference Number',
+      submissionDate: 'Submission Date & Time',
+      backToLogin: 'Return to Sign In',
+      contactSupport: 'Contact Support',
+      invalidPhone: 'Enter a valid 11-digit Bangladeshi mobile number (e.g. 017XXXXXXXX)',
+      invalidPin: 'PIN must be exactly 6 digits',
+      pinMismatch: 'PINs do not match',
+      invalidOtp: 'Enter a valid 6-digit OTP code',
+      otpExpired: 'OTP code has expired. Please request a new code.',
+      loginFailed: 'Incorrect mobile number or PIN',
+      secNote: 'Never share your PIN with anyone. Amar School will never ask for your PIN.',
     },
   },
 };

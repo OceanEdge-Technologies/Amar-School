@@ -56,6 +56,10 @@
 | **D29**     | OCE-37       | Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History | Approved               | 2026-11-16    |
 | **D30**     | OCE-97       | Canonical Next.js App Router Frontend Architecture, Strict Typing, and Accessibility Foundations              | Approved               | 2026-11-16    |
 | **D31**     | OCE-104      | Systematic Design Tokens, Multi-Role Visual Identity, and Accessible Typography Foundations                   | Approved               | 2026-11-16    |
+| **D32**     | OCE-105      | Accessible Core Design-System Primitives and Component Foundations                                            | Approved               | 2026-11-16    |
+| **D33**     | OCE-106      | Responsive Application Shell, Navigation Primitives, and Multi-Role Navigation Architecture                   | Approved               | 2026-11-16    |
+| **D34**     | OCE-107      | Data-Dense Interaction Patterns, Table Scaffolding, and UI State Components                                   | Approved               | 2026-11-16    |
+| **D35**     | OCE-99       | Authentication, OTP Verification, and Registration Approval UI Architecture                                   | Approved               | 2026-11-16    |
 
 ---
 
@@ -383,4 +387,25 @@
   - **Bangla-First Bilingual Support:** Full dictionary coverage for all table actions, density labels, date controls, and UI state texts in `frontend/src/lib/i18n/dictionaries.ts`.
   - **Realistic Sample Fixture & Interactive Showcase:** Created `frontend/src/fixtures/sample-students.ts` and interactive showcase `DataDenseShowcase` (`frontend/src/components/patterns/data-dense-showcase.tsx`) demonstrating live searching, sorting, filtering, row selection, bulk actions, and state switching between normal, loading, empty, error, and success views.
   - **Quality Gates:** 101 Vitest tests passing (100%), 22 automated axe-core test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing, Prettier formatted, and successful Next.js 15 production static builds.
-- **Consequences:** Completes the visual foundation and shared design system for Milestone 6.2 (OCE-98), enabling the immediate implementation of authentication, role navigation, and feature screens without inventing ad-hoc table or feedback patterns.
+389:   - **Quality Gates:** 101 Vitest tests passing (100%), 22 automated axe-core test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing, Prettier formatted, and successful Next.js 15 production static builds.
+390: - **Consequences:** Completes the visual foundation and shared design system for Milestone 6.2 (OCE-98), enabling the immediate implementation of authentication, role navigation, and feature screens without inventing ad-hoc table or feedback patterns.
+391: 
+392: ### D35 & OCE-99: Authentication, OTP Verification, and Registration Approval UI Architecture
+393: 
+394: - **Context:** Milestone 6.3 and OCE-99 mandate building the production authentication, 6-digit OTP verification, registration request, and registration pending approval screens for Amar School. The screens must build on the canonical frontend, design tokens (`D31`), component library (`D32`), application shell (`D33`), and interaction patterns (`D34`). They must implement Bangladeshi phone number validation (`013`–`019`), 6-digit numeric PIN, show/hide eye toggle, remember-phone functionality, 6-digit OTP entry with auto-advance and paste, 60-second countdown with Bengali numerals, registration flow with dual-language names and role selection, and an approval pending state adhering to DEC-07.
+395: - **Decision:**
+396:   - **Component Architecture (`frontend/src/components/auth/`):**
+397:     - `LoginForm`: 11-digit Bangladeshi mobile validation (`013`–`019`), 6-digit PIN input with password masking/reveal toggle, and "Remember mobile number" checkbox.
+398:     - **Strict Security Invariant:** Plaintext PIN is **NEVER** saved to browser storage (`localStorage` / `sessionStorage`). Only the phone number is optionally persisted (`localStorage.setItem('amar_school_remembered_phone', phone)`) if requested.
+399:     - `OTPVerification`: 6 discrete input slots with auto-advance focus on digit input, backspace navigation, full clipboard paste handling, 60-second cooldown timer with localized Bengali numerals (`toBengaliNumeral`), resend action, and change phone number callback.
+400:     - `RegistrationForm`: Account application form capturing Bangla and English full names, phone number, target institution, target role (`TEACHER`, `AUTHORIZED_STAFF`, `STUDENT`, `HEAD_TEACHER`, `COACHING_DIRECTOR`), and 6-digit PIN and confirmation.
+401:     - `RegistrationPending`: Approved workflow screen implementing DEC-07 (self-registration is gated by institution Head Teacher or Coaching Director approval). Displays application reference ID (`REG-YYYY-XXXXX`) with one-click clipboard copy, masked phone (`017****0001`), timestamp, explanation of approval requirement, and return-to-login button.
+402:     - `AuthLayout`: Immersive branding layout with emerald gradient backdrop, trust indicators, security badges, and bilingual language switcher pill (`বাংলা` / `English`).
+403:   - **Next.js 15 App Router Routes (`frontend/src/app/(auth)/`):**
+404:     - Dedicated route group `(auth)` with shared layout.
+405:     - Static page routes: `/login`, `/verify-otp`, `/register`, and `/registration-pending`.
+406:     - Uses `<React.Suspense>` wrappers around client hooks (`useSearchParams`) to ensure flawless Next.js static page generation.
+407:   - **Interactive Showcase Harness (`AuthShowcase`):** Embedded on home page for live demonstration and automated verification of all 4 authentication stages.
+408:   - **Bangla-First Bilingual Dictionary:** Extended `frontend/src/lib/i18n/dictionaries.ts` with comprehensive `auth` dictionary in Bengali and English covering all titles, labels, error states, and notices.
+409:   - **Accessibility & Quality Gates:** 125 Vitest tests passing (100%), 27 automated axe-core test suites passing (0 violations), $\ge 44\text{px}$ touch targets, 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing, Prettier formatted, and successful Next.js 15 production static builds.
+410: - **Consequences:** Completes Milestone 6.3 (OCE-99) authentication foundation, establishing robust, secure, and accessible onboarding for all six roles before feature dashboard implementations.
