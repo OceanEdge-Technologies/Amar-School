@@ -41,6 +41,15 @@ import { TokenShowcase } from '@/components/ui/token-showcase';
 import { ComponentShowcase } from '@/components/ui/component-showcase';
 import { AppShell } from '@/components/layout/app-shell';
 import { ShellShowcase } from '@/components/layout/shell-showcase';
+import { DataDenseShowcase } from '@/components/patterns/data-dense-showcase';
+import { DataTable } from '@/components/patterns/data-table';
+import { DatePicker, DateRangePicker } from '@/components/patterns/date';
+import {
+  RetryPanel,
+  ConfirmationDialog,
+  InlineError,
+  SuccessFeedback,
+} from '@/components/feedback';
 import { I18nProvider } from '@/lib/i18n/context';
 import { ToastProvider } from '@/components/ui/toast';
 
@@ -272,6 +281,69 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
         <ToastProvider>
           <ShellShowcase />
         </ToastProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('DataTable component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <DataTable
+          data={[
+            { id: '1', roll: 1, name: 'সাদিয়া' },
+            { id: '2', roll: 2, name: 'মাহিন' },
+          ]}
+          columns={[
+            { id: 'roll', header: 'রোল', accessorKey: 'roll', sortable: true },
+            { id: 'name', header: 'নাম', accessorKey: 'name', sortable: true },
+          ]}
+          keyExtractor={(item) => item.id}
+          enableSelection
+        />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('DataDenseShowcase component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <ToastProvider>
+          <DataDenseShowcase />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('DatePicker and DateRangePicker have no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <div>
+          <DatePicker label="তারিখ" value="2026-02-21" />
+          <DateRangePicker
+            label="সময়কাল"
+            value={{ startDate: '2026-01-01', endDate: '2026-01-10' }}
+          />
+        </div>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('UI state feedback components have no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <div>
+          <InlineError message="ত্রুটি বার্তা" details="বিস্তারিত বিবরণ" />
+          <RetryPanel title="লোড ব্যর্থ" onRetry={() => {}} />
+          <SuccessFeedback title="সম্পন্ন" description="অপারেশন সফল" />
+        </div>
       </I18nProvider>,
     );
     const results = await axe.run(container);

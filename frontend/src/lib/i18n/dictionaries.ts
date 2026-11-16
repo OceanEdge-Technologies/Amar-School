@@ -20,6 +20,19 @@ export interface Dictionary {
     actions: string;
     status: string;
     date: string;
+    all: string;
+    clear: string;
+    clearFilters: string;
+    selected: string;
+    rowsPerPage: string;
+    density: string;
+    densityNormal: string;
+    densityCompact: string;
+    selectDate: string;
+    startDate: string;
+    endDate: string;
+    today: string;
+    yesterday: string;
   };
   navigation: {
     dashboard: string;
@@ -78,6 +91,11 @@ export interface Dictionary {
     accessDeniedTitle: string;
     accessDeniedDescription: string;
     tryAgain: string;
+    successTitle: string;
+    successDescription: string;
+    confirmTitle: string;
+    confirmDescription: string;
+    inlineErrorTitle: string;
   };
 }
 
@@ -102,6 +120,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
       actions: 'পদক্ষেপ',
       status: 'অবস্থা',
       date: 'তারিখ',
+      all: 'সব',
+      clear: 'মুছুন',
+      clearFilters: 'ফিল্টার রিসেট',
+      selected: 'বাছাইকৃত',
+      rowsPerPage: 'প্রতি পৃষ্ঠায়',
+      density: 'ঘনত্ব',
+      densityNormal: 'স্বাভাবিক',
+      densityCompact: 'ঘন',
+      selectDate: 'তারিখ নির্বাচন',
+      startDate: 'শুরুর তারিখ',
+      endDate: 'শেষের তারিখ',
+      today: 'আজ',
+      yesterday: 'গতকাল',
     },
     navigation: {
       dashboard: 'ড্যাশবোর্ড',
@@ -160,6 +191,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       accessDeniedTitle: 'অনুমতি নেই',
       accessDeniedDescription: 'এই অংশটি দেখার জন্য আপনার পর্যাপ্ত অনুমতি নেই।',
       tryAgain: 'আবার চেষ্টা করুন',
+      successTitle: 'সফলভাবে সম্পন্ন হয়েছে',
+      successDescription: 'আপনার অনুরোধটি সফলভাবে প্রক্রিয়াকরণ করা হয়েছে।',
+      confirmTitle: 'আপনি কি নিশ্চিত?',
+      confirmDescription: 'এই পদক্ষেপটি অপরিবর্তনীয়। আপনি কি নিশ্চিত যে আপনি এটি চালিয়ে যেতে চান?',
+      inlineErrorTitle: 'ত্রুটি',
     },
   },
   en: {
@@ -182,6 +218,19 @@ export const dictionaries: Record<Locale, Dictionary> = {
       actions: 'Actions',
       status: 'Status',
       date: 'Date',
+      all: 'All',
+      clear: 'Clear',
+      clearFilters: 'Clear Filters',
+      selected: 'Selected',
+      rowsPerPage: 'Rows per page',
+      density: 'Density',
+      densityNormal: 'Normal',
+      densityCompact: 'Compact',
+      selectDate: 'Select Date',
+      startDate: 'Start Date',
+      endDate: 'End Date',
+      today: 'Today',
+      yesterday: 'Yesterday',
     },
     navigation: {
       dashboard: 'Dashboard',
@@ -240,6 +289,11 @@ export const dictionaries: Record<Locale, Dictionary> = {
       accessDeniedTitle: 'Access Restricted',
       accessDeniedDescription: 'You do not have the required permissions to view this section.',
       tryAgain: 'Try Again',
+      successTitle: 'Action Completed',
+      successDescription: 'Your request has been successfully processed.',
+      confirmTitle: 'Are you sure?',
+      confirmDescription: 'This action cannot be undone. Are you sure you want to proceed?',
+      inlineErrorTitle: 'Error',
     },
   },
 };

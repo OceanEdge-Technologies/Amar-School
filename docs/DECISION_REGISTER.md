@@ -361,3 +361,26 @@
   - **Interactive Verification Harness:** Built `ShellShowcase` (`frontend/src/components/layout/shell-showcase.tsx`) allowing live role switching across all 6 roles, institution toggling (`SCHOOL` vs `COACHING_CENTER`), and viewport simulation (Desktop, Tablet, Mobile).
   - **Quality Gates:** 79 Vitest tests passing (100%), 18 automated axe-core test suites passing, 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing, Prettier formatted, and successful Next.js 15 production static builds.
 - **Consequences:** Delivers a unified, role-aware, highly accessible shell and navigation system ready to host all future Milestone 6 dashboards and workflow screens without code duplication or role-specific layout fragmentation.
+
+### D34 & OCE-107: Data-Dense Interaction Patterns, Table Scaffolding, and UI State Components
+
+- **Context:** Milestone 6.2.4 and OCE-107 mandate building reusable searchable/filterable/sortable table patterns, filter chips, date controls, skeletons, empty states, inline errors, retry panels, confirmation dialogs, and success feedback. The patterns must build upon the design tokens (`D31`), core component library (`D32`), and application shell (`D33`), support Bangladeshi non-technical institutional users across Desktop and Mobile, enforce WCAG 2.2 AA accessibility, and work against isolated fixtures without premature M7 backend integration.
+- **Decision:**
+  - **Generic Accessible Data Table (`DataTable<T>`):** Built `DataTable` (`frontend/src/components/patterns/data-table/data-table.tsx`) supporting:
+    - Sortable column definitions with semantic `aria-sort`, visual sort indicators, and keyboard activation (`Enter` / `Space`).
+    - Dual density modes: relaxed `normal` (`py-3 px-4`) and high-density `compact` (`py-1.5 px-3`) for dense academic marksheets and student registries.
+    - Checkbox selection with indeterminate master checkbox, active selected count, and bulk actions bar.
+    - Integrated pagination (`DataTablePagination`) with localized record ranges and page links using Bengali numerals (`toBengaliNumeral`).
+  - **Active Filter Chips & Filter Bar (`FilterBar`, `FilterChip`):** Displays currently active filters as visual chips with one-click dismiss and single-click "Clear all" filter reset.
+  - **Date & Date-Range Controls (`DatePicker`, `DateRangePicker`):** Form-accessible HTML5 date pickers with standard focus rings, clear buttons, min/max range validation (`endDate >= startDate`), and non-technical quick presets ("আজ", "গতকাল", "গত ৭ দিন", "গত ৩০ দিন").
+  - **Comprehensive UI State Components:**
+    - `TableSkeleton`: Animated tabular placeholder loading state with `aria-busy="true"`.
+    - `EmptyState`: Contextual zero-data graphic with localized message and reset action.
+    - `RetryPanel`: High-visibility error card with `role="alert"`, error code badges, and prominent retry button with loading spinner.
+    - `ConfirmationDialog`: Accessible modal alert dialog (`role="dialog"`, `aria-modal="true"`) for destructive operations with focus trap and Escape dismiss.
+    - `SuccessFeedback`: Reusable status card confirming completed operations with checkmark icon and next action buttons.
+    - `InlineError`: Compact inline alert banner for transient errors.
+  - **Bangla-First Bilingual Support:** Full dictionary coverage for all table actions, density labels, date controls, and UI state texts in `frontend/src/lib/i18n/dictionaries.ts`.
+  - **Realistic Sample Fixture & Interactive Showcase:** Created `frontend/src/fixtures/sample-students.ts` and interactive showcase `DataDenseShowcase` (`frontend/src/components/patterns/data-dense-showcase.tsx`) demonstrating live searching, sorting, filtering, row selection, bulk actions, and state switching between normal, loading, empty, error, and success views.
+  - **Quality Gates:** 101 Vitest tests passing (100%), 22 automated axe-core test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing, Prettier formatted, and successful Next.js 15 production static builds.
+- **Consequences:** Completes the visual foundation and shared design system for Milestone 6.2 (OCE-98), enabling the immediate implementation of authentication, role navigation, and feature screens without inventing ad-hoc table or feedback patterns.

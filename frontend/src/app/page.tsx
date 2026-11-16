@@ -22,6 +22,7 @@ import {
 import { TokenShowcase } from '@/components/ui/token-showcase';
 import { ComponentShowcase } from '@/components/ui/component-showcase';
 import { ShellShowcase } from '@/components/layout/shell-showcase';
+import { DataDenseShowcase } from '@/components/patterns/data-dense-showcase';
 
 export default function HomePage() {
   const { dict } = useI18n();
@@ -229,6 +230,11 @@ export default function HomePage() {
             </CardContent>
           </Card>
         </div>
+      </section>
+
+      {/* Data-Dense Interaction Patterns and UI State Components (OCE-107) */}
+      <section>
+        <DataDenseShowcase />
       </section>
 
       {/* Responsive Application Shell and Navigation Primitives (OCE-106) */}
