@@ -150,6 +150,7 @@ export function NotesWorkflow() {
               <div className="w-44">
                 <Select
                   value={selectedSubject}
+                  aria-label={isBn ? 'বিষয় ফিল্টার' : 'Filter by Subject'}
                   onChange={(e) => setSelectedSubject(e.target.value)}
                   options={[
                     { value: 'ALL', label: isBn ? 'সকল বিষয়' : 'All Subjects' },

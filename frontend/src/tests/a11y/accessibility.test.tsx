@@ -78,7 +78,21 @@ import {
   RegistrationPending,
   AuthShowcase,
 } from '@/components/auth';
-import { FeaturesShowcase, StudentsWorkflow, AttendanceWorkflow } from '@/components/features';
+import {
+  FeaturesShowcase,
+  StudentsWorkflow,
+  AttendanceWorkflow,
+  TeachersWorkflow,
+  ClassesWorkflow,
+  BatchesWorkflow,
+  AcademicWorkflow,
+  LeavesWorkflow,
+  ExamsWorkflow,
+  NotesWorkflow,
+  DocumentsWorkflow,
+  ReportsWorkflow,
+  SettingsWorkflow,
+} from '@/components/features';
 import { I18nProvider } from '@/lib/i18n/context';
 import { ToastProvider } from '@/components/ui/toast';
 
@@ -582,6 +596,126 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
       <I18nProvider initialLocale="bn">
         <SessionProvider initialRole="HEAD_TEACHER">
           <FeaturesShowcase />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('TeachersWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <TeachersWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('ClassesWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <ClassesWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('BatchesWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="COACHING_DIRECTOR">
+          <BatchesWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('AcademicWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <AcademicWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('LeavesWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <LeavesWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('ExamsWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <ExamsWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('NotesWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="TEACHER">
+          <NotesWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('DocumentsWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <DocumentsWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('ReportsWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <ReportsWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('SettingsWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <SettingsWorkflow />
         </SessionProvider>
       </I18nProvider>,
     );

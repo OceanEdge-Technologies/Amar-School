@@ -63,6 +63,7 @@
 | **D36**     | OCE-100      | Role-Based Navigation, D04 Scoping Matrix, and Route Shell Architecture                                       | Approved               | 2026-11-16    |
 | **D37**     | OCE-101      | Role-Specific Dashboards, Overview Experiences, and High-Fidelity Overview Architecture                       | Approved               | 2026-11-16    |
 | **D38**     | OCE-102      | Release One Feature Screens and Workflows Architecture                                                        | Approved               | 2026-11-16    |
+| **D39**     | OCE-103      | Milestone 6 Quality, Localization, Accessibility Sign-Off, and Milestone 7 Handover Gate                     | Approved               | 2026-11-16    |
 
 ---
 
@@ -463,3 +464,24 @@
   - **Next.js 15 Integration:** All 12 routes in `frontend/src/app/(dashboard)/` mount their respective workflows inside `RouteShell` with breadcrumbs, role badges, and accessible headings.
   - **Quality & Accessibility Gates:** 191 Vitest unit and integration tests passing (100%), 41 automated axe-core accessibility test suites passing with 0 violations (WCAG 2.2 AA compliant), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
 - **Consequences:** Completes Milestone 6.6 (OCE-102), concluding all feature UI and interactive workflow requirements for Milestone 6 before Milestone 7 live API integration.
+
+### D39 & OCE-103: Milestone 6 Quality, Localization, Accessibility Sign-Off, and Milestone 7 Handover Gate
+
+- **Context:** Milestone 6.7 and OCE-103 mandate the final quality, localization, and accessibility verification of the complete canonical frontend built from scratch in `frontend/`. This includes validating Bangladesh-first typography and bilingual parity across all modules, achieving WCAG 2.2 Level AA accessibility compliance across all components and workflows, ensuring responsive layouts across mobile, tablet, and desktop viewports, and establishing crystal-clear fixture boundaries and integration contracts for Milestone 7 Django REST API wiring.
+- **Decision:**
+  - **Bangla-First Localization Foundations (`frontend/src/lib/i18n/`):**
+    - Built comprehensive formatting utilities (`formatNumber`, `formatDate`, `formatPercentage`, `formatCurrency`, `formatOrdinal`) supporting canonical Bengali numerals (`০-৯`), Bengali month and weekday names, and Bangladeshi Taka (`৳`).
+    - Verified 100% dictionary parity across Bengali (`bn`) and English (`en`) for all 12 feature workflow modules, authentication screens, navigation primitives, and role dashboards.
+    - Verified typography rendering, complex conjuncts (যুক্তবর্ণ), mixed scripts (Bengali prose with English acronyms like "HSC", "SMS", "GPA"), and long-text ellipsis/overflow handling without layout breakage.
+  - **WCAG 2.2 Level AA Accessibility Sign-Off:**
+    - Expanded automated axe-core coverage to **51 comprehensive test suites** covering all 14 UI primitives, 5 feedback states, 4 navigation regions, 5 auth screens, 8 dashboard views, and all 12 feature workflows with **0 accessibility violations**.
+    - Verified keyboard-first accessibility: visible 2px emerald focus rings, accessible Skip to Main Content link (`#main-content`), accessible names (`aria-label`) on all inputs and icon buttons, and modal/drawer focus trapping with `Escape` key listeners.
+    - Verified touch targets: minimum 44x44px clickable target size on mobile bottom navigation and primary interactive controls.
+  - **Role-Based User Journeys & D04 Invariant Testing (`frontend/src/tests/flows/role-journeys.test.tsx`):**
+    - Added automated journey tests verifying end-to-end task completion and security boundaries across all six Release One roles: Head Teacher, Coaching Director, Assistant Head Teacher, Authorized Staff, Teacher, and Student.
+    - Confirmed strict enforcement of Head Teacher exam publication gate (`PERM-T009`), single active academic year policy (ADR D29), and clerical document deletion restriction (ADR D04).
+  - **Milestone 7 Handover & Integration Contracts:**
+    - Authored `docs/FRONTEND_ARCHITECTURE_AND_M7_INTEGRATION.md` detailing the component hierarchy, App Router structure, and 16 target Django REST API endpoints with expected request/response contracts.
+    - Documented `docs/LOCALIZATION_AND_ACCESSIBILITY_SIGN_OFF.md` with complete audit results and compliance evidence.
+  - **Quality Gates:** 235 Vitest tests passing (100% across 17 test files), 51 axe-core test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
+- **Consequences:** Formally satisfies all acceptance criteria for OCE-103, certifying Milestone 6 (Frontend Development from Scratch) as fully complete and ready for Milestone 7 (Live API Integration and Production Wiring).

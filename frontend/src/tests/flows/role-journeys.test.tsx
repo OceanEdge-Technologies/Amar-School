@@ -1,0 +1,226 @@
+import React from 'react';
+import { describe, it, expect } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { SessionProvider } from '@/lib/session/session-context';
+import { I18nProvider } from '@/lib/i18n/context';
+import {
+  StudentsWorkflow,
+  BatchesWorkflow,
+  AcademicWorkflow,
+  AttendanceWorkflow,
+  LeavesWorkflow,
+  ExamsWorkflow,
+  NotesWorkflow,
+  DocumentsWorkflow,
+  SettingsWorkflow,
+} from '@/components/features';
+import { DashboardView } from '@/components/dashboard/dashboard-view';
+import type { UserRole } from '@/types/roles';
+
+function renderWithContext(
+  ui: React.ReactElement,
+  role: UserRole = 'HEAD_TEACHER',
+  locale: 'bn' | 'en' = 'bn',
+) {
+  return render(
+    <I18nProvider initialLocale={locale}>
+      <SessionProvider initialRole={role}>{ui}</SessionProvider>
+    </I18nProvider>,
+  );
+}
+
+describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
+  describe('Journey 1: Head Teacher (School Admin)', () => {
+    it('enforces Head Teacher exam publication gate (PERM-T009)', () => {
+      renderWithContext(<ExamsWorkflow />, 'HEAD_TEACHER');
+
+      // Head Teacher can see "অনুমোদন ও প্রকাশ" button for exams in PENDING_APPROVAL status
+      const publishButtons = screen.getAllByRole('button', { name: /অনুমোদন ও প্রকাশ/ });
+      expect(publishButtons.length).toBeGreaterThan(0);
+
+      // Click to publish
+      fireEvent.click(publishButtons[0]);
+
+      // Confirmation dialog opens
+      expect(screen.getByText('চূড়ান্ত ফলাফল প্রকাশের অনুমোদন')).toBeInTheDocument();
+
+      // Confirm publication
+      const confirmButton = screen.getByRole('button', { name: 'প্রকাশ নিশ্চিত করুন' });
+      fireEvent.click(confirmButton);
+
+      // Status successfully transitions to PUBLISHED
+      expect(screen.getByText(/ফলাফল সফলভাবে প্রকাশিত হয়েছে/)).toBeInTheDocument();
+    });
+
+    it('enforces single active academic year policy (ADR D29)', () => {
+      renderWithContext(<AcademicWorkflow />, 'HEAD_TEACHER');
+
+      // Find inactive year activate button
+      const activateButtons = screen.getAllByRole('button', { name: /এই বছরটি সক্রিয় করুন/ });
+      expect(activateButtons.length).toBeGreaterThan(0);
+
+      fireEvent.click(activateButtons[0]);
+
+      // Feedback message appears referencing D29 policy
+      expect(
+        screen.getByText(/D29 নীতি অনুসারে.*সক্রিয় শিক্ষাবর্ষ নির্ধারণ করা হয়েছে/),
+      ).toBeInTheDocument();
+
+      // Status indicator reflects active state
+      expect(screen.getAllByText('সক্রিয় শিক্ষাবর্ষ').length).toBeGreaterThan(0);
+    });
+
+    it('allows Head Teacher to permanently delete archival student documents (ADR D04)', () => {
+      renderWithContext(<DocumentsWorkflow />, 'HEAD_TEACHER');
+
+      // Head teacher sees delete buttons
+      const deleteButtons = screen.getAllByRole('button', { name: /নথি মুছুন/ });
+      expect(deleteButtons.length).toBeGreaterThan(0);
+
+      fireEvent.click(deleteButtons[0]);
+
+      // Destructive confirmation dialog opens
+      expect(screen.getByText('শিক্ষার্থী নথি অপসারণ নিশ্চিতকরণ')).toBeInTheDocument();
+      const confirmDelete = screen.getByRole('button', { name: 'স্থায়ীভাবে মুছুন' });
+      fireEvent.click(confirmDelete);
+
+      // Success message appears
+      expect(screen.getByText(/সফলভাবে মুছে ফেলা হয়েছে/)).toBeInTheDocument();
+    });
+  });
+
+  describe('Journey 2: Coaching Director (Coaching Admin)', () => {
+    it('manages coaching batches with seat capacity tracking', () => {
+      renderWithContext(<BatchesWorkflow />, 'COACHING_DIRECTOR');
+
+      // Displays coaching batches
+      expect(screen.getByText('উচ্চতর গণিত স্পেশাল ব্যাচ (সকাল)')).toBeInTheDocument();
+      expect(screen.getAllByText(/আসন পূরণ অনুপাত/).length).toBeGreaterThan(0);
+
+      // Open Add Batch modal
+      const addBatchBtn = screen.getByRole('button', { name: /নতুন ব্যাচ খুলুন/ });
+      fireEvent.click(addBatchBtn);
+
+      expect(screen.getByText('নতুন কোচিং ব্যাচ খুলুন')).toBeInTheDocument();
+    });
+
+    it('accesses institution settings and plan entitlements', () => {
+      renderWithContext(<SettingsWorkflow />, 'COACHING_DIRECTOR');
+
+      expect(screen.getByText('প্রাতিষ্ঠানিক পরিচিতি ও তথ্যাবলি')).toBeInTheDocument();
+      expect(screen.getByText(/স্বয়ংক্রিয় অভিভাবক এসএমএস কোটা/)).toBeInTheDocument();
+
+      // Switch to Entitlements tab
+      const entitlementsTabBtn = screen.getByRole('button', { name: /প্ল্যান ও এআই সুবিধা/ });
+      fireEvent.click(entitlementsTabBtn);
+
+      expect(screen.getByText(/বেসিক প্রাতিষ্ঠানিক সুবিধা/)).toBeInTheDocument();
+    });
+  });
+
+  describe('Journey 3: Assistant Head Teacher', () => {
+    it('reviews and approves leave applications', () => {
+      renderWithContext(<LeavesWorkflow />, 'ASSISTANT_HEAD_TEACHER');
+
+      // Can see approve / reject buttons
+      const approveButtons = screen.getAllByRole('button', { name: /অনুমোদন/ });
+      expect(approveButtons.length).toBeGreaterThan(0);
+
+      fireEvent.click(approveButtons[0]);
+      expect(screen.getByText(/আবেদন অনুমোদিত হয়েছে/)).toBeInTheDocument();
+    });
+
+    it('cannot delete student documents (restricted to Head Teacher per D04)', () => {
+      renderWithContext(<DocumentsWorkflow />, 'ASSISTANT_HEAD_TEACHER');
+
+      // Verify that delete button is NOT present for Assistant Head Teacher
+      const deleteButtons = screen.queryAllByRole('button', { name: /নথি মুছুন/ });
+      expect(deleteButtons).toHaveLength(0);
+    });
+  });
+
+  describe('Journey 4: Authorized Staff', () => {
+    it('can verify documents but cannot delete them', () => {
+      renderWithContext(<DocumentsWorkflow />, 'AUTHORIZED_STAFF');
+
+      // Verify buttons are present for staff
+      const verifyButtons = screen.getAllByRole('button', { name: /যাচাই/ });
+      expect(verifyButtons.length).toBeGreaterThan(0);
+
+      fireEvent.click(verifyButtons[0]);
+      expect(screen.getByText(/সফলভাবে যাচাইকৃত হিসেবে চিহ্নিত হয়েছে/)).toBeInTheDocument();
+
+      // Delete buttons are strictly hidden
+      const deleteButtons = screen.queryAllByRole('button', { name: /নথি মুছুন/ });
+      expect(deleteButtons).toHaveLength(0);
+    });
+
+    it('can enroll new students with validation', () => {
+      renderWithContext(<StudentsWorkflow />, 'AUTHORIZED_STAFF');
+
+      const enrollBtn = screen.getByRole('button', { name: /শিক্ষার্থী ভর্তি/ });
+      fireEvent.click(enrollBtn);
+
+      expect(screen.getByText('নতুন শিক্ষার্থী ভর্তি ও তথ্যভুক্তি')).toBeInTheDocument();
+    });
+  });
+
+  describe('Journey 5: Teacher', () => {
+    it('takes daily attendance and uses Mark All Present bulk action', () => {
+      renderWithContext(<AttendanceWorkflow />, 'TEACHER');
+
+      const markAllPresentBtn = screen.getByRole('button', {
+        name: /সকলকে উপস্থিত চিহ্নিত করুন/,
+      });
+      fireEvent.click(markAllPresentBtn);
+
+      // Verify status buttons updated
+      expect(screen.getAllByRole('radio', { name: 'উপস্থিত' }).length).toBeGreaterThan(0);
+
+      // Submit attendance
+      const submitBtn = screen.getByRole('button', { name: /উপস্থিতি জমা দিন/ });
+      fireEvent.click(submitBtn);
+
+      expect(screen.getByText('উপস্থিতি রেকর্ড নিশ্চিতকরণ')).toBeInTheDocument();
+    });
+
+    it('can enter exam marks but CANNOT publish results (enforces PERM-T009)', () => {
+      renderWithContext(<ExamsWorkflow />, 'TEACHER');
+
+      // Marks entry drawer can be opened
+      const enterMarksButtons = screen.getAllByRole('button', { name: /নম্বর প্রদান/ });
+      expect(enterMarksButtons.length).toBeGreaterThan(0);
+
+      // Publish Results button is strictly hidden for Teachers
+      const publishButtons = screen.queryAllByRole('button', { name: /অনুমোদন ও প্রকাশ/ });
+      expect(publishButtons).toHaveLength(0);
+    });
+
+    it('can upload study notes and handouts', () => {
+      renderWithContext(<NotesWorkflow />, 'TEACHER');
+
+      const uploadBtn = screen.getByRole('button', { name: /নোট আপলোড/ });
+      expect(uploadBtn).toBeInTheDocument();
+      fireEvent.click(uploadBtn);
+
+      expect(screen.getByText('ক্লাস নোট বা সহায়ক উপাদান আপলোড')).toBeInTheDocument();
+    });
+  });
+
+  describe('Journey 6: Student', () => {
+    it('views personal routine and attendance summary on dashboard', () => {
+      renderWithContext(<DashboardView />, 'STUDENT');
+
+      expect(screen.getByText('আজকের ক্লাস রুটিন')).toBeInTheDocument();
+      expect(screen.getByText('সাম্প্রতিক পরীক্ষার ফলাফল')).toBeInTheDocument();
+    });
+
+    it('cannot access administrative settings or modification controls', () => {
+      renderWithContext(<SettingsWorkflow />, 'STUDENT');
+
+      // Save button is not present for students
+      const saveBtn = screen.queryByRole('button', { name: /সংরক্ষণ/ });
+      expect(saveBtn).not.toBeInTheDocument();
+    });
+  });
+});

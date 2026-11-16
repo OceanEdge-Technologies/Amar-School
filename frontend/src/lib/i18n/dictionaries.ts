@@ -231,6 +231,105 @@ export interface Dictionary {
     stateError: string;
     stateSwitcherTitle: string;
   };
+  features: {
+    students: {
+      title: string;
+      description: string;
+      enrollStudent: string;
+      studentDirectory: string;
+      studentDetails: string;
+      rollNumber: string;
+      guardianPhone: string;
+    };
+    teachers: {
+      title: string;
+      description: string;
+      addTeacher: string;
+      designation: string;
+      subjects: string;
+      workload: string;
+    };
+    classes: {
+      title: string;
+      description: string;
+      addClass: string;
+      sections: string;
+      roomNumber: string;
+      classTeacher: string;
+    };
+    batches: {
+      title: string;
+      description: string;
+      createBatch: string;
+      capacity: string;
+      schedule: string;
+      leadInstructor: string;
+    };
+    academic: {
+      title: string;
+      description: string;
+      academicYears: string;
+      holidays: string;
+      activeYearNotice: string;
+      addAcademicYear: string;
+    };
+    attendance: {
+      title: string;
+      description: string;
+      markAllPresent: string;
+      submitAttendance: string;
+      confirmSubmit: string;
+      smsAlertNotice: string;
+    };
+    leaves: {
+      title: string;
+      description: string;
+      applyLeave: string;
+      pendingTab: string;
+      historyTab: string;
+      approve: string;
+      reject: string;
+    };
+    exams: {
+      title: string;
+      description: string;
+      createExam: string;
+      enterMarks: string;
+      publishResults: string;
+      publishApprovalGate: string;
+      draftOnlyNotice: string;
+    };
+    notes: {
+      title: string;
+      description: string;
+      uploadHandout: string;
+      downloadFile: string;
+      fileSize: string;
+    };
+    documents: {
+      title: string;
+      description: string;
+      uploadDocument: string;
+      verifyDocument: string;
+      restrictedDeleteNotice: string;
+    };
+    reports: {
+      title: string;
+      description: string;
+      attendanceAnalytics: string;
+      gradeDistribution: string;
+      exportPdf: string;
+      exportExcel: string;
+    };
+    settings: {
+      title: string;
+      description: string;
+      institutionProfile: string;
+      smsQuota: string;
+      planEntitlements: string;
+      saveChanges: string;
+    };
+  };
 }
 
 export const dictionaries: Record<Locale, Dictionary> = {
@@ -465,6 +564,108 @@ export const dictionaries: Record<Locale, Dictionary> = {
       stateEmpty: 'খালি অবস্থা',
       stateError: 'ত্রুটি অবস্থা',
       stateSwitcherTitle: 'ড্যাশবোর্ড ইউআই অবস্থা পরীক্ষা (M6 Review Harness)',
+    },
+    features: {
+      students: {
+        title: 'শিক্ষার্থী ব্যবস্থাপনা',
+        description: 'শিক্ষার্থী তালিকা, নতুন ভর্তি এবং বিস্তারিত তথ্য ও নথিপত্র',
+        enrollStudent: 'নতুন শিক্ষার্থী ভর্তি',
+        studentDirectory: 'শিক্ষার্থী তালিকা',
+        studentDetails: 'শিক্ষার্থীর বিস্তারিত প্রোফাইল',
+        rollNumber: 'রোল নম্বর',
+        guardianPhone: 'অভিভাবকের মোবাইল নম্বর',
+      },
+      teachers: {
+        title: 'শিক্ষক ও অনুষদ ব্যবস্থাপনা',
+        description: 'শিক্ষকদের পদবি, দায়িত্বপ্রাপ্ত বিষয় ও ক্লাসের তালিকা',
+        addTeacher: 'নতুন শিক্ষক যুক্ত করুন',
+        designation: 'পদবি',
+        subjects: 'দায়িত্বপ্রাপ্ত বিষয়সমূহ',
+        workload: 'সাপ্তাহিক ক্লাসের চাপ',
+      },
+      classes: {
+        title: 'শ্রেণি ও শাখা ব্যবস্থাপনা',
+        description: 'বিদ্যালয়ের শ্রেণি, শাখা, কক্ষ নম্বর ও শ্রেণি শিক্ষক পরিচালনা',
+        addClass: 'নতুন শ্রেণি যুক্ত করুন',
+        sections: 'শাখা তালিকা',
+        roomNumber: 'কক্ষ নম্বর',
+        classTeacher: 'শ্রেণি শিক্ষক',
+      },
+      batches: {
+        title: 'কোচিং ব্যাচ ব্যবস্থাপনা',
+        description: 'কোচিং সেন্টারের বিষয়ভিত্তিক ব্যাচ, সময়সূচি ও আসন বণ্টন',
+        createBatch: 'নতুন ব্যাচ তৈরি করুন',
+        capacity: 'আসন ধারণক্ষমতা',
+        schedule: 'সাপ্তাহিক রুটিন',
+        leadInstructor: 'প্রধান প্রশিক্ষক',
+      },
+      academic: {
+        title: 'শিক্ষাবর্ষ ও ছুটির ক্যালেন্ডার',
+        description: 'সক্রিয় শিক্ষাবর্ষ নির্ধারণ (D29 নীতি) এবং সরকারি ও প্রাতিষ্ঠানিক ছুটির দিন',
+        academicYears: 'শিক্ষাবর্ষ সমূহ',
+        holidays: 'ছুটির তালিকা',
+        activeYearNotice:
+          'একক সক্রিয় শিক্ষাবর্ষ নীতি: একটি শিক্ষাবর্ষ সক্রিয় করলে অন্যান্য সকল বর্ষ নিষ্ক্রিয় হবে।',
+        addAcademicYear: 'নতুন শিক্ষাবর্ষ যুক্ত করুন',
+      },
+      attendance: {
+        title: 'দৈনিক উপস্থিতি খাতা',
+        description: 'শ্রেণিভিত্তিক ডিজিটাল উপস্থিতি গ্রহণ ও স্বয়ংক্রিয় অভিভাবক সতর্কবার্তা',
+        markAllPresent: 'সবাইকে উপস্থিত চিহ্নিত করুন',
+        submitAttendance: 'উপস্থিতি নিশ্চিত করুন',
+        confirmSubmit: 'উপস্থিতি সাবমিট নিশ্চিতকরণ',
+        smsAlertNotice: 'অনুপস্থিত শিক্ষার্থীদের অভিভাবকদের মোবাইলে স্বয়ংক্রিয় এসএমএস অ্যালার্ট চলে যাবে।',
+      },
+      leaves: {
+        title: 'ছুটির আবেদন ও অনুমোদন',
+        description: 'শিক্ষক ও শিক্ষার্থীদের ছুটির আবেদন গ্রহণ ও প্রাতিষ্ঠানিক পর্যালোচনা',
+        applyLeave: 'ছুটির জন্য আবেদন করুন',
+        pendingTab: 'অপেক্ষমাণ আবেদন',
+        historyTab: 'পূর্ববর্তী ছুটির ইতিহাস',
+        approve: 'অনুমোদন দিন',
+        reject: 'প্রত্যাখ্যান করুন',
+      },
+      exams: {
+        title: 'পরীক্ষা ও ফলাফল প্রকাশনা',
+        description: 'পরীক্ষার সময়সূচি তৈরি, নম্বর এন্ট্রি এবং ফলাফল প্রকাশ অনুমোদন (PERM-T009)',
+        createExam: 'নতুন পরীক্ষা নির্ধারণ করুন',
+        enterMarks: 'নম্বর এন্ট্রি ও ড্রাফট সংরক্ষণ',
+        publishResults: 'ফলাফল প্রকাশ করুন',
+        publishApprovalGate:
+          'প্রধান শিক্ষক / কোচিং পরিচালকের অনুমোদন ব্যতীত ফলাফল সাধারণ শিক্ষার্থীদের নিকট প্রকাশ করা যাবে না।',
+        draftOnlyNotice: 'শিক্ষকগণ শুধুমাত্র ড্রাফট হিসেবে নম্বর এন্ট্রি ও হালনাগাদ করতে পারেন।',
+      },
+      notes: {
+        title: 'শ্রেণি নোট ও সহায়ক উপকরণ',
+        description: 'শিক্ষকদের প্রণীত লেকচার শিট, হ্যান্ডআউট ও ডিজিটাল সহায়ক সামগ্রী',
+        uploadHandout: 'নোট বা হ্যান্ডআউট আপলোড করুন',
+        downloadFile: 'ফাইল ডাউনলোড করুন',
+        fileSize: 'ফাইলের আকার',
+      },
+      documents: {
+        title: 'সংরক্ষিত শিক্ষার্থী নথিপত্র',
+        description: 'জন্মনিবন্ধন, প্রশংসাপত্র, টিসি ও জাতীয় পরিচয়পত্রের ডিজিটাল মহাফেজখানা',
+        uploadDocument: 'নথি আপলোড করুন',
+        verifyDocument: 'নথি যাচাই সম্পন্ন করুন',
+        restrictedDeleteNotice:
+          'নিরাপত্তা নীতিমালা (D04): শুধুমাত্র প্রতিষ্ঠান প্রধান স্থায়ীভাবে নথি মুছে ফেলতে পারেন।',
+      },
+      reports: {
+        title: 'প্রাতিষ্ঠানিক প্রতিবেদন ও বিশ্লেষণ',
+        description: 'উপস্থিতি প্রবণতা, ফলাফল বিশ্লেষণ ও প্রশাসনিক রিপোর্ট ডাউনলোড',
+        attendanceAnalytics: 'মাসিক উপস্থিতি পরিসংখ্যান',
+        gradeDistribution: 'গ্রেডভিত্তিক ফলাফল বণ্টন',
+        exportPdf: 'পিডিএফ রিপোর্ট ডাউনলোড',
+        exportExcel: 'এক্সেল রিপোর্ট ডাউনলোড',
+      },
+      settings: {
+        title: 'প্রতিষ্ঠান সেটিংস ও সাবস্ক্রিপশন',
+        description: 'প্রাতিষ্ঠানিক প্রোফাইল, এসএমএস গেটওয়ে কোটা এবং রিলিজ ওয়ান প্যাকেজ সুবিধা',
+        institutionProfile: 'প্রাতিষ্ঠানিক প্রোফাইল তথ্য',
+        smsQuota: 'এসএমএস গেটওয়ে ব্যালেন্স',
+        planEntitlements: 'প্যাকেজ এনটাইটেলমেন্ট (বেসিক বনাম প্রিমিয়াম এআই)',
+        saveChanges: 'পরিবর্তনসমূহ সংরক্ষণ করুন',
+      },
     },
   },
   en: {
@@ -702,6 +903,109 @@ export const dictionaries: Record<Locale, Dictionary> = {
       stateEmpty: 'Empty State',
       stateError: 'Error State',
       stateSwitcherTitle: 'Dashboard UI State Simulator (M6 Harness)',
+    },
+    features: {
+      students: {
+        title: 'Student Management',
+        description: 'Student directory, admissions, detailed profiles and archival records',
+        enrollStudent: 'Enroll New Student',
+        studentDirectory: 'Student Directory',
+        studentDetails: 'Student Detailed Profile',
+        rollNumber: 'Roll Number',
+        guardianPhone: 'Guardian Phone Number',
+      },
+      teachers: {
+        title: 'Faculty & Teachers',
+        description: 'Teacher designations, assigned subjects, and teaching workload',
+        addTeacher: 'Add New Teacher',
+        designation: 'Designation',
+        subjects: 'Assigned Subjects',
+        workload: 'Weekly Class Load',
+      },
+      classes: {
+        title: 'Classes & Sections',
+        description: 'School grades, sections, room numbers and assigned class teachers',
+        addClass: 'Add New Class',
+        sections: 'Sections List',
+        roomNumber: 'Room Number',
+        classTeacher: 'Class Teacher',
+      },
+      batches: {
+        title: 'Coaching Batches',
+        description: 'Coaching center subject batches, schedules, and seat capacity',
+        createBatch: 'Create New Batch',
+        capacity: 'Seat Capacity',
+        schedule: 'Weekly Schedule',
+        leadInstructor: 'Lead Instructor',
+      },
+      academic: {
+        title: 'Academic Calendar & Holidays',
+        description: 'Active academic year policy (D29) and national/institutional holidays',
+        academicYears: 'Academic Years',
+        holidays: 'Holiday Calendar',
+        activeYearNotice:
+          'Single Active Year Policy: Activating an academic year deactivates all others automatically.',
+        addAcademicYear: 'Add Academic Year',
+      },
+      attendance: {
+        title: 'Daily Attendance Roster',
+        description: 'Class-based digital attendance recording with automated guardian SMS alerts',
+        markAllPresent: 'Mark All Present',
+        submitAttendance: 'Submit Attendance',
+        confirmSubmit: 'Confirm Attendance Submission',
+        smsAlertNotice: 'Automated SMS alerts will be dispatched to guardians of absent students.',
+      },
+      leaves: {
+        title: 'Leave Applications & Approvals',
+        description: 'Teacher and student leave requests with institutional review workflows',
+        applyLeave: 'Apply for Leave',
+        pendingTab: 'Pending Applications',
+        historyTab: 'Leave History & Archive',
+        approve: 'Approve',
+        reject: 'Reject',
+      },
+      exams: {
+        title: 'Examinations & Result Publishing',
+        description:
+          'Exam scheduling, marks drafting, and Head Teacher publication approval gate (PERM-T009)',
+        createExam: 'Schedule New Exam',
+        enterMarks: 'Enter Marks (Draft)',
+        publishResults: 'Publish Results',
+        publishApprovalGate:
+          'Results cannot be published to students without explicit Head Teacher or Coaching Director approval.',
+        draftOnlyNotice: 'Teachers enter and update marks as draft only.',
+      },
+      notes: {
+        title: 'Class Handouts & Study Materials',
+        description: 'Teacher-uploaded lecture notes, handouts, and digital study aids',
+        uploadHandout: 'Upload Note / Handout',
+        downloadFile: 'Download File',
+        fileSize: 'File Size',
+      },
+      documents: {
+        title: 'Student Document Archive',
+        description: 'Birth certificates, transfer certificates, transcripts, and NID repository',
+        uploadDocument: 'Upload Document',
+        verifyDocument: 'Verify Document',
+        restrictedDeleteNotice:
+          'Security Policy (D04): Only the Head Teacher can permanently delete archival documents.',
+      },
+      reports: {
+        title: 'Institutional Reports & Analytics',
+        description: 'Attendance trend analysis, grade distribution, and document export',
+        attendanceAnalytics: 'Monthly Attendance Analytics',
+        gradeDistribution: 'Grade Distribution Breakdown',
+        exportPdf: 'Download PDF Report',
+        exportExcel: 'Download Excel Report',
+      },
+      settings: {
+        title: 'Settings & Plan Entitlements',
+        description: 'Institution profile, SMS gateway balance, and Release One plan entitlements',
+        institutionProfile: 'Institution Profile Information',
+        smsQuota: 'SMS Gateway Balance',
+        planEntitlements: 'Package Entitlements (Basic vs Premium AI)',
+        saveChanges: 'Save Changes',
+      },
     },
   },
 };
