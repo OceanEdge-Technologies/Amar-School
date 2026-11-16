@@ -102,6 +102,7 @@ export function SettingsWorkflow() {
                     </label>
                     <Input
                       value={profile.nameBn}
+                      aria-label={isBn ? 'প্রতিষ্ঠানের নাম (বাংলায়)' : 'Institution Name (Bangla)'}
                       onChange={(e) => setProfile((prev) => ({ ...prev, nameBn: e.target.value }))}
                       disabled={!canEdit}
                     />
@@ -113,6 +114,7 @@ export function SettingsWorkflow() {
                     </label>
                     <Input
                       value={profile.nameEn}
+                      aria-label={isBn ? 'প্রতিষ্ঠানের নাম (ইংরেজিতে)' : 'Institution Name (English)'}
                       onChange={(e) => setProfile((prev) => ({ ...prev, nameEn: e.target.value }))}
                       disabled={!canEdit}
                     />
@@ -126,6 +128,7 @@ export function SettingsWorkflow() {
                     </label>
                     <Input
                       value={profile.eiinOrRegNo}
+                      aria-label={isBn ? 'EIIN বা নিবন্ধন নম্বর' : 'EIIN or Registration Number'}
                       onChange={(e) =>
                         setProfile((prev) => ({ ...prev, eiinOrRegNo: e.target.value }))
                       }
@@ -139,6 +142,7 @@ export function SettingsWorkflow() {
                     </label>
                     <Input
                       value={profile.phone}
+                      aria-label={isBn ? 'মোবাইল নম্বর' : 'Official Phone'}
                       onChange={(e) => setProfile((prev) => ({ ...prev, phone: e.target.value }))}
                       disabled={!canEdit}
                     />
@@ -150,6 +154,7 @@ export function SettingsWorkflow() {
                     </label>
                     <Input
                       value={profile.email}
+                      aria-label={isBn ? 'ইমেইল ঠিকানা' : 'Official Email'}
                       onChange={(e) => setProfile((prev) => ({ ...prev, email: e.target.value }))}
                       disabled={!canEdit}
                     />
@@ -162,6 +167,7 @@ export function SettingsWorkflow() {
                   </label>
                   <Input
                     value={profile.addressBn}
+                    aria-label={isBn ? 'প্রতিষ্ঠানের ঠিকানা' : 'Address'}
                     onChange={(e) => setProfile((prev) => ({ ...prev, addressBn: e.target.value }))}
                     disabled={!canEdit}
                   />

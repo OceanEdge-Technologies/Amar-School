@@ -60,6 +60,7 @@ export function ReportsWorkflow() {
               </label>
               <Select
                 value={academicYear}
+                aria-label={isBn ? 'শিক্ষাবর্ষ নির্বাচন' : 'Select Academic Year'}
                 onChange={(e) => setAcademicYear(e.target.value)}
                 options={[
                   { value: '2026', label: isBn ? '২০২৬ শিক্ষাবর্ষ' : 'Year 2026' },
@@ -74,6 +75,7 @@ export function ReportsWorkflow() {
               </label>
               <Select
                 value={term}
+                aria-label={isBn ? 'পরীক্ষা টার্ম নির্বাচন' : 'Select Exam Term'}
                 onChange={(e) => setTerm(e.target.value)}
                 options={[
                   { value: 'TERM_1', label: isBn ? '১ম সাময়িক মূল্যায়ন' : '1st Term Evaluation' },
