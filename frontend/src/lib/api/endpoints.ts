@@ -178,12 +178,26 @@ export const API_ENDPOINTS = {
     module: 'M5_ACADEMIC',
     description: 'Activate specific academic year and deactivate previous active year',
   },
+  ACADEMIC_YEAR_ARCHIVE: {
+    path: '/academic-years/:id/archive/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Archive academic year and set inactive',
+  },
   CLASSES_GRADES_BATCHES: {
     path: '/classes/',
     method: 'GET',
     status: 'VERIFIED_AVAILABLE',
     module: 'M5_ACADEMIC',
     description: 'List or create classes/grades or coaching batches for active year',
+  },
+  CLASS_ARCHIVE: {
+    path: '/classes/:id/archive/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Archive class or coaching batch',
   },
   HOLIDAYS: {
     path: '/holidays/',
@@ -192,6 +206,13 @@ export const API_ENDPOINTS = {
     module: 'M5_ACADEMIC',
     description: 'List or register institution and national holidays',
   },
+  HOLIDAY_DETAIL: {
+    path: '/holidays/:id/',
+    method: 'DELETE',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Delete or retrieve institution holiday',
+  },
   ENROLLMENTS: {
     path: '/enrollments/',
     method: 'GET',
@@ -199,12 +220,26 @@ export const API_ENDPOINTS = {
     module: 'M5_ACADEMIC',
     description: 'List student enrollments or enroll student into a class/batch',
   },
+  ENROLLMENT_PROMOTE: {
+    path: '/enrollments/:id/promote/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Promote individual student to target class and academic year',
+  },
   ENROLLMENTS_BULK_PROMOTE: {
     path: '/enrollments/bulk-promote/',
     method: 'POST',
     status: 'VERIFIED_AVAILABLE',
     module: 'M5_ACADEMIC',
     description: 'Bulk promote students across academic years preserving historical records',
+  },
+  ENROLLMENT_WITHDRAW: {
+    path: '/enrollments/:id/withdraw/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Mark student enrollment as withdrawn',
   },
 
   // ============================================================================
