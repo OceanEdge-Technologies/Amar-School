@@ -3,6 +3,7 @@
 import React from 'react';
 import { RouteShell } from '@/components/layout/route-shell';
 import { useI18n } from '@/lib/i18n/context';
+import { LeavesWorkflow } from '@/components/features/leaves-workflow';
 
 export default function LeavesPage() {
   const { dict, locale } = useI18n();
@@ -16,6 +17,9 @@ export default function LeavesPage() {
         { label: isBn ? 'ড্যাশবোর্ড' : 'Dashboard', href: '/dashboard' },
         { label: dict.navigation.leave },
       ]}
-    />
+      actions={null}
+    >
+      <LeavesWorkflow />
+    </RouteShell>
   );
 }

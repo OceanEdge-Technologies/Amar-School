@@ -3,6 +3,7 @@
 import React from 'react';
 import { RouteShell } from '@/components/layout/route-shell';
 import { useI18n } from '@/lib/i18n/context';
+import { AttendanceWorkflow } from '@/components/features/attendance-workflow';
 
 export default function AttendancePage() {
   const { dict, locale } = useI18n();
@@ -16,6 +17,9 @@ export default function AttendancePage() {
         { label: isBn ? 'ড্যাশবোর্ড' : 'Dashboard', href: '/dashboard' },
         { label: dict.navigation.attendance },
       ]}
-    />
+      actions={null}
+    >
+      <AttendanceWorkflow />
+    </RouteShell>
   );
 }

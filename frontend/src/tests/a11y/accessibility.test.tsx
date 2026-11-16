@@ -78,6 +78,7 @@ import {
   RegistrationPending,
   AuthShowcase,
 } from '@/components/auth';
+import { FeaturesShowcase, StudentsWorkflow, AttendanceWorkflow } from '@/components/features';
 import { I18nProvider } from '@/lib/i18n/context';
 import { ToastProvider } from '@/components/ui/toast';
 
@@ -545,6 +546,42 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
       <I18nProvider initialLocale="bn">
         <SessionProvider initialRole="HEAD_TEACHER">
           <DashboardShowcase />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('StudentsWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <StudentsWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('AttendanceWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <AttendanceWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('FeaturesShowcase component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <FeaturesShowcase />
         </SessionProvider>
       </I18nProvider>,
     );

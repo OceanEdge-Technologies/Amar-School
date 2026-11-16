@@ -62,6 +62,7 @@
 | **D35**     | OCE-99       | Authentication, OTP Verification, and Registration Approval UI Architecture                                   | Approved               | 2026-11-16    |
 | **D36**     | OCE-100      | Role-Based Navigation, D04 Scoping Matrix, and Route Shell Architecture                                       | Approved               | 2026-11-16    |
 | **D37**     | OCE-101      | Role-Specific Dashboards, Overview Experiences, and High-Fidelity Overview Architecture                       | Approved               | 2026-11-16    |
+| **D38**     | OCE-102      | Release One Feature Screens and Workflows Architecture                                                        | Approved               | 2026-11-16    |
 
 ---
 
@@ -440,3 +441,25 @@
   - **Interactive Review Simulator (`DashboardShowcase`):** Embedded on the home page (`frontend/src/app/page.tsx`), providing one-click role switching and UI state toggling (`Loaded`, `Skeleton`, `Empty`, `Error`) for live review and automated verification.
   - **Quality Gates:** 170 Vitest tests passing (100%), 38 automated axe-core accessibility test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier formatted, and successful Next.js 15 production static builds (22 static pages generated).
 - **Consequences:** Completes Milestone 6.5 (OCE-101), delivering the canonical dashboard foundation across all roles and setting the stage for Milestone 6.6 (OCE-102) feature screens and workflows.
+
+### D38 & OCE-102: Release One Feature Screens and Workflows Architecture
+
+- **Context:** Milestone 6.6 and OCE-102 mandate building the remaining approved frontend screens and user flows for Release One across all twelve core modules: institution setup, academic years, classes/batches, students, teachers, attendance, leave, exams/results, notes, documents, analytics/reports, and settings/entitlements. Every feature must function as an end-to-end operational task adhering to D01–D11, D02/D04, D29, PRD Addendum v1.1, and DEC-04 boundaries (deferred fees, notices, and guardian portal scope). Workflows must reuse shared primitives, provide practical search/filter/sort, accessible status indicators, review/confirmation dialogs for consequential actions, and maintain strict fixture isolation until Milestone 7 backend wiring.
+- **Decision:**
+  - **12 End-to-End Feature Workflows (`frontend/src/components/features/`):**
+    - `StudentsWorkflow` (`/students`): Student directory with search, class filter, status filter, enroll modal with validation and optimistic add, and student details drawer with status toggle.
+    - `TeachersWorkflow` (`/teachers`): Faculty directory with search by name/subject/phone, role filter, Add Teacher modal (scoped to Head Teacher and Assistant Head Teacher per D04), and Teacher profile drawer.
+    - `ClassesWorkflow` (`/classes`): Formal school class and section cards, grade levels, student counts, room numbers, class teachers, and Add Class modal.
+    - `BatchesWorkflow` (`/batches`): Coaching batch roster, schedule, capacity progress bars, seat occupancy percentages, and Add Batch modal (for Coaching Director).
+    - `AcademicWorkflow` (`/academic`): Dual-tab interface supporting ADR D29 single active academic year policy (activating a year deactivates other years) and Holiday calendar with date range and category badges.
+    - `AttendanceWorkflow` (`/attendance`): Daily class attendance roster, date picker, class selector, 4-way status toggle (`PRESENT`, `ABSENT`, `LATE`, `LEAVE`), summary metrics bar, "Mark All Present" bulk action, and "Submit Attendance" consequential action with confirmation dialog and automated guardian SMS alert queue confirmation.
+    - `LeavesWorkflow` (`/leaves`): Leave application system with Pending Applications and History tabs, "Apply for Leave" modal, and role-scoped "Approve" / "Reject" decision actions with state transitions.
+    - `ExamsWorkflow` (`/exams`): Exam scheduling and results publication with status badges (`SCHEDULED`, `MARKS_PENDING`, `PENDING_APPROVAL`, `PUBLISHED`), marks entry drawer with live letter grade calculation, draft submission, and Head Teacher publication approval gate enforcing `PERM-T009`.
+    - `NotesWorkflow` (`/notes`): Subject handouts and study material repository with search and subject filter, simulated file download with counter update, and Upload Material modal.
+    - `DocumentsWorkflow` (`/documents`): Restricted student document archive (birth certificates, TC, transcripts, NID) enforcing D04 clerical scope: Staff and Head Teacher upload/verify, Head Teacher alone permanently deletes with destructive confirmation modal.
+    - `ReportsWorkflow` (`/reports`): Academic analytics and institutional reporting with monthly attendance trend bars, grade distribution breakdown, and PDF / Excel simulated export.
+    - `SettingsWorkflow` (`/settings`): General institution profile form (editable by Head Teacher / Coaching Director), active academic year and SMS gateway quota indicators, and Release One Plan Matrix comparing Basic Plan vs Premium AI Plan (per D04 Section 9) with explicit DEC-04 boundary confirmation.
+  - **Interactive Simulator & Landing Showcase (`FeaturesShowcase`):** Embedded on the home page (`frontend/src/app/page.tsx`), providing 12-module pill navigation and interactive role switching across all six roles for end-to-end review.
+  - **Next.js 15 Integration:** All 12 routes in `frontend/src/app/(dashboard)/` mount their respective workflows inside `RouteShell` with breadcrumbs, role badges, and accessible headings.
+  - **Quality & Accessibility Gates:** 191 Vitest unit and integration tests passing (100%), 41 automated axe-core accessibility test suites passing with 0 violations (WCAG 2.2 AA compliant), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
+- **Consequences:** Completes Milestone 6.6 (OCE-102), concluding all feature UI and interactive workflow requirements for Milestone 6 before Milestone 7 live API integration.
