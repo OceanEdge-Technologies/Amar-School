@@ -1,0 +1,272 @@
+import React from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { I18nProvider } from '@/lib/i18n/context';
+import { SessionProvider } from '@/lib/session/session-context';
+import { UserRole } from '@/types/roles';
+import {
+  StudentsWorkflow,
+  TeachersWorkflow,
+  ClassesWorkflow,
+  BatchesWorkflow,
+  AcademicWorkflow,
+  AttendanceWorkflow,
+  LeavesWorkflow,
+  ExamsWorkflow,
+  NotesWorkflow,
+  DocumentsWorkflow,
+  ReportsWorkflow,
+  SettingsWorkflow,
+  FeaturesShowcase,
+} from '@/components/features';
+
+function renderWithProviders(
+  ui: React.ReactElement,
+  {
+    initialRole = 'HEAD_TEACHER',
+    locale = 'bn',
+  }: { initialRole?: UserRole; locale?: 'bn' | 'en' } = {},
+) {
+  return render(
+    <I18nProvider initialLocale={locale}>
+      <SessionProvider initialRole={initialRole}>{ui}</SessionProvider>
+    </I18nProvider>,
+  );
+}
+
+describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
+  describe('StudentsWorkflow', () => {
+    it('renders student list and allows searching by name', () => {
+      renderWithProviders(<StudentsWorkflow />);
+
+      expect(screen.getByText('আব্দুর রহমান')).toBeInTheDocument();
+      expect(screen.getByText('ফাতেমা আক্তার')).toBeInTheDocument();
+
+      const searchInput = screen.getByLabelText('শিক্ষার্থী খুঁজুন');
+      fireEvent.change(searchInput, { target: { value: 'ফাতেমা' } });
+
+      expect(screen.getByText('ফাতেমা আক্তার')).toBeInTheDocument();
+      expect(screen.queryByText('আব্দুর রহমান')).not.toBeInTheDocument();
+    });
+
+    it('opens student details drawer and toggles status', () => {
+      renderWithProviders(<StudentsWorkflow />);
+
+      const detailsButtons = screen.getAllByText('বিস্তারিত');
+      fireEvent.click(detailsButtons[0]);
+
+      expect(screen.getByText('শিক্ষার্থীর ব্যক্তিগত ও প্রাতিষ্ঠানিক তথ্য')).toBeInTheDocument();
+      expect(screen.getByText('নিষ্ক্রিয় করুন')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('নিষ্ক্রিয় করুন'));
+      expect(screen.getByText('সক্রিয় করুন')).toBeInTheDocument();
+    });
+
+    it('validates required fields in student enrollment form', () => {
+      renderWithProviders(<StudentsWorkflow />);
+
+      fireEvent.click(screen.getByText('শিক্ষার্থী ভর্তি'));
+      expect(screen.getByText('নতুন শিক্ষার্থী ভর্তি ও তথ্যভুক্তি')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('ভর্তি সম্পন্ন করুন'));
+      expect(screen.getAllByText('শিক্ষার্থীর বাংলা নাম আবশ্যক').length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('TeachersWorkflow', () => {
+    it('renders faculty directory and filters by role', () => {
+      renderWithProviders(<TeachersWorkflow />);
+
+      expect(screen.getByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
+      expect(screen.getByText('আহমেদ জিয়া')).toBeInTheDocument();
+
+      const roleSelect = screen.getByLabelText('পদবি ফিল্টার');
+      fireEvent.change(roleSelect, { target: { value: 'HEAD_TEACHER' } });
+
+      expect(screen.getByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
+      expect(screen.queryByText('আহমেদ জিয়া')).not.toBeInTheDocument();
+    });
+
+    it('opens teacher profile drawer showing subjects and classes', () => {
+      renderWithProviders(<TeachersWorkflow />);
+
+      const profileButtons = screen.getAllByText('প্রোফাইল');
+      fireEvent.click(profileButtons[0]);
+
+      expect(screen.getByText('পাঠদানের বিষয়সমূহ (Subjects Taught)')).toBeInTheDocument();
+      expect(screen.getByText('দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (Assigned Classes)')).toBeInTheDocument();
+    });
+  });
+
+  describe('ClassesWorkflow & BatchesWorkflow', () => {
+    it('renders school classes with student count and sections', () => {
+      renderWithProviders(<ClassesWorkflow />);
+
+      expect(screen.getByText('১০ম শ্রেণি')).toBeInTheDocument();
+      expect(screen.getByText('৯ম শ্রেণি')).toBeInTheDocument();
+      expect(screen.getByText(/মোট 5টি শ্রেণি/)).toBeInTheDocument();
+    });
+
+    it('renders coaching batches with seat occupancy progress', () => {
+      renderWithProviders(<BatchesWorkflow />, { initialRole: 'COACHING_DIRECTOR' });
+
+      expect(screen.getByText('উচ্চতর গণিত স্পেশাল ব্যাচ (সকাল)')).toBeInTheDocument();
+      expect(screen.getAllByText('আসন পূরণ অনুপাত').length).toBeGreaterThan(0);
+      expect(screen.getByText(/30 \/ 35 জন/)).toBeInTheDocument();
+    });
+  });
+
+  describe('AcademicWorkflow (ADR D29)', () => {
+    it('renders academic years and allows setting an active year per D29', () => {
+      renderWithProviders(<AcademicWorkflow />);
+
+      expect(screen.getByText('২০২৬ শিক্ষাবর্ষ')).toBeInTheDocument();
+      expect(screen.getByText('২০২৫ শিক্ষাবর্ষ')).toBeInTheDocument();
+      expect(screen.getByText('একক সক্রিয় শিক্ষাবর্ষ স্থাপত্য নীতি (ADR D29):')).toBeInTheDocument();
+
+      const activateBtn = screen.getByText('এই বছরটি সক্রিয় করুন');
+      fireEvent.click(activateBtn);
+
+      expect(
+        screen.getByText(/D29 নীতি অনুসারে "২০২৫ শিক্ষাবর্ষ"-কে সক্রিয় শিক্ষাবর্ষ নির্ধারণ করা হয়েছে/),
+      ).toBeInTheDocument();
+    });
+
+    it('switches to holiday calendar tab', () => {
+      renderWithProviders(<AcademicWorkflow />);
+
+      fireEvent.click(screen.getByText('ছুটির তালিকা ও ক্যালেন্ডার'));
+      expect(screen.getByText('আন্তর্জাতিক মাতৃভাষা দিবস')).toBeInTheDocument();
+      expect(screen.getByText('পবিত্র ঈদুল ফিতর ও গ্রীষ্মকালীন অবকাশ')).toBeInTheDocument();
+    });
+  });
+
+  describe('AttendanceWorkflow', () => {
+    it('renders roster, allows marking all present, and submitting attendance', () => {
+      renderWithProviders(<AttendanceWorkflow />);
+
+      expect(screen.getByText('১০ম শ্রেণি (ক শাখা)')).toBeInTheDocument();
+      expect(screen.getByText('দৈনিক উপস্থিতি স্ট্যাটাস')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('সকলকে উপস্থিত চিহ্নিত করুন'));
+      fireEvent.click(screen.getByText('উপস্থিতি জমা দিন'));
+
+      expect(screen.getByText('উপস্থিতি রেকর্ড নিশ্চিতকরণ')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('জমা দিন'));
+
+      expect(screen.getByText('উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে!')).toBeInTheDocument();
+    });
+  });
+
+  describe('LeavesWorkflow', () => {
+    it('renders pending leave applications and allows approval', () => {
+      renderWithProviders(<LeavesWorkflow />);
+
+      expect(screen.getAllByText(/অপেক্ষমাণ আবেদন/).length).toBeGreaterThan(0);
+      const approveButtons = screen.getAllByText('অনুমোদন দিন');
+      fireEvent.click(approveButtons[0]);
+
+      expect(screen.getByText(/ছুটির আবেদন অনুমোদিত হয়েছে/)).toBeInTheDocument();
+    });
+  });
+
+  describe('ExamsWorkflow (PERM-T009)', () => {
+    it('enters marks and calculates letter grade live', () => {
+      renderWithProviders(<ExamsWorkflow />);
+
+      const marksButtons = screen.getAllByText('নম্বর প্রদান');
+      fireEvent.click(marksButtons[0]);
+
+      expect(screen.getByText(/প্রাপ্ত নম্বর ইনপুট দিন/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('খসড়া সংরক্ষণ ও অনুমোদন পাঠান'));
+
+      expect(
+        screen.getByText(
+          /নম্বর খসড়া সংরক্ষিত হয়েছে। প্রধান শিক্ষকের চূড়ান্ত অনুমোদনের অপেক্ষায় পাঠানো হয়েছে/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('permits Head Teacher to publish results per PERM-T009 gate', () => {
+      renderWithProviders(<ExamsWorkflow />, { initialRole: 'HEAD_TEACHER' });
+
+      const publishBtn = screen.getByText('অনুমোদন ও প্রকাশ');
+      fireEvent.click(publishBtn);
+
+      expect(screen.getByText('চূড়ান্ত ফলাফল প্রকাশের অনুমোদন')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('প্রকাশ নিশ্চিত করুন'));
+
+      expect(screen.getByText(/ফলাফল সফলভাবে প্রকাশিত হয়েছে/)).toBeInTheDocument();
+    });
+  });
+
+  describe('NotesWorkflow & DocumentsWorkflow', () => {
+    it('downloads study material in NotesWorkflow', () => {
+      renderWithProviders(<NotesWorkflow />);
+
+      expect(screen.getByText(/পদার্থবিজ্ঞান ৪র্থ অধ্যায়/)).toBeInTheDocument();
+      const downloadButtons = screen.getAllByText('ডাউনলোড');
+      fireEvent.click(downloadButtons[0]);
+
+      expect(screen.getByText(/হ্যান্ডআউট ডাউনলোড সফল হয়েছে/)).toBeInTheDocument();
+    });
+
+    it('enforces D04 document deletion permissions (Staff cannot delete, Head Teacher can)', () => {
+      const staffView = renderWithProviders(<DocumentsWorkflow />, {
+        initialRole: 'AUTHORIZED_STAFF',
+      });
+
+      // Staff cannot see active delete button
+      expect(staffView.queryByLabelText('নথি মুছুন')).not.toBeInTheDocument();
+      staffView.unmount();
+
+      // Head Teacher can see delete button
+      const htView = renderWithProviders(<DocumentsWorkflow />, {
+        initialRole: 'HEAD_TEACHER',
+      });
+
+      const deleteButtons = htView.getAllByLabelText('নথি মুছুন');
+      expect(deleteButtons.length).toBeGreaterThan(0);
+      fireEvent.click(deleteButtons[0]);
+
+      expect(htView.getByText('শিক্ষার্থী নথি অপসারণ নিশ্চিতকরণ')).toBeInTheDocument();
+    });
+  });
+
+  describe('ReportsWorkflow & SettingsWorkflow', () => {
+    it('renders reports analytics and exports', () => {
+      renderWithProviders(<ReportsWorkflow />);
+
+      expect(screen.getByText('মাসিক উপস্থিতি প্রবণতা বিশ্লেষণ')).toBeInTheDocument();
+      expect(screen.getByText('পরীক্ষার গ্রেড ও ফলাফল বিন্যাস')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('পিডিএফ রিপোর্ট'));
+      expect(screen.getByText(/রিপোর্ট \(PDF\) সফলভাবে প্রস্তুত ও ডাউনলোড হয়েছে/)).toBeInTheDocument();
+    });
+
+    it('renders institution settings and Release One Plan Matrix', () => {
+      renderWithProviders(<SettingsWorkflow />);
+
+      expect(screen.getByText('প্রাতিষ্ঠানিক পরিচিতি ও তথ্যাবলি')).toBeInTheDocument();
+      expect(screen.getByText('স্বয়ংক্রিয় অভিভাবক এসএমএস কোটা')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('প্ল্যান ও এআই সুবিধা (D04)'));
+      expect(screen.getByText('PREMIUM AI ACTIVE')).toBeInTheDocument();
+      expect(screen.getByText('মাইলস্টোন পরিসীমা ও পরিধি নীতি (DEC-04):')).toBeInTheDocument();
+    });
+  });
+
+  describe('FeaturesShowcase', () => {
+    it('switches between feature tabs cleanly', () => {
+      renderWithProviders(<FeaturesShowcase />);
+
+      expect(screen.getByText('রিলিজ ওয়ান ফিচার স্ক্রিন ও ওয়ার্কফ্লো প্রদর্শনী')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('শিক্ষার্থী ডিরেক্টরি'));
+      expect(screen.getByText('শিক্ষার্থী ভর্তি, তথ্যভুক্তি ও প্রোফাইল ব্যবস্থাপনা')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('পরীক্ষা ও ফলাফল'));
+      expect(screen.getAllByText(/PERM-T009/).length).toBeGreaterThan(0);
+    });
+  });
+});

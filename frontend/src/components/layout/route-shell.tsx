@@ -53,7 +53,9 @@ export function RouteShell({
           </Badge>
         }
         actions={
-          actions || (
+          actions !== undefined ? (
+            actions
+          ) : (
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
                 <Filter className="h-3.5 w-3.5" />
