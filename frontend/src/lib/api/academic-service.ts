@@ -1,0 +1,215 @@
+/**
+ * Amar School Canonical Academic & Enrollment Service (M7.3 / OCE-80)
+ * Integrates directly with versioned M5.1 Academic Structure APIs (/api/v1/academic-years/*,
+ * /api/v1/classes/*, /api/v1/holidays/*, /api/v1/enrollments/*, /api/v1/institutions/:id/memberships/).
+ * Preserves tenant isolation via X-Institution-ID, enforces DEC-05 (no section exposure in UI),
+ * and supports single active academic year policy (D29).
+ */
+
+import { apiClient } from './client';
+import { API_ENDPOINTS, resolveEndpointPath } from './endpoints';
+import {
+  AcademicClassRecord,
+  AcademicYearRecord,
+  BulkPromotePayload,
+  BulkPromoteResponse,
+  CreateAcademicYearPayload,
+  CreateClassPayload,
+  CreateEnrollmentPayload,
+  CreateHolidayPayload,
+  EnrollmentRecord,
+  HolidayRecord,
+  InstitutionMembershipRecord,
+  PromoteStudentPayload,
+} from './types';
+
+export const academicService = {
+  // ============================================================================
+  // Academic Years (D29 Single Active Year Policy)
+  // ============================================================================
+
+  /**
+   * List academic years for current institution (GET /api/v1/academic-years/)
+   */
+  async getAcademicYears(params?: {
+    is_active?: boolean;
+    status?: string;
+  }): Promise<AcademicYearRecord[]> {
+    return apiClient.get<AcademicYearRecord[]>(API_ENDPOINTS.ACADEMIC_YEARS.path, {
+      params,
+    });
+  },
+
+  /**
+   * Create new academic year (POST /api/v1/academic-years/)
+   */
+  async createAcademicYear(payload: CreateAcademicYearPayload): Promise<AcademicYearRecord> {
+    return apiClient.post<AcademicYearRecord>(API_ENDPOINTS.ACADEMIC_YEARS.path, payload);
+  },
+
+  /**
+   * Activate academic year per D29 (POST /api/v1/academic-years/:id/activate/)
+   * Automatically deactivates previously active year.
+   */
+  async activateAcademicYear(id: string): Promise<AcademicYearRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.ACADEMIC_YEAR_ACTIVATE.path, { id });
+    return apiClient.post<AcademicYearRecord>(path);
+  },
+
+  /**
+   * Archive academic year (POST /api/v1/academic-years/:id/archive/)
+   */
+  async archiveAcademicYear(id: string): Promise<AcademicYearRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.ACADEMIC_YEAR_ARCHIVE.path, { id });
+    return apiClient.post<AcademicYearRecord>(path);
+  },
+
+  // ============================================================================
+  // Classes & Coaching Batches (DEC-05: Sections in Data Model Only)
+  // ============================================================================
+
+  /**
+   * List classes or coaching batches for active year / tenant (GET /api/v1/classes/)
+   */
+  async getClasses(params?: {
+    class_type?: 'CLASS_GRADE' | 'COACHING_BATCH';
+    academic_year_id?: string;
+    is_active?: boolean;
+  }): Promise<AcademicClassRecord[]> {
+    return apiClient.get<AcademicClassRecord[]>(API_ENDPOINTS.CLASSES_GRADES_BATCHES.path, {
+      params,
+    });
+  },
+
+  /**
+   * Create class or coaching batch (POST /api/v1/classes/)
+   */
+  async createClass(payload: CreateClassPayload): Promise<AcademicClassRecord> {
+    return apiClient.post<AcademicClassRecord>(API_ENDPOINTS.CLASSES_GRADES_BATCHES.path, payload);
+  },
+
+  /**
+   * Archive class or coaching batch (POST /api/v1/classes/:id/archive/)
+   */
+  async archiveClass(id: string): Promise<AcademicClassRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.CLASS_ARCHIVE.path, { id });
+    return apiClient.post<AcademicClassRecord>(path);
+  },
+
+  // ============================================================================
+  // Institution & National Holidays
+  // ============================================================================
+
+  /**
+   * List holidays for institution calendar (GET /api/v1/holidays/)
+   */
+  async getHolidays(params?: {
+    academic_year_id?: string;
+    holiday_type?: string;
+    from_date?: string;
+    to_date?: string;
+  }): Promise<HolidayRecord[]> {
+    return apiClient.get<HolidayRecord[]>(API_ENDPOINTS.HOLIDAYS.path, {
+      params,
+    });
+  },
+
+  /**
+   * Register new holiday (POST /api/v1/holidays/)
+   */
+  async createHoliday(payload: CreateHolidayPayload): Promise<HolidayRecord> {
+    return apiClient.post<HolidayRecord>(API_ENDPOINTS.HOLIDAYS.path, payload);
+  },
+
+  /**
+   * Delete holiday by ID (DELETE /api/v1/holidays/:id/)
+   */
+  async deleteHoliday(id: string): Promise<{ detail?: string }> {
+    const path = resolveEndpointPath(API_ENDPOINTS.HOLIDAY_DETAIL.path, { id });
+    return apiClient.delete<{ detail?: string }>(path);
+  },
+
+  // ============================================================================
+  // Student Enrollments & Promotion Lifecycles
+  // ============================================================================
+
+  /**
+   * List enrollments for institution (GET /api/v1/enrollments/)
+   */
+  async getEnrollments(params?: {
+    academic_year_id?: string;
+    class_id?: string;
+    student_id?: number | string;
+    status?: string;
+  }): Promise<EnrollmentRecord[]> {
+    return apiClient.get<EnrollmentRecord[]>(API_ENDPOINTS.ENROLLMENTS.path, {
+      params,
+    });
+  },
+
+  /**
+   * Enroll a student into a class/batch (POST /api/v1/enrollments/)
+   */
+  async enrollStudent(payload: CreateEnrollmentPayload): Promise<EnrollmentRecord> {
+    return apiClient.post<EnrollmentRecord>(API_ENDPOINTS.ENROLLMENTS.path, payload);
+  },
+
+  /**
+   * Promote individual student to target class and academic year (POST /api/v1/enrollments/:id/promote/)
+   */
+  async promoteStudent(
+    enrollmentId: string,
+    payload: PromoteStudentPayload,
+  ): Promise<EnrollmentRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.ENROLLMENT_PROMOTE.path, { id: enrollmentId });
+    return apiClient.post<EnrollmentRecord>(path, payload);
+  },
+
+  /**
+   * Bulk promote entire class or selected students (POST /api/v1/enrollments/bulk-promote/)
+   */
+  async bulkPromote(payload: BulkPromotePayload): Promise<BulkPromoteResponse> {
+    return apiClient.post<BulkPromoteResponse>(
+      API_ENDPOINTS.ENROLLMENTS_BULK_PROMOTE.path,
+      payload,
+    );
+  },
+
+  /**
+   * Mark student enrollment as withdrawn (POST /api/v1/enrollments/:id/withdraw/)
+   */
+  async withdrawStudent(enrollmentId: string): Promise<EnrollmentRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.ENROLLMENT_WITHDRAW.path, { id: enrollmentId });
+    return apiClient.post<EnrollmentRecord>(path);
+  },
+
+  // ============================================================================
+  // Faculty & Staff Memberships (M3 / OCE-64 Verified Endpoint)
+  // ============================================================================
+
+  /**
+   * List institution memberships filtered by role (e.g. TEACHER)
+   * (GET /api/v1/institutions/:institutionId/memberships/?role=TEACHER)
+   */
+  async getInstitutionMemberships(
+    institutionId?: string | number | null,
+    role?: string,
+  ): Promise<InstitutionMembershipRecord[]> {
+    if (!institutionId) return [];
+    const path = resolveEndpointPath(API_ENDPOINTS.MEMBERSHIPS_LIST_CREATE.path, {
+      institutionId: String(institutionId),
+    });
+    return apiClient.get<InstitutionMembershipRecord[]>(path, {
+      params: role ? { role } : undefined,
+    });
+  },
+
+  /**
+   * Convenience helper to retrieve faculty roster
+   */
+  async getTeachers(
+    institutionId?: string | number | null,
+  ): Promise<InstitutionMembershipRecord[]> {
+    return this.getInstitutionMemberships(institutionId, 'TEACHER');
+  },
+};

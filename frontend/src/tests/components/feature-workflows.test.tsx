@@ -71,6 +71,53 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       fireEvent.click(screen.getByText('ভর্তি সম্পন্ন করুন'));
       expect(screen.getAllByText('শিক্ষার্থীর বাংলা নাম আবশ্যক').length).toBeGreaterThan(0);
     });
+
+    it('promotes student to next class and target academic year (OCE-80)', () => {
+      renderWithProviders(<StudentsWorkflow />);
+
+      const detailsButtons = screen.getAllByText('বিস্তারিত');
+      fireEvent.click(detailsButtons[0]);
+
+      const promoteBtn = screen.getByText('পরবর্তী শ্রেণিতে উত্তীর্ণ (Promote)');
+      fireEvent.click(promoteBtn);
+
+      expect(screen.getByText('শিক্ষার্থী প্রমোশন ও শ্রেণি পরিবর্তন')).toBeInTheDocument();
+
+      const confirmBtn = screen.getByText('প্রমোশন সম্পন্ন করুন');
+      fireEvent.click(confirmBtn);
+
+      expect(screen.getByText(/সফলভাবে.*উত্তীর্ণ ও প্রমোশন করা হয়েছে/)).toBeInTheDocument();
+    });
+
+    it('withdraws student enrollment and updates status (OCE-80)', () => {
+      renderWithProviders(<StudentsWorkflow />);
+
+      const detailsButtons = screen.getAllByText('বিস্তারিত');
+      fireEvent.click(detailsButtons[0]);
+
+      const withdrawBtn = screen.getByText('ভর্তি প্রত্যাহার (Withdraw)');
+      fireEvent.click(withdrawBtn);
+
+      expect(
+        screen.getByText(/ভর্তি রেকর্ড প্রত্যাহার \(Withdrawn\) হিসেবে চিহ্নিত হয়েছে/),
+      ).toBeInTheDocument();
+    });
+
+    it('performs bulk cohort promotion across academic years (OCE-80)', () => {
+      renderWithProviders(<StudentsWorkflow />);
+
+      const bulkBtn = screen.getByText('ব্যাচ প্রমোশন');
+      fireEvent.click(bulkBtn);
+
+      expect(screen.getByText('ব্যাচ ও সামগ্রিক শ্রেণি প্রমোশন')).toBeInTheDocument();
+
+      const confirmBulkBtn = screen.getByText('ব্যাচ প্রমোশন নিশ্চিত করুন');
+      fireEvent.click(confirmBulkBtn);
+
+      expect(
+        screen.getByText(/হতে সকল সক্রিয় শিক্ষার্থীকে.*ব্যাচ প্রমোশন সম্পন্ন হয়েছে/),
+      ).toBeInTheDocument();
+    });
   });
 
   describe('TeachersWorkflow', () => {
@@ -114,6 +161,25 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getAllByText('আসন পূরণ অনুপাত').length).toBeGreaterThan(0);
       expect(screen.getByText(/30 \/ 35 জন/)).toBeInTheDocument();
     });
+
+    it('enforces DEC-05 invariant: does NOT expose section management in UI', () => {
+      renderWithProviders(<ClassesWorkflow />);
+
+      // DEC-05: Sections in data model only, must NOT be exposed in Release One UI
+      expect(screen.queryByText('শাখা সমূহ')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('শাখার নাম *')).not.toBeInTheDocument();
+      expect(screen.getByText('বিদ্যালয়ের শ্রেণি কাঠামো ব্যবস্থাপনা')).toBeInTheDocument();
+      expect(screen.getAllByText(/আসন সক্ষমতা/).length).toBeGreaterThan(0);
+    });
+
+    it('archives an active class and updates status (OCE-80)', () => {
+      renderWithProviders(<ClassesWorkflow />);
+
+      const archiveButtons = screen.getAllByText('আর্কাইভ');
+      fireEvent.click(archiveButtons[0]);
+
+      expect(screen.getByText('শ্রেণি সফলভাবে আর্কাইভ করা হয়েছে।')).toBeInTheDocument();
+    });
   });
 
   describe('AcademicWorkflow (ADR D29)', () => {
@@ -130,6 +196,21 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(
         screen.getByText(/D29 নীতি অনুসারে "২০২৫ শিক্ষাবর্ষ"-কে সক্রিয় শিক্ষাবর্ষ নির্ধারণ করা হয়েছে/),
       ).toBeInTheDocument();
+    });
+
+    it('archives an academic year and removes a holiday (OCE-80)', () => {
+      renderWithProviders(<AcademicWorkflow />);
+
+      const archiveYearBtn = screen.getByLabelText('২০২৫ শিক্ষাবর্ষ আর্কাইভ করুন');
+      fireEvent.click(archiveYearBtn);
+
+      expect(screen.getByText('শিক্ষাবর্ষ আর্কাইভ করা হয়েছে।')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('ছুটির তালিকা ও ক্যালেন্ডার'));
+      const deleteHolidayBtn = screen.getByLabelText('আন্তর্জাতিক মাতৃভাষা দিবস মুছে ফেলুন');
+      fireEvent.click(deleteHolidayBtn);
+
+      expect(screen.getByText('ছুটি ক্যালেন্ডার থেকে অপসারণ করা হয়েছে।')).toBeInTheDocument();
     });
 
     it('switches to holiday calendar tab', () => {

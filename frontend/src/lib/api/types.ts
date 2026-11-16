@@ -262,46 +262,129 @@ export interface PermissionsRecord {
 
 export interface AcademicYearRecord {
   id: string;
-  institution: string;
+  institution_id?: number | string;
+  institution?: string | number;
   name: string;
+  code?: string;
   start_date: string;
   end_date: string;
+  status?: 'PLANNING' | 'ACTIVE' | 'ARCHIVED' | string;
   is_active: boolean;
+  description?: string;
+  settings?: Record<string, unknown>;
   created_at: string;
+  updated_at?: string;
 }
 
-export interface ClassGradeRecord {
+export interface AcademicClassRecord {
   id: string;
-  institution: string;
-  academic_year: string;
-  structure_type: 'CLASS_GRADE' | 'COACHING_BATCH';
+  institution_id?: number | string;
+  institution?: string | number;
   name: string;
-  display_order: number;
+  code?: string;
+  class_type?: 'CLASS_GRADE' | 'COACHING_BATCH';
+  structure_type?: 'CLASS_GRADE' | 'COACHING_BATCH';
+  academic_year: string;
+  academic_year_name?: string;
+  sort_order?: number;
+  display_order?: number;
   is_active: boolean;
+  capacity?: number;
+  description?: string;
   created_at: string;
+  updated_at?: string;
 }
+
+export type ClassGradeRecord = AcademicClassRecord;
 
 export interface HolidayRecord {
   id: string;
-  institution: string;
-  academic_year: string;
-  title: string;
+  institution_id?: number | string;
+  institution?: string | number;
+  academic_year?: string;
+  academic_year_name?: string;
+  name?: string;
+  title?: string;
   start_date: string;
   end_date: string;
-  holiday_type?: 'NATIONAL' | 'INSTITUTIONAL' | 'RELIGIOUS' | 'ACADEMIC_RECESS';
+  holiday_type?:
+    | 'NATIONAL'
+    | 'INSTITUTIONAL'
+    | 'RELIGIOUS'
+    | 'ACADEMIC_RECESS'
+    | 'PUBLIC'
+    | 'INSTITUTION'
+    | 'VACATION'
+    | 'OTHER'
+    | string;
   description?: string;
+  days_count?: number;
   is_full_day?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface EnrollmentRecord {
   id: string;
-  institution: string;
-  academic_year: string;
+  institution_id?: number | string;
+  institution?: string | number;
   student: number;
-  academic_class: string;
+  student_name?: string;
+  student_phone?: string;
+  academic_year: string;
+  academic_year_name?: string;
+  class_grade?: string;
+  class_name?: string;
+  academic_class?: string;
   roll_number?: string;
-  status: 'ACTIVE' | 'PROMOTED' | 'TRANSFERRED' | 'WITHDRAWN';
-  enrolled_at: string;
+  status: 'ACTIVE' | 'PROMOTED' | 'TRANSFERRED' | 'GRADUATED' | 'WITHDRAWN' | 'SUSPENDED' | string;
+  start_date?: string;
+  end_date?: string | null;
+  previous_enrollment?: string | null;
+  previous_class_name?: string | null;
+  remarks?: string;
+  enrolled_at?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface CreateAcademicYearPayload {
+  name: string;
+  start_date: string;
+  end_date: string;
+  code?: string;
+  is_active?: boolean;
+  description?: string;
+  settings?: Record<string, unknown>;
+}
+
+export interface CreateClassPayload {
+  name: string;
+  academic_year: string;
+  class_type: 'CLASS_GRADE' | 'COACHING_BATCH';
+  code?: string;
+  sort_order?: number;
+  is_active?: boolean;
+  capacity?: number;
+  description?: string;
+}
+
+export interface CreateHolidayPayload {
+  name: string;
+  start_date: string;
+  end_date: string;
+  academic_year?: string;
+  holiday_type?: string;
+  description?: string;
+}
+
+export interface CreateEnrollmentPayload {
+  student: number;
+  academic_year: string;
+  class_grade: string;
+  roll_number?: string;
+  start_date?: string;
+  remarks?: string;
 }
 
 export interface PromotionRequest {
@@ -310,11 +393,33 @@ export interface PromotionRequest {
   roll_number?: string;
 }
 
+export interface PromoteStudentPayload {
+  target_academic_year_id: string;
+  target_class_id: string;
+  new_roll_number?: string;
+  effective_date?: string;
+  remarks?: string;
+}
+
 export interface BulkPromotionRequest {
   source_class_id: string;
   target_class_id: string;
   target_academic_year_id: string;
   student_ids?: number[];
+}
+
+export interface BulkPromotePayload {
+  source_class_id: string;
+  source_academic_year_id: string;
+  target_class_id: string;
+  target_academic_year_id: string;
+  student_ids?: number[];
+  effective_date?: string;
+}
+
+export interface BulkPromoteResponse {
+  promoted_count: number;
+  enrollments: EnrollmentRecord[];
 }
 
 // ============================================================================

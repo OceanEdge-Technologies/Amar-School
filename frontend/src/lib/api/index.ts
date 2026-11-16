@@ -3,6 +3,7 @@
  * Central barrel exports for HTTP client, error parsing, endpoint registry, and query states.
  */
 
+export * from './academic-service';
 export * from './auth-service';
 export * from './client';
 export * from './endpoints';

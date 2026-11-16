@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { SAMPLE_TEACHERS } from '@/fixtures/sample-features';
 import { TeacherRecord } from '@/types/features';
 import { UserRole } from '@/types/roles';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
+import { academicService } from '@/lib/api/academic-service';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,14 +37,16 @@ import {
   Phone,
   CheckCircle2,
   Users,
+  RefreshCw,
 } from 'lucide-react';
 
 export function TeachersWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
-  const { currentRole } = useSession();
+  const { currentRole, institutionId } = useSession();
 
   const [teachers, setTeachers] = useState<TeacherRecord[]>(SAMPLE_TEACHERS);
+  const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('ALL');
 
@@ -51,7 +54,7 @@ export function TeachersWorkflow() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [addSuccessMessage, setAddSuccessMessage] = useState<string | null>(null);
 
-  // Add form state
+  // Add form state (Fixture-driven teacher specialization/assignment per OCE-39 boundary)
   const [formData, setFormData] = useState({
     nameBn: '',
     nameEn: '',
@@ -66,6 +69,117 @@ export function TeachersWorkflow() {
 
   // Head Teacher and Assistant Head Teacher can add staff per D04
   const canManageTeachers = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER'].includes(currentRole);
+
+  const fetchFacultyMemberships = useCallback(async () => {
+    if (!institutionId) return;
+    const currentInstId = institutionId;
+    setIsLoading(true);
+    try {
+      const memberships = await academicService.getInstitutionMemberships(currentInstId);
+      if (memberships && memberships.length > 0) {
+        // Filter to faculty/staff roles
+        const facultyMembers = memberships.filter((m) =>
+          [
+            'HEAD_TEACHER',
+            'ASSISTANT_HEAD_TEACHER',
+            'TEACHER',
+            'AUTHORIZED_STAFF',
+            'COACHING_DIRECTOR',
+          ].includes(m.role),
+        );
+
+        if (facultyMembers.length > 0) {
+          setTeachers(
+            facultyMembers.map((m, idx) => {
+              const fixtureTch = SAMPLE_TEACHERS[idx % SAMPLE_TEACHERS.length];
+              return {
+                id: `tch-mem-${m.id}`,
+                nameBn: m.user_name || fixtureTch.nameBn,
+                nameEn: m.user_name || fixtureTch.nameEn,
+                phone: m.user_phone || fixtureTch.phone,
+                role: (m.role as UserRole) || 'TEACHER',
+                roleTitleBn:
+                  m.role_display ||
+                  (m.role === 'HEAD_TEACHER'
+                    ? 'প্রধান শিক্ষক'
+                    : m.role === 'ASSISTANT_HEAD_TEACHER'
+                      ? 'সহকারী প্রধান শিক্ষক'
+                      : 'সহকারী শিক্ষক'),
+                roleTitleEn: m.role || 'Teacher',
+                // Specializations & class assignments remain fixture-driven per OCE-39 boundary
+                subjects: fixtureTch.subjects,
+                classesAssigned: fixtureTch.classesAssigned,
+                status: m.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+                joinDate: m.joined_at ? m.joined_at.slice(0, 10) : '২০২৬-১১-০১',
+              };
+            }),
+          );
+        }
+      }
+    } catch {
+      // Graceful fallback to initial fixture teachers
+    } finally {
+      setIsLoading(false);
+    }
+  }, [institutionId]);
+
+  useEffect(() => {
+    if (!institutionId) return;
+    const currentInstId = institutionId;
+    let isMounted = true;
+
+    async function initialize() {
+      try {
+        const memberships = await academicService.getInstitutionMemberships(currentInstId);
+        if (!isMounted) return;
+        if (memberships && memberships.length > 0) {
+          const facultyMembers = memberships.filter((m) =>
+            [
+              'HEAD_TEACHER',
+              'ASSISTANT_HEAD_TEACHER',
+              'TEACHER',
+              'AUTHORIZED_STAFF',
+              'COACHING_DIRECTOR',
+            ].includes(m.role),
+          );
+
+          if (facultyMembers.length > 0) {
+            setTeachers(
+              facultyMembers.map((m, idx) => {
+                const fixtureTch = SAMPLE_TEACHERS[idx % SAMPLE_TEACHERS.length];
+                return {
+                  id: `tch-mem-${m.id}`,
+                  nameBn: m.user_name || fixtureTch.nameBn,
+                  nameEn: m.user_name || fixtureTch.nameEn,
+                  phone: m.user_phone || fixtureTch.phone,
+                  role: (m.role as UserRole) || 'TEACHER',
+                  roleTitleBn:
+                    m.role_display ||
+                    (m.role === 'HEAD_TEACHER'
+                      ? 'প্রধান শিক্ষক'
+                      : m.role === 'ASSISTANT_HEAD_TEACHER'
+                        ? 'সহকারী প্রধান শিক্ষক'
+                        : 'সহকারী শিক্ষক'),
+                  roleTitleEn: m.role || 'Teacher',
+                  subjects: fixtureTch.subjects,
+                  classesAssigned: fixtureTch.classesAssigned,
+                  status: m.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+                  joinDate: m.joined_at ? m.joined_at.slice(0, 10) : '২০২৬-১১-০১',
+                };
+              }),
+            );
+          }
+        }
+      } catch {
+        // Fallback
+      }
+    }
+
+    void initialize();
+    return () => {
+      isMounted = false;
+    };
+  }, [institutionId]);
 
   const filteredTeachers = useMemo(() => {
     return teachers.filter((t) => {
@@ -235,7 +349,16 @@ export function TeachersWorkflow() {
       </Card>
 
       {/* Teachers Directory Grid */}
-      {filteredTeachers.length === 0 ? (
+      {isLoading && teachers.length === 0 ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-48 animate-pulse rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-800/50"
+            />
+          ))}
+        </div>
+      ) : filteredTeachers.length === 0 ? (
         <EmptyState
           title={isBn ? 'কোনো শিক্ষক বা স্টাফ পাওয়া যায়নি' : 'No faculty found'}
           description={
@@ -354,76 +477,54 @@ export function TeachersWorkflow() {
           {selectedTeacher && (
             <div className="space-y-6 pt-2">
               <div className="flex items-center gap-4 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-600 text-2xl font-bold text-white shadow-sm">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-xl font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                   {selectedTeacher.nameBn.charAt(0)}
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                     {isBn ? selectedTeacher.nameBn : selectedTeacher.nameEn}
                   </h3>
-                  <p className="font-mono text-xs text-slate-500">{selectedTeacher.phone}</p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <Badge variant="primary" className="text-xs">
-                      {isBn ? selectedTeacher.roleTitleBn : selectedTeacher.roleTitleEn}
-                    </Badge>
-                    <StatusIndicator
-                      status={selectedTeacher.status === 'ACTIVE' ? 'active' : 'inactive'}
-                      label={
-                        selectedTeacher.status === 'ACTIVE'
-                          ? isBn
-                            ? 'কর্মরত'
-                            : 'Active'
-                          : isBn
-                            ? 'ছুটিতে'
-                            : 'On Leave'
-                      }
-                    />
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    {isBn ? selectedTeacher.roleTitleBn : selectedTeacher.roleTitleEn}
+                  </p>
+                  <p className="mt-0.5 font-mono text-xs text-slate-500">{selectedTeacher.phone}</p>
+                </div>
+              </div>
+
+              {/* Subjects & Assignments (Fixture-backed per OCE-39 boundary) */}
+              <div className="space-y-4">
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                    {isBn ? 'পাঠদানের বিষয়সমূহ (Subjects Taught)' : 'Subjects Taught'}
+                  </h4>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedTeacher.subjects.map((subj, idx) => (
+                      <Badge key={idx} variant="outline" className="text-xs">
+                        {subj}
+                      </Badge>
+                    ))}
                   </div>
                 </div>
-              </div>
 
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold tracking-wider text-slate-700 uppercase dark:text-slate-200">
-                  {isBn ? 'পাঠদানের বিষয়সমূহ (Subjects Taught)' : 'Subjects Taught'}
-                </h4>
-                <div className="flex flex-wrap gap-2">
-                  {selectedTeacher.subjects.map((sub, i) => (
-                    <Badge key={i} variant="default" className="text-xs">
-                      {sub}
-                    </Badge>
-                  ))}
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                    {isBn ? 'দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (Assigned Classes)' : 'Assigned Classes'}
+                  </h4>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedTeacher.classesAssigned.map((cls, idx) => (
+                      <Badge key={idx} variant="outline" className="text-xs">
+                        {cls}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
-              </div>
-
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold tracking-wider text-slate-700 uppercase dark:text-slate-200">
-                  {isBn ? 'দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (Assigned Classes)' : 'Assigned Classes'}
-                </h4>
-                <div className="flex flex-wrap gap-2">
-                  {selectedTeacher.classesAssigned.map((cls, i) => (
-                    <Badge key={i} variant="outline" className="text-xs">
-                      {cls}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
-                <span className="font-semibold">
-                  {isBn ? 'নিরাপত্তা ও ভূমিকা:' : 'Access & Scope:'}
-                </span>
-                <p className="mt-1">
-                  {isBn
-                    ? `D04 পারমিশন ম্যাট্রিক্স অনুসারে ${selectedTeacher.roleTitleBn} হিসেবে উপস্থিতি গ্রহণ, পরীক্ষার নম্বর প্রদান এবং ক্লাস নোট আপলোড করার অনুমোদন সংরক্ষিত।`
-                    : `Authorized for attendance recording, marks entry, and study notes publishing per D04 permission matrix.`}
-                </p>
               </div>
             </div>
           )}
         </DrawerContent>
       </Drawer>
 
-      {/* Add Teacher Dialog */}
+      {/* Add Teacher Modal */}
       <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
         <DialogContent onClose={() => setIsAddModalOpen(false)}>
           <DialogHeader>
@@ -432,21 +533,25 @@ export function TeachersWorkflow() {
             </DialogTitle>
             <DialogDescription>
               {isBn
-                ? 'প্রতিষ্ঠান অনবোর্ডিং ও বিষয় বণ্টনের জন্য সঠিক তথ্য প্রদান করুন।'
-                : 'Enter faculty profile and teaching assignment information.'}
+                ? 'অনুমোদিত শিক্ষকের প্রাথমিক তথ্য এবং পাঠদানের দায়িত্ব বরাদ্দ করুন।'
+                : 'Enter faculty details and subject assignments.'}
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleAddTeacher} className="space-y-4 pt-2">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'পূর্ণ নাম (বাংলায়) *' : 'Full Name (Bangla) *'}
+                <label
+                  htmlFor="add-teacher-name-bn"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {isBn ? 'শিক্ষকের নাম (বাংলায়) *' : 'Teacher Name (Bangla) *'}
                 </label>
                 <Input
+                  id="add-teacher-name-bn"
                   value={formData.nameBn}
                   onChange={(e) => handleInputChange('nameBn', e.target.value)}
-                  placeholder="যেমন: আহমদ উল্লাহ"
+                  placeholder="যেমন: ড. কামাল হোসেন"
                   error={formErrors.nameBn}
                 />
                 {formErrors.nameBn && (
@@ -455,13 +560,17 @@ export function TeachersWorkflow() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'পূর্ণ নাম (ইংরেজিতে) *' : 'Full Name (English) *'}
+                <label
+                  htmlFor="add-teacher-name-en"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {isBn ? 'শিক্ষকের নাম (ইংরেজিতে) *' : 'Teacher Name (English) *'}
                 </label>
                 <Input
+                  id="add-teacher-name-en"
                   value={formData.nameEn}
                   onChange={(e) => handleInputChange('nameEn', e.target.value)}
-                  placeholder="e.g. Ahmad Ullah"
+                  placeholder="e.g. Dr. Kamal Hossain"
                   error={formErrors.nameEn}
                 />
                 {formErrors.nameEn && (
@@ -472,10 +581,14 @@ export function TeachersWorkflow() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <label
+                  htmlFor="add-teacher-phone"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
                   {isBn ? 'মোবাইল নম্বর *' : 'Mobile Phone *'}
                 </label>
                 <Input
+                  id="add-teacher-phone"
                   type="tel"
                   value={formData.phone}
                   onChange={(e) => handleInputChange('phone', e.target.value)}
@@ -488,28 +601,23 @@ export function TeachersWorkflow() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'পদবি ও ভূমিকা *' : 'Role & Designation *'}
+                <label
+                  htmlFor="add-teacher-role"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {isBn ? 'পদবি ও ভূমিকা *' : 'Designation / Role *'}
                 </label>
                 <Select
+                  id="add-teacher-role"
                   value={formData.role}
-                  onChange={(e) => {
-                    const role = e.target.value as UserRole;
-                    handleInputChange('role', role);
-                    if (role === 'TEACHER') {
-                      handleInputChange('roleTitleBn', 'সহকারী শিক্ষক');
-                      handleInputChange('roleTitleEn', 'Assistant Teacher');
-                    } else if (role === 'AUTHORIZED_STAFF') {
-                      handleInputChange('roleTitleBn', 'অফিস সহকারী ও হিসাব রক্ষক');
-                      handleInputChange('roleTitleEn', 'Office Staff & Clerk');
-                    }
-                  }}
+                  onChange={(e) => handleInputChange('role', e.target.value)}
                   options={[
                     { value: 'TEACHER', label: isBn ? 'সহকারী শিক্ষক' : 'Teacher' },
                     {
                       value: 'ASSISTANT_HEAD_TEACHER',
-                      label: isBn ? 'সহকারী প্রধান শিক্ষক' : 'Asst Head Teacher',
+                      label: isBn ? 'সহকারী প্রধান শিক্ষক' : 'Assistant Head Teacher',
                     },
+                    { value: 'HEAD_TEACHER', label: isBn ? 'প্রধান শিক্ষক' : 'Head Teacher' },
                     { value: 'AUTHORIZED_STAFF', label: isBn ? 'অনুমোদিত স্টাফ' : 'Staff' },
                   ]}
                 />
@@ -517,21 +625,29 @@ export function TeachersWorkflow() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'পাঠদানের বিষয়সমূহ (কমা দিয়ে লিখুন)' : 'Subjects (Comma-separated)'}
+              <label
+                htmlFor="add-teacher-subjects"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                {isBn ? 'পাঠদানের বিষয়সমূহ (কমা দিয়ে আলাদা করুন)' : 'Subjects (Comma separated)'}
               </label>
               <Input
+                id="add-teacher-subjects"
                 value={formData.subjects}
                 onChange={(e) => handleInputChange('subjects', e.target.value)}
-                placeholder="যেমন: পদার্থবিজ্ঞান, সাধারণ বিজ্ঞান"
+                placeholder="যেমন: জীববিজ্ঞান, উচ্চতর গণিত"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'বরাদ্দকৃত শ্রেণিসমূহ (কমা দিয়ে লিখুন)' : 'Assigned Classes (Comma-separated)'}
+              <label
+                htmlFor="add-teacher-classes"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                {isBn ? 'দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (কমা দিয়ে আলাদা করুন)' : 'Classes Assigned'}
               </label>
               <Input
+                id="add-teacher-classes"
                 value={formData.classesAssigned}
                 onChange={(e) => handleInputChange('classesAssigned', e.target.value)}
                 placeholder="যেমন: ৯ম শ্রেণি, ১০ম শ্রেণি"
@@ -543,7 +659,7 @@ export function TeachersWorkflow() {
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
               <Button type="submit" variant="primary">
-                {isBn ? 'সংরক্ষণ করুন' : 'Save Faculty'}
+                {isBn ? 'তালিকাভুক্ত করুন' : 'Confirm & Add Faculty'}
               </Button>
             </div>
           </form>

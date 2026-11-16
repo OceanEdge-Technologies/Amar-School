@@ -534,3 +534,26 @@
     - Preserves 100% backward compatibility for test fixtures, offline demonstrations, and role simulations.
   - **Quality Gates:** 293 Vitest unit, contract, and lifecycle tests passing (100% across 23 test files), 51 axe-core accessibility test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
 - **Consequences:** Completes Milestone 7.2 (OCE-79), securely wiring live authentication, session lifecycle, and tenant context into the canonical frontend while strictly keeping the 12 backend-blocked feature modules fixture-driven.
+
+### D42 & OCE-80: Academic, Student and Teacher Workflow Integration
+
+- **Context:** Milestone 7.3 and OCE-80 connect the frontend academic, student enrollment, and teacher workflows to live versioned Django REST APIs (`/api/v1/*`). Prior work in Milestone 5 established backend endpoints for academic years, school classes and coaching batches, holidays, and student enrollments (OCE-37), as well as institution memberships (OCE-64). The frontend must wire these verified endpoints into `AcademicWorkflow`, `ClassesWorkflow`, `BatchesWorkflow`, `StudentsWorkflow`, and `TeachersWorkflow` while enforcing critical project invariants: strict preservation of DEC-05 (no sections in the Release One UI), adherence to fixture-backed boundaries for unbuilt backend domains (student demographic CRUD from OCE-38 and teacher subject specialization from OCE-39), multi-tenant isolation via `X-Institution-ID`, bilingual localization (`bn`/`en`), and WCAG 2.2 AA accessibility.
+- **Decision:**
+  - **Typed Academic API Service (`frontend/src/lib/api/academic-service.ts`):**
+    - Implemented `academicService` using `apiClient` with full TypeScript typing for models and payloads:
+      - Academic Years: `GET /api/v1/academic-years/`, `POST /api/v1/academic-years/`, `POST /api/v1/academic-years/<id>/activate/`, `POST /api/v1/academic-years/<id>/archive/`.
+      - Classes & Batches: `GET /api/v1/classes/?class_type=...`, `POST /api/v1/classes/`, `POST /api/v1/classes/<id>/archive/`.
+      - Holidays: `GET /api/v1/holidays/`, `POST /api/v1/holidays/`, `DELETE /api/v1/holidays/<id>/`.
+      - Student Enrollments: `GET /api/v1/enrollments/`, `POST /api/v1/enrollments/`, `POST /api/v1/enrollments/<id>/promote/`, `POST /api/v1/enrollments/bulk-promote/`, `POST /api/v1/enrollments/<id>/withdraw/`.
+      - Faculty Roster & Memberships: `GET /api/v1/institutions/<institution_id>/memberships/?role=TEACHER`.
+  - **Strict Adherence to DEC-05 (No Sections in UI):**
+    - Completely purged section management, section input fields, and section badge chips from `ClassesWorkflow` (`frontend/src/components/features/classes-workflow.tsx`).
+    - Replaced section UI with class capacity, grade level, and academic year metadata.
+    - Preserved section relationships strictly within the backend data model for future compatibility, guaranteeing Release One users see clean class/grade management without section complexity.
+  - **Live Workflow Integration with Fixture Boundaries:**
+    - `AcademicWorkflow`: Integrated live academic years, single-active-year activation (D29), year archival, and holiday management with optimistic updates and background API sync.
+    - `ClassesWorkflow` & `BatchesWorkflow`: Filter by `class_type` (`CLASS_GRADE` vs `COACHING_BATCH`), supporting live creation, archival, and capacity monitoring with graceful fixture fallback.
+    - `StudentsWorkflow`: Wired live enrollment queries, student promotion, bulk promotion, and withdrawal workflows. Student demographic CRUD remains fixture-driven per OCE-38 backend blockage.
+    - `TeachersWorkflow`: Wired live faculty roster queries to institution teacher memberships. Teacher subject specialization and assignment remains fixture-driven per OCE-39 backend blockage.
+  - **Quality Gates:** 317 Vitest tests passing across 24 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations), strict TypeScript type-checking (`tsc --noEmit`), ESLint passing with 0 errors/warnings, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), 0 migration drift, and backend academic test suite passing (43/43).
+- **Consequences:** Completes Milestone 7.3 (OCE-80), integrating academic, student enrollment, and faculty workflows with verified backend services while safeguarding DEC-05 and respecting unbuilt module boundaries.
