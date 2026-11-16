@@ -1,21 +1,14 @@
 /**
  * Amar School Canonical API Contracts & Response Envelopes
- * Based on D07 API Specifications and OpenAPI Schema
+ * Based on D07 API Specifications and OpenAPI Schema (M7.1 / OCE-78)
  */
 
-export interface ApiResponse<T> {
-  success: boolean;
-  data: T;
-  message?: string;
-  timestamp: string;
-}
+export * from '../lib/api/types';
 
-export interface PaginatedResponse<T> {
-  count: number;
-  next: string | null;
-  previous: string | null;
-  results: T[];
-}
+// Backward compatibility aliases for Milestone 6 models
+export type AcademicYear = import('../lib/api/types').AcademicYearRecord;
+export type ClassGradeOrBatch = import('../lib/api/types').ClassGradeRecord;
+export type Holiday = import('../lib/api/types').HolidayRecord;
 
 export interface ApiErrorResponse {
   success: false;
@@ -24,39 +17,5 @@ export interface ApiErrorResponse {
     message: string;
     details?: Record<string, string[]>;
   };
-  timestamp: string;
-}
-
-/**
- * Academic Structure Contracts (M5.1 backend contracts - D29 / OCE-37)
- */
-export interface AcademicYear {
-  id: string;
-  institution: string;
-  name: string;
-  start_date: string;
-  end_date: string;
-  is_active: boolean;
-  created_at: string;
-}
-
-export interface ClassGradeOrBatch {
-  id: string;
-  institution: string;
-  academic_year: string;
-  structure_type: 'CLASS_GRADE' | 'COACHING_BATCH';
-  name: string;
-  display_order: number;
-  is_active: boolean;
-  created_at: string;
-}
-
-export interface Holiday {
-  id: string;
-  institution: string;
-  academic_year: string;
-  title: string;
-  start_date: string;
-  end_date: string;
-  description?: string;
+  timestamp?: string;
 }
