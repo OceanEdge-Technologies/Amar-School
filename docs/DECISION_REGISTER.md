@@ -61,6 +61,7 @@
 | **D34**     | OCE-107      | Data-Dense Interaction Patterns, Table Scaffolding, and UI State Components                                   | Approved               | 2026-11-16    |
 | **D35**     | OCE-99       | Authentication, OTP Verification, and Registration Approval UI Architecture                                   | Approved               | 2026-11-16    |
 | **D36**     | OCE-100      | Role-Based Navigation, D04 Scoping Matrix, and Route Shell Architecture                                       | Approved               | 2026-11-16    |
+| **D37**     | OCE-101      | Role-Specific Dashboards, Overview Experiences, and High-Fidelity Overview Architecture                       | Approved               | 2026-11-16    |
 
 ---
 
@@ -421,3 +422,21 @@
   - **Interactive Verification Simulator (`RoleNavigationShowcase`):** Built interactive simulator embedded on the home page allowing live testing of role switching across all 6 roles, institution toggling between School and Coaching Center, navigation matrix breakdown (permitted vs hidden routes), and live route shell/unauthorized state preview.
   - **Quality Gates:** 145 Vitest tests passing (100%), 30 automated axe-core accessibility test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing, Prettier formatted, and successful Next.js 15 production static builds (22 static pages generated).
 - **Consequences:** Completes Milestone 6.4 (OCE-100), providing the canonical navigation backbone and route shells for all Release One roles and institution variations, ready to host role-specific dashboards (M6.5) and feature workflow screens (M6.6).
+
+### D37 & OCE-101: Role-Specific Dashboards, Overview Experiences, and High-Fidelity Overview Architecture
+
+- **Context:** Milestone 6.5 and OCE-101 mandate establishing production-grade dashboard and overview experiences for all six Release One roles (`HEAD_TEACHER`, `COACHING_DIRECTOR`, `ASSISTANT_HEAD_TEACHER`, `TEACHER`, `AUTHORIZED_STAFF`, `STUDENT`) across both institution types (`SCHOOL` and `COACHING_CENTER`). Dashboards must answer the user's primary daily questions quickly with clear visual hierarchy, disciplined spacing, and zero fabricated metrics or deferred Release One features (no fees, online payment gateways, or guardian login accounts per DEC-04 and D19).
+- **Decision:**
+  - **Component Architecture (`frontend/src/components/dashboard/`):**
+    - `MetricCard`: Accessible metric summary card featuring trend indicators, localized Bengali numerals (`toBengaliNumeral`), variant styling, and `aria-label`/`aria-busy` semantics.
+    - `AttendanceChart`: Accessible CSS/SVG class and batch attendance progress breakdown, pairing responsive progress bars with an off-screen `sr-only` tabular data fallback for screen readers.
+    - `PendingApprovals`: Actionable decision queue allowing interactive "Approve" and "Reject" state updates with visual badges and confirmation.
+    - `ScheduleTable`: Class and teaching schedule table with time, subject, room, and status badges (`COMPLETED`, `IN_PROGRESS`, `UPCOMING`).
+    - `QuickActions`: Primary workflow navigation grid with keyboard focus rings and active links.
+    - `ActivityFeed`: Role-aware activity timeline with category-specific icon badges and relative timestamps.
+    - Role-Specific Views (`views/`): Dedicated views for `HeadTeacherView`, `CoachingDirectorView`, `AssistantHeadTeacherView`, `TeacherView`, `AuthorizedStaffView`, and `StudentView` strictly reflecting D01–D04 permissions and PRD Addendum v1.1.
+    - `DashboardView`: Container dynamically resolving role views via `useSession()`, supporting `normal`, `loading` (skeleton), `empty`, and `error` (retry panel) presentation states.
+  - **Isolated Typed Fixtures (`frontend/src/fixtures/sample-dashboard.ts`):** Complete client-side fixtures cleanly typed in `frontend/src/types/dashboard.ts`, featuring realistic Bangladeshi names, subjects, and schedules. Separated so Milestone 7 can seamlessly replace fixtures with real Django REST API hooks.
+  - **Interactive Review Simulator (`DashboardShowcase`):** Embedded on the home page (`frontend/src/app/page.tsx`), providing one-click role switching and UI state toggling (`Loaded`, `Skeleton`, `Empty`, `Error`) for live review and automated verification.
+  - **Quality Gates:** 170 Vitest tests passing (100%), 38 automated axe-core accessibility test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier formatted, and successful Next.js 15 production static builds (22 static pages generated).
+- **Consequences:** Completes Milestone 6.5 (OCE-101), delivering the canonical dashboard foundation across all roles and setting the stage for Milestone 6.6 (OCE-102) feature screens and workflows.

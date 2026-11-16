@@ -23,6 +23,7 @@ import { TokenShowcase } from '@/components/ui/token-showcase';
 import { ComponentShowcase } from '@/components/ui/component-showcase';
 import { ShellShowcase } from '@/components/layout/shell-showcase';
 import { RoleNavigationShowcase } from '@/components/layout/role-navigation-showcase';
+import { DashboardShowcase } from '@/components/dashboard/dashboard-showcase';
 import { DataDenseShowcase } from '@/components/patterns/data-dense-showcase';
 import { AuthShowcase } from '@/components/auth/auth-showcase';
 
@@ -242,6 +243,11 @@ export default function HomePage() {
       {/* Role-Based Navigation & Route Shells (OCE-100) */}
       <section>
         <RoleNavigationShowcase />
+      </section>
+
+      {/* Role-Specific Dashboards and Overview Screens (OCE-101) */}
+      <section>
+        <DashboardShowcase />
       </section>
 
       {/* Data-Dense Interaction Patterns and UI State Components (OCE-107) */}

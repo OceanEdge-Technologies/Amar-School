@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { RouteShell } from '@/components/layout/route-shell';
+import { DashboardView } from '@/components/dashboard/dashboard-view';
 import { useI18n } from '@/lib/i18n/context';
 
 export default function DashboardPage() {
@@ -16,6 +17,9 @@ export default function DashboardPage() {
         { label: isBn ? 'হোম' : 'Home', href: '/' },
         { label: dict.navigation.dashboard },
       ]}
-    />
+      headingLevel="h1"
+    >
+      <DashboardView headingLevel="h2" />
+    </RouteShell>
   );
 }

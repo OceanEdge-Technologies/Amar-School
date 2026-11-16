@@ -190,6 +190,47 @@ export interface Dictionary {
     loginFailed: string;
     secNote: string;
   };
+  dashboard: {
+    overviewTitle: string;
+    overviewDesc: string;
+    attendanceRate: string;
+    viewAll: string;
+    todayAttendance: string;
+    classBreakdown: string;
+    classBreakdownDesc: string;
+    batchesToday: string;
+    batchesTodayDesc: string;
+    pendingApprovals: string;
+    pendingApprovalsDesc: string;
+    approve: string;
+    reject: string;
+    approved: string;
+    rejected: string;
+    recentActivity: string;
+    recentActivityDesc: string;
+    quickActions: string;
+    quickActionsDesc: string;
+    mySchedule: string;
+    myScheduleDesc: string;
+    studentRoutine: string;
+    studentRoutineDesc: string;
+    latestResults: string;
+    latestResultsDesc: string;
+    classNotes: string;
+    classNotesDesc: string;
+    download: string;
+    loadingDashboard: string;
+    emptyDashboardTitle: string;
+    emptyDashboardDesc: string;
+    errorDashboardTitle: string;
+    errorDashboardDesc: string;
+    retry: string;
+    stateNormal: string;
+    stateLoading: string;
+    stateEmpty: string;
+    stateError: string;
+    stateSwitcherTitle: string;
+  };
 }
 
 export const dictionaries: Record<Locale, Dictionary> = {
@@ -383,6 +424,47 @@ export const dictionaries: Record<Locale, Dictionary> = {
       otpExpired: 'ওটিপি কোডের মেয়াদ শেষ হয়েছে। পুনরায় কোড চান।',
       loginFailed: 'মোবাইল নম্বর অথবা পিন সঠিক নয়',
       secNote: 'আমরা কখনো আপনার পিন বা পাসওয়ার্ড কারো সাথে শেয়ার করতে বলি না।',
+    },
+    dashboard: {
+      overviewTitle: 'ড্যাশবোর্ড সামগ্রিক চিত্র',
+      overviewDesc: 'আজকের গুরুত্বপূর্ণ তথ্য, নোটিশ ও দ্রুত নেভিগেশন',
+      attendanceRate: 'উপস্থিতি হার',
+      viewAll: 'সবগুলো দেখুন',
+      todayAttendance: 'আজকের উপস্থিতি',
+      classBreakdown: 'শ্রেণিভিত্তিক উপস্থিতি বিশ্লেষণ',
+      classBreakdownDesc: 'প্রতিটি শ্রেণির মোট শিক্ষার্থী ও উপস্থিতির হার',
+      batchesToday: 'আজকের চলমান কোচিং ব্যাচ',
+      batchesTodayDesc: 'সময়সূচি, ধারণক্ষমতা ও ব্যাচ উপস্থিতি',
+      pendingApprovals: 'সিদ্ধান্ত ও অনুমোদন অপেক্ষমাণ',
+      pendingApprovalsDesc: 'আপনার পর্যালোচনার অপেক্ষায় থাকা আবেদন ও নোটিশ',
+      approve: 'অনুমোদন করুন',
+      reject: 'বাতিল করুন',
+      approved: 'অনুমোদিত',
+      rejected: 'বাতিলকৃত',
+      recentActivity: 'সাম্প্রতিক কার্যক্রম',
+      recentActivityDesc: 'প্রতিষ্ঠানের সর্বশেষ হাজিরা, নোটিশ ও প্রশাসনিক কার্যক্রম',
+      quickActions: 'দ্রুত কার্যক্রম',
+      quickActionsDesc: 'নিয়মিত কাজের প্রধান শর্টকাট',
+      mySchedule: 'আজকের পাঠদান রুটিন',
+      myScheduleDesc: 'পিরিয়ডভিত্তিক ক্লাস, বিষয় ও শ্রেণিকক্ষ',
+      studentRoutine: 'আজকের ক্লাস রুটিন',
+      studentRoutineDesc: 'আমার শ্রেণির বিষয়, শিক্ষক ও সময়সূচি',
+      latestResults: 'সাম্প্রতিক পরীক্ষার ফলাফল',
+      latestResultsDesc: 'প্রকাশিত টার্ম পরীক্ষার নম্বর ও গ্রেড শিট',
+      classNotes: 'ক্লাস নোট ও লেকচার শিট',
+      classNotesDesc: 'শিক্ষকদের শেয়ারকৃত ডিজিটাল পাঠ্য সহায়িকা',
+      download: 'ডাউনলোড',
+      loadingDashboard: 'ড্যাশবোর্ড তথ্য লোড হচ্ছে...',
+      emptyDashboardTitle: 'কোনো তথ্য নেই',
+      emptyDashboardDesc: 'এই মুহূর্তে প্রদর্শনের জন্য কোনো ড্যাশবোর্ড তথ্য পাওয়া যায়নি।',
+      errorDashboardTitle: 'ড্যাশবোর্ড তথ্য লোড করা যায়নি',
+      errorDashboardDesc: 'সার্ভার থেকে তথ্য আনতে সমস্যা হয়েছে। পুনরায় চেষ্টা করুন।',
+      retry: 'পুনরায় চেষ্টা করুন',
+      stateNormal: 'স্বাভাবিক ড্যাশবোর্ড',
+      stateLoading: 'স্কেলিটন লোডিং',
+      stateEmpty: 'খালি অবস্থা',
+      stateError: 'ত্রুটি অবস্থা',
+      stateSwitcherTitle: 'ড্যাশবোর্ড ইউআই অবস্থা পরীক্ষা (M6 Review Harness)',
     },
   },
   en: {
@@ -579,6 +661,47 @@ export const dictionaries: Record<Locale, Dictionary> = {
       otpExpired: 'OTP code has expired. Please request a new code.',
       loginFailed: 'Incorrect mobile number or PIN',
       secNote: 'Never share your PIN with anyone. Amar School will never ask for your PIN.',
+    },
+    dashboard: {
+      overviewTitle: 'Dashboard Overview',
+      overviewDesc: 'Key operational metrics, notices, and quick actions for today',
+      attendanceRate: 'Attendance Rate',
+      viewAll: 'View All',
+      todayAttendance: "Today's Attendance",
+      classBreakdown: 'Class-by-Class Attendance',
+      classBreakdownDesc: 'Total students and attendance rates per class',
+      batchesToday: "Today's Active Coaching Batches",
+      batchesTodayDesc: 'Schedule, capacity, and session attendance',
+      pendingApprovals: 'Pending Approvals & Decisions',
+      pendingApprovalsDesc: 'Applications awaiting your review',
+      approve: 'Approve',
+      reject: 'Reject',
+      approved: 'Approved',
+      rejected: 'Rejected',
+      recentActivity: 'Recent Activities',
+      recentActivityDesc: 'Recent attendance, notices, and operations',
+      quickActions: 'Quick Actions',
+      quickActionsDesc: 'Shortcuts to frequent daily workflows',
+      mySchedule: "Today's Teaching Schedule",
+      myScheduleDesc: 'Period breakdown, subjects, and room allocations',
+      studentRoutine: "Today's Class Routine",
+      studentRoutineDesc: 'My class subjects, teachers, and timings',
+      latestResults: 'Recent Exam Results',
+      latestResultsDesc: 'Published term marks and grade sheets',
+      classNotes: 'Class Handouts & Notes',
+      classNotesDesc: 'Study aids and handouts shared by teachers',
+      download: 'Download',
+      loadingDashboard: 'Loading dashboard metrics...',
+      emptyDashboardTitle: 'No Data Available',
+      emptyDashboardDesc: 'There are currently no dashboard items to display.',
+      errorDashboardTitle: 'Failed to Load Dashboard',
+      errorDashboardDesc: 'Could not fetch dashboard metrics. Please retry.',
+      retry: 'Try Again',
+      stateNormal: 'Populated',
+      stateLoading: 'Skeleton Loading',
+      stateEmpty: 'Empty State',
+      stateError: 'Error State',
+      stateSwitcherTitle: 'Dashboard UI State Simulator (M6 Harness)',
     },
   },
 };

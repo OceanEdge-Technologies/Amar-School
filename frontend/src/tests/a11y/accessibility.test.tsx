@@ -54,6 +54,24 @@ import {
 import { RouteShell, RoleNavigationShowcase } from '@/components/layout';
 import { SessionProvider } from '@/lib/session/session-context';
 import {
+  MetricCard,
+  AttendanceChart,
+  PendingApprovals,
+  ActivityFeed,
+  QuickActions,
+  ScheduleTable,
+  DashboardView,
+  DashboardShowcase,
+} from '@/components/dashboard';
+import {
+  HEAD_TEACHER_METRICS,
+  SCHOOL_ATTENDANCE_BREAKDOWN,
+  HEAD_TEACHER_PENDING_APPROVALS,
+  SAMPLE_RECENT_ACTIVITIES,
+  HEAD_TEACHER_QUICK_ACTIONS,
+  TEACHER_TODAY_SCHEDULE,
+} from '@/fixtures/sample-dashboard';
+import {
   LoginForm,
   OTPVerification,
   RegistrationForm,
@@ -443,6 +461,90 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
       <I18nProvider initialLocale="bn">
         <SessionProvider>
           <RoleNavigationShowcase />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('MetricCard component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <MetricCard metric={HEAD_TEACHER_METRICS[0]} />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('AttendanceChart component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <AttendanceChart items={SCHOOL_ATTENDANCE_BREAKDOWN} headingLevel="h2" />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('PendingApprovals component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <PendingApprovals initialItems={HEAD_TEACHER_PENDING_APPROVALS} headingLevel="h2" />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('ActivityFeed component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <ActivityFeed activities={SAMPLE_RECENT_ACTIVITIES.HEAD_TEACHER} headingLevel="h2" />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('QuickActions component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <QuickActions actions={HEAD_TEACHER_QUICK_ACTIONS} headingLevel="h2" />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('ScheduleTable component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <ScheduleTable periods={TEACHER_TODAY_SCHEDULE} headingLevel="h2" />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('DashboardView component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <DashboardView headingLevel="h2" />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('DashboardShowcase component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <DashboardShowcase />
         </SessionProvider>
       </I18nProvider>,
     );
