@@ -57,6 +57,49 @@ export interface Dictionary {
     settings: string;
     profile: string;
     logout: string;
+    unauthorized: string;
+    unauthorizedDesc: string;
+    switchRole: string;
+    currentRole: string;
+    availableRoutes: string;
+    backToHome: string;
+    backToDashboard: string;
+    routeNotAllowed: string;
+    roleBasedAccessNotice: string;
+  };
+  routeShells: {
+    dashboardTitle: string;
+    dashboardDesc: string;
+    academicTitle: string;
+    academicDesc: string;
+    batchesTitle: string;
+    batchesDesc: string;
+    classesTitle: string;
+    classesDesc: string;
+    studentsTitle: string;
+    studentsDesc: string;
+    teachersTitle: string;
+    teachersDesc: string;
+    attendanceTitle: string;
+    attendanceDesc: string;
+    examsTitle: string;
+    examsDesc: string;
+    leavesTitle: string;
+    leavesDesc: string;
+    notesTitle: string;
+    notesDesc: string;
+    documentsTitle: string;
+    documentsDesc: string;
+    reportsTitle: string;
+    reportsDesc: string;
+    settingsTitle: string;
+    settingsDesc: string;
+    unauthorizedTitle: string;
+    unauthorizedDesc: string;
+    pageNotFoundTitle: string;
+    pageNotFoundDesc: string;
+    shellVerifiedBadge: string;
+    capabilitiesTitle: string;
   };
   roles: {
     HEAD_TEACHER: string;
@@ -207,6 +250,49 @@ export const dictionaries: Record<Locale, Dictionary> = {
       settings: 'প্রতিষ্ঠান সেটিংস',
       profile: 'প্রোফাইল',
       logout: 'লগআউট',
+      unauthorized: 'অননুমোদিত প্রবেশাধিকার',
+      unauthorizedDesc: 'আপনার বর্তমান রোলের জন্য এই রুটটি অনুমোদিত নয়।',
+      switchRole: 'রোল পরিবর্তন করুন',
+      currentRole: 'বর্তমান রোল',
+      availableRoutes: 'অনুমোদিত রুটসমূহ',
+      backToHome: 'হোমে ফিরুন',
+      backToDashboard: 'ড্যাশবোর্ডে ফিরুন',
+      routeNotAllowed: 'বর্তমান রোল বা প্রতিষ্ঠান কাঠামোর সাথে এই রুটটি সামঞ্জস্যপূর্ণ নয়।',
+      roleBasedAccessNotice: 'সার্ভার-সাইড রোল ও পারমিশন ম্যাট্রিক্স (D04) দ্বারা সুরক্ষিত।',
+    },
+    routeShells: {
+      dashboardTitle: 'ড্যাশবোর্ড ওভারভিউ',
+      dashboardDesc: 'প্রতিষ্ঠানের সামগ্রিক সারসংক্ষেপ এবং দৈনিক কার্যক্রমের কেন্দ্রবিন্দু।',
+      academicTitle: 'একাডেমিক কাঠামো',
+      academicDesc: 'শিক্ষাবর্ষ, শ্রেণি, শাখা ও ছুটির ক্যালেন্ডার ব্যবস্থাপনা।',
+      batchesTitle: 'কোচিং ব্যাচ ব্যবস্থাপনা',
+      batchesDesc: 'কোচিং সেন্টারের ব্যাচ শিডিউল, আসন ও শিক্ষার্থী অন্তর্ভুক্তি।',
+      classesTitle: 'শ্রেণি ও শাখা',
+      classesDesc: 'বিদ্যালয়ের শ্রেণি তালিকা, রোল ও বিভাগীয় বিন্যাস।',
+      studentsTitle: 'শিক্ষার্থী ব্যবস্থাপনা',
+      studentsDesc: 'শিক্ষার্থী তালিকা, ভর্তি তথ্য, অভিভাবক ও প্রোফাইল ব্যবস্থাপনা।',
+      teachersTitle: 'শিক্ষক ও স্টাফ তালিকা',
+      teachersDesc: 'অনুমোদিত শিক্ষক, বিষয় শিক্ষক ও স্টাফ পরিচিতি নির্দেশিকা।',
+      attendanceTitle: 'দৈনিক উপস্থিতি',
+      attendanceDesc: 'শিক্ষার্থী ও শিক্ষক উপস্থিতি রেকর্ড এবং তাৎক্ষণিক অনুপস্থিতি পর্যবেক্ষণ।',
+      examsTitle: 'পরীক্ষা ও ফলাফল',
+      examsDesc: 'টার্ম পরীক্ষা, মূল্যায়ন, গ্রেডিং শিট ও ফলাফল প্রস্তুতকরণ।',
+      leavesTitle: 'ছুটির আবেদন ও অনুমোদন',
+      leavesDesc: 'শিক্ষার্থী ও শিক্ষকদের ছুটির আবেদন পর্যালোচনা ও অনুমোদন প্রক্রিয়া।',
+      notesTitle: 'ক্লাস নোট ও স্টাডি মেটেরিয়াল',
+      notesDesc: 'শ্রেণিভিত্তিক পাঠ্য উপকরণ ও ডিজিটাল নোট ভাণ্ডার।',
+      documentsTitle: 'সংরক্ষিত নথিপত্র ও সার্টিফিকেট',
+      documentsDesc: 'প্রত্যয়নপত্র, প্রশংসাপত্র ও গুরুত্বপূর্ণ প্রাতিষ্ঠানিক ফাইল আর্কাইভ।',
+      reportsTitle: 'রিপোর্ট ও বিশ্লেষণ',
+      reportsDesc: 'উপস্থিতি হার, পরীক্ষার ফলাফল ও প্রাতিষ্ঠানিক পরিসংখ্যান রিপোর্ট।',
+      settingsTitle: 'প্রতিষ্ঠান সেটিংস',
+      settingsDesc: 'প্রাতিষ্ঠানিক প্রোফাইল, একাডেমিক নিয়ম ও কনফিগারেশন সেটিংস।',
+      unauthorizedTitle: 'অননুমোদিত প্রবেশাধিকার (৪০৩)',
+      unauthorizedDesc: 'আপনার বর্তমান রোল বা প্রতিষ্ঠানের জন্য এই পৃষ্ঠাটি দেখার অনুমতি নেই।',
+      pageNotFoundTitle: 'পৃষ্ঠাটি খুঁজে পাওয়া যায়নি (৪০৪)',
+      pageNotFoundDesc: 'আপনি যে পৃষ্ঠাটি অনুসন্ধান করছেন তা স্থানান্তরিত হয়েছে অথবা সঠিক নয়।',
+      shellVerifiedBadge: 'M6.4 রুট শেল যাচাইকৃত',
+      capabilitiesTitle: 'এই সেকশনে আপনার রোলের অনুমোদিত ক্ষমতা',
     },
     roles: {
       HEAD_TEACHER: 'প্রধান শিক্ষক',
@@ -356,6 +442,52 @@ export const dictionaries: Record<Locale, Dictionary> = {
       settings: 'Institution Settings',
       profile: 'Profile',
       logout: 'Sign Out',
+      unauthorized: 'Access Denied',
+      unauthorizedDesc: 'This route is not permitted for your current role.',
+      switchRole: 'Switch Role',
+      currentRole: 'Current Role',
+      availableRoutes: 'Allowed Routes',
+      backToHome: 'Back to Home',
+      backToDashboard: 'Back to Dashboard',
+      routeNotAllowed:
+        'This route is not permitted for your current role or institution structure.',
+      roleBasedAccessNotice: 'Protected by server-side Role & Permission Matrix (D04).',
+    },
+    routeShells: {
+      dashboardTitle: 'Dashboard Overview',
+      dashboardDesc:
+        'Central hub for institutional summaries, announcements, and daily operations.',
+      academicTitle: 'Academic Structure',
+      academicDesc: 'Manage academic years, classes, sections, and the holiday calendar.',
+      batchesTitle: 'Coaching Batches',
+      batchesDesc: 'Manage coaching center batches, schedules, seat caps, and enrollments.',
+      classesTitle: 'Classes & Sections',
+      classesDesc: 'School class rosters, section divisions, and student class allocations.',
+      studentsTitle: 'Student Management',
+      studentsDesc: 'Student directory, admissions, guardian linkages, and student profiles.',
+      teachersTitle: 'Teachers & Staff',
+      teachersDesc: 'Institutional faculty and administrative staff directory.',
+      attendanceTitle: 'Attendance Management',
+      attendanceDesc: 'Daily attendance marking, summary tracking, and real-time absence alerts.',
+      examsTitle: 'Exams & Results',
+      examsDesc: 'Term examinations, assessments, grading sheets, and report card generation.',
+      leavesTitle: 'Leave Management',
+      leavesDesc: 'Review, approve, or reject student and faculty leave applications.',
+      notesTitle: 'Class Notes & Materials',
+      notesDesc: 'Subject lecture handouts, syllabus guides, and digital study materials.',
+      documentsTitle: 'Protected Documents',
+      documentsDesc: 'Official certificates, testimonials, and institutional archives.',
+      reportsTitle: 'Reports & Analytics',
+      reportsDesc: 'Institutional attendance trends, exam performance summaries, and analytics.',
+      settingsTitle: 'Institution Settings',
+      settingsDesc: 'Institutional profile, operational rules, and system configuration.',
+      unauthorizedTitle: 'Access Denied (403)',
+      unauthorizedDesc:
+        'Your current role or institution type is not authorized to access this page.',
+      pageNotFoundTitle: 'Page Not Found (404)',
+      pageNotFoundDesc: 'The page you are looking for does not exist or has been moved.',
+      shellVerifiedBadge: 'M6.4 Route Shell Verified',
+      capabilitiesTitle: 'Authorized Capabilities for Your Role in This Section',
     },
     roles: {
       HEAD_TEACHER: 'Head Teacher',

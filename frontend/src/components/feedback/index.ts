@@ -5,3 +5,4 @@ export * from './inline-error';
 export * from './retry-panel';
 export * from './confirmation-dialog';
 export * from './success-feedback';
+export * from './unauthorized-state';

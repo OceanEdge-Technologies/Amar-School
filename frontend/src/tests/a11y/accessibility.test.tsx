@@ -49,7 +49,10 @@ import {
   ConfirmationDialog,
   InlineError,
   SuccessFeedback,
+  UnauthorizedState,
 } from '@/components/feedback';
+import { RouteShell, RoleNavigationShowcase } from '@/components/layout';
+import { SessionProvider } from '@/lib/session/session-context';
 import {
   LoginForm,
   OTPVerification,
@@ -401,6 +404,46 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
     const { container } = render(
       <I18nProvider initialLocale="bn">
         <AuthShowcase />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('UnauthorizedState component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider>
+          <UnauthorizedState currentRole="TEACHER" institutionType="SCHOOL" />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('RouteShell component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider>
+          <RouteShell
+            title="ড্যাশবোর্ড ওভারভিউ"
+            description="প্রতিষ্ঠানের সামগ্রিক সারসংক্ষেপ"
+            breadcrumbs={[{ label: 'হোম', href: '/' }, { label: 'ড্যাশবোর্ড' }]}
+          />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('RoleNavigationShowcase component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider>
+          <RoleNavigationShowcase />
+        </SessionProvider>
       </I18nProvider>,
     );
     const results = await axe.run(container);

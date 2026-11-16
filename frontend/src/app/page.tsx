@@ -22,6 +22,7 @@ import {
 import { TokenShowcase } from '@/components/ui/token-showcase';
 import { ComponentShowcase } from '@/components/ui/component-showcase';
 import { ShellShowcase } from '@/components/layout/shell-showcase';
+import { RoleNavigationShowcase } from '@/components/layout/role-navigation-showcase';
 import { DataDenseShowcase } from '@/components/patterns/data-dense-showcase';
 import { AuthShowcase } from '@/components/auth/auth-showcase';
 
@@ -236,6 +237,11 @@ export default function HomePage() {
       {/* Login, OTP and Registration Approval Screens (OCE-99) */}
       <section>
         <AuthShowcase />
+      </section>
+
+      {/* Role-Based Navigation & Route Shells (OCE-100) */}
+      <section>
+        <RoleNavigationShowcase />
       </section>
 
       {/* Data-Dense Interaction Patterns and UI State Components (OCE-107) */}

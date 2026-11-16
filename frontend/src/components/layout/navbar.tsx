@@ -2,13 +2,20 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useI18n } from '@/lib/i18n/context';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { GraduationCap, Languages, Shield } from 'lucide-react';
 
 export function Navbar() {
+  const pathname = usePathname();
   const { locale, setLocale, dict } = useI18n();
+
+  // In App Router, AppShell and AuthLayout manage their own headers on application routes
+  if (pathname !== '/' && !pathname.startsWith('/showcase')) {
+    return null;
+  }
 
   const toggleLocale = () => {
     setLocale(locale === 'bn' ? 'en' : 'bn');
