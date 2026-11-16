@@ -1,11 +1,23 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  variant?: 'default' | 'elevated' | 'outlined';
+}
+
+export function Card({ className, variant = 'default', ...props }: CardProps) {
+  const variantStyles = {
+    default: 'border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900',
+    elevated: 'border border-slate-200 bg-white shadow-md dark:border-slate-800 dark:bg-slate-900',
+    outlined:
+      'border-2 border-slate-300 bg-white shadow-none dark:border-slate-700 dark:bg-slate-900',
+  };
+
   return (
     <div
       className={cn(
-        'rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm transition-all dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100',
+        'rounded-xl text-slate-900 transition-all dark:text-slate-100',
+        variantStyles[variant],
         className,
       )}
       {...props}
@@ -21,7 +33,7 @@ export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHead
   return (
     <h3
       className={cn(
-        'text-lg leading-none font-semibold tracking-tight text-slate-900 dark:text-slate-100',
+        'text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100',
         className,
       )}
       {...props}

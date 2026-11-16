@@ -5,10 +5,42 @@ import axe from 'axe-core';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
+import { RadioGroup } from '@/components/ui/radio';
+import { Alert } from '@/components/ui/alert';
+import { StatusIndicator } from '@/components/ui/status-indicator';
+import {
+  TableContainer,
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationLink,
+  PaginationPrevious,
+  PaginationNext,
+} from '@/components/ui/pagination';
+import {
+  Breadcrumb,
+  BreadcrumbList,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbPage,
+} from '@/components/ui/breadcrumb';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/feedback/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { TokenShowcase } from '@/components/ui/token-showcase';
+import { ComponentShowcase } from '@/components/ui/component-showcase';
 import { I18nProvider } from '@/lib/i18n/context';
+import { ToastProvider } from '@/components/ui/toast';
 
 describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
   it('Button primitive has no accessibility violations', async () => {
@@ -45,6 +77,138 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
     expect(results.violations).toEqual([]);
   });
 
+  it('Select primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <Select
+        label="শ্রেণি"
+        options={[
+          { value: '6', label: 'ষষ্ঠ শ্রেণি' },
+          { value: '7', label: 'সপ্তম শ্রেণি' },
+        ]}
+      />,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Checkbox primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <Checkbox label="এসএমএস নোটিফিকেশন" description="দৈনিক উপস্থিতির বার্তা অভিভাবককে পাঠান" />,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('RadioGroup primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <RadioGroup
+        name="attendanceA11y"
+        label="উপস্থিতি"
+        options={[
+          { value: 'p', label: 'উপস্থিত' },
+          { value: 'a', label: 'অনুপস্থিত' },
+        ]}
+      />,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Alert primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <Alert variant="info" title="তথ্য">
+        রমজান উপলক্ষে ক্লাস সকাল ৮টায় শুরু হবে।
+      </Alert>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('StatusIndicator primitive has no accessibility violations', async () => {
+    const { container } = render(<StatusIndicator status="active" label="সক্রিয় শিক্ষার্থী" />);
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Table primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <TableContainer>
+        <Table zebra>
+          <TableHeader>
+            <TableRow>
+              <TableHead>রোল</TableHead>
+              <TableHead>নাম</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow>
+              <TableCell>০১</TableCell>
+              <TableCell>আব্দুল্লাহ</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </TableContainer>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Pagination primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <Pagination>
+        <PaginationContent>
+          <PaginationItem>
+            <PaginationPrevious locale="bn" />
+          </PaginationItem>
+          <PaginationItem>
+            <PaginationLink isActive>১</PaginationLink>
+          </PaginationItem>
+          <PaginationItem>
+            <PaginationNext locale="bn" />
+          </PaginationItem>
+        </PaginationContent>
+      </Pagination>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Breadcrumb primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink href="/">হোম</BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbItem>
+            <BreadcrumbPage>শিক্ষার্থী তালিকা</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('Tabs primitive has no accessibility violations', async () => {
+    const { container } = render(
+      <Tabs defaultValue="classes">
+        <TabsList>
+          <TabsTrigger value="classes">শ্রেণি তালিকা</TabsTrigger>
+          <TabsTrigger value="batches">কোচিং ব্যাচ</TabsTrigger>
+        </TabsList>
+        <TabsContent value="classes">
+          <p>শ্রেণি তথ্য</p>
+        </TabsContent>
+        <TabsContent value="batches">
+          <p>ব্যাচ তথ্য</p>
+        </TabsContent>
+      </Tabs>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
   it('EmptyState primitive has no accessibility violations', async () => {
     const { container } = render(
       <EmptyState
@@ -68,6 +232,18 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
     const { container } = render(
       <I18nProvider initialLocale="bn">
         <TokenShowcase />
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('ComponentShowcase component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <ToastProvider>
+          <ComponentShowcase />
+        </ToastProvider>
       </I18nProvider>,
     );
     const results = await axe.run(container);
