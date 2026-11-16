@@ -1,0 +1,18 @@
+# Next.js & dependencies
+node_modules/
+.next/
+out/
+build/
+dist/
+
+# Testing
+coverage/
+
+# Environment files
+.env
+.env*.local
+
+# Cache and logs
+*.log
+.eslintcache
+*.tsbuildinfo

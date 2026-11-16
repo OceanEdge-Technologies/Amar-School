@@ -54,6 +54,7 @@
 | **D27** | OCE-76 | Multi-Dimensional API Rate Limiting, Abuse-Protection Service, and Safe In-Memory Degradation | Approved | 2026-11-15 |
 | **D28** | OCE-77 | Shared Services Observability, Operational Health, Queue Indicators, and Runbook | Approved | 2026-11-15 |
 | **D29** | OCE-37 | Institution Academic Structure, Lifecycle Rules, Coaching Batches, Holidays, and Immutable Enrollment History | Approved | 2026-11-16 |
+| **D30** | OCE-97 | Canonical Next.js App Router Frontend Architecture, Strict Typing, and Accessibility Foundations | Approved | 2026-11-16 |
 
 ---
 
@@ -285,6 +286,17 @@
   - **REST API Endpoints & Role Authorization:** Implemented versioned REST endpoints at `/api/v1/academic-years/`, `/api/v1/classes/`, `/api/v1/holidays/`, and `/api/v1/enrollments/` (with dual support for `/institutions/<institution_id>/...` routing). Enforced role-based permissions: `HEAD_TEACHER` and `COACHING_DIRECTOR` have full management and promotion control; `TEACHER` and `AUTHORIZED_STAFF` have view access; `STUDENT` has view access and can view only their own private enrollment history (cross-student enrollment viewing returns `403 Forbidden`).
   - **Structured Audit Logging:** Operations emit structured audit events (`academic_year.created`, `academic_year.activated`, `academic_year.archived`, `academic_class.created`, `academic_class.archived`, `holiday.created`, `enrollment.created`, `enrollment.promoted`, `enrollment.withdrawn`).
 - **Consequences:** Delivers a complete, rock-solid academic foundation for Milestone 5 with 100% test pass rate, comprehensive cross-tenant isolation, immutable enrollment preservation, and zero architecture drift.
+
+### D30 & OCE-97: Canonical Next.js App Router Frontend Architecture, Strict Typing, and Accessibility Foundations
+- **Context:** Milestone 6 (Gate G4) and OCE-97 mandate building the complete, canonical Amar School frontend from scratch using Next.js, TypeScript, and Tailwind CSS. The frontend must support both Schools and Solo Coaching Centers across all six approved Release One roles, enforce a strict boundary between Milestone 6 UI implementation (using isolated typed fixtures) and Milestone 7 real API integration, prioritize Bangladesh-first usability and Bangla localization, and meet WCAG 2.2 AA accessibility standards.
+- **Decision:**
+  - **Framework & Directory Hierarchy:** Adopted Next.js 15 App Router located at `/frontend` alongside `/backend`. Standardized directory structure: `src/app/` (routes, layouts, loading, errors), `src/components/` (`ui/`, `layout/`, `feedback/`), `src/fixtures/` (isolated typed mock data), `src/lib/` (Zod-validated `env.ts`, `utils.ts`, `i18n/`), `src/types/` (`api.ts`, `roles.ts`, `institutions.ts`), and `src/tests/` (`setup.ts`, `components/`, `a11y/`, `i18n/`).
+  - **Strict M6 / M7 Boundary:** Client-side fixtures in `src/fixtures/` strictly mirror D07 OpenAPI contracts. No premature API calls, hardcoded backend auth mocks, or server-side security bypasses. The Django backend remains the sole authority for tenant isolation and permissions.
+  - **Package Management & Tooling:** Adopted `pnpm` v12 with frozen lockfiles, TypeScript 5.9 with strict type checking, and ESLint 9 Flat Config extending `next/core-web-vitals`.
+  - **Tailwind CSS v4 & Accessibility:** Integrated `@tailwindcss/postcss`, emerald/slate design tokens, reduced-motion overrides (`@media (prefers-reduced-motion: reduce)`), and automated WCAG 2.2 AA accessibility testing via `axe-core`.
+  - **Bangladesh-First Localization:** Built first-class bilingual dictionary system (`bn` and `en`) with Bengali system font fallbacks (`Noto Sans Bengali`, `Hind Siliguri`, `Kalpurush`).
+  - **CI/CD Quality Gate:** Updated `.github/workflows/ci.yml` with the `frontend-quality` job executing lint, format, type-check, test, and production build checks.
+- **Consequences:** Provides a clean, modern, accessible, and type-safe frontend baseline ready for subsequent Milestone 6 screen and workflow implementations.
 
 
 

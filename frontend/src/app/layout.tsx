@@ -1,0 +1,34 @@
+import type { Metadata, Viewport } from 'next';
+import './globals.css';
+import { I18nProvider } from '@/lib/i18n/context';
+import { Navbar } from '@/components/layout/navbar';
+import { Footer } from '@/components/layout/footer';
+
+export const metadata: Metadata = {
+  title: 'Amar School — আমার স্কুল | Bangladesh School & Coaching Management',
+  description:
+    'Modern, accessible, multi-tenant school and solo coaching center management platform for Bangladesh.',
+  icons: {
+    icon: '/favicon.ico',
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#059669',
+  width: 'device-width',
+  initialScale: 1,
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="bn" suppressHydrationWarning>
+      <body className="flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased selection:bg-emerald-500 selection:text-white dark:bg-slate-950 dark:text-slate-100">
+        <I18nProvider initialLocale="bn">
+          <Navbar />
+          <main className="flex-1">{children}</main>
+          <Footer />
+        </I18nProvider>
+      </body>
+    </html>
+  );
+}
