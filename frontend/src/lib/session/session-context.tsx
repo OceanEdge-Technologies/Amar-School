@@ -5,16 +5,37 @@ import { useRouter } from 'next/navigation';
 import { UserRole, AuthUser, ROLES } from '@/types/roles';
 import { InstitutionType, INSTITUTION_TYPES } from '@/types/institutions';
 import { getNavItemsForRole } from '@/config/navigation';
+import { apiClient } from '@/lib/api/client';
+import { authService } from '@/lib/api/auth-service';
+import { isApiError } from '@/lib/api/errors';
+import {
+  InstitutionMembershipRecord,
+  LoginResponse,
+  UserPermissionsResponse,
+} from '@/lib/api/types';
+
+export type SessionStatus =
+  'INITIALIZING' | 'AUTHENTICATED' | 'UNAUTHENTICATED' | 'EXPIRED' | 'PENDING_APPROVAL';
 
 export interface SessionContextType {
   user: AuthUser;
   currentRole: UserRole;
   institutionType: InstitutionType;
   institutionName: string;
+  institutionId: string | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  sessionStatus: SessionStatus;
+  memberships: InstitutionMembershipRecord[];
+  activeMembership: InstitutionMembershipRecord | null;
+  permissions: string[];
   switchRole: (role: UserRole, institutionType?: InstitutionType) => void;
+  switchInstitution: (institutionId: string | number) => Promise<void>;
   setInstitutionType: (type: InstitutionType) => void;
   isRouteAllowed: (pathname: string) => boolean;
-  logout: () => void;
+  login: (phone: string, pin: string) => Promise<LoginResponse>;
+  logout: (allDevices?: boolean) => Promise<void>;
+  refreshSession: () => Promise<boolean>;
 }
 
 export const SAMPLE_USERS: Record<UserRole, AuthUser> = {
@@ -139,39 +160,266 @@ export interface SessionProviderProps {
   children: React.ReactNode;
   initialRole?: UserRole;
   initialInstitutionType?: InstitutionType;
+  initialUser?: AuthUser;
+  autoRestoreSession?: boolean;
 }
 
 export function SessionProvider({
   children,
-  initialRole = 'HEAD_TEACHER',
+  initialRole,
   initialInstitutionType,
+  initialUser,
+  autoRestoreSession,
 }: SessionProviderProps) {
   const router = useRouter();
-  const [currentRole, setCurrentRole] = React.useState<UserRole>(initialRole);
-  const [institutionType, setInstType] = React.useState<InstitutionType>(
-    initialInstitutionType || (initialRole === 'COACHING_DIRECTOR' ? 'COACHING_CENTER' : 'SCHOOL'),
+
+  // If initialRole/initialUser is provided, default to test/fixture mode
+  const effectiveRole: UserRole = initialRole || initialUser?.role || 'HEAD_TEACHER';
+  const effectiveInstType: InstitutionType =
+    initialInstitutionType ||
+    initialUser?.institution_type ||
+    (effectiveRole === 'COACHING_DIRECTOR' ? 'COACHING_CENTER' : 'SCHOOL');
+
+  const baseSample = initialUser || SAMPLE_USERS[effectiveRole] || SAMPLE_USERS.HEAD_TEACHER;
+
+  const [currentRole, setCurrentRole] = React.useState<UserRole>(effectiveRole);
+  const [institutionType, setInstType] = React.useState<InstitutionType>(effectiveInstType);
+  const [institutionId, setInstId] = React.useState<string | null>(baseSample.institution_id);
+  const [user, setUser] = React.useState<AuthUser>(baseSample);
+  const [memberships, setMemberships] = React.useState<InstitutionMembershipRecord[]>([]);
+  const [activeMembership, setActiveMembership] =
+    React.useState<InstitutionMembershipRecord | null>(null);
+  const [permissions, setPermissions] = React.useState<string[]>([]);
+
+  // Auto restore decision: in real browser, default to true unless test mode or explicitly disabled
+  const shouldAutoRestore =
+    autoRestoreSession ??
+    (typeof window !== 'undefined' &&
+      process.env.NODE_ENV !== 'test' &&
+      initialRole === undefined &&
+      initialUser === undefined);
+
+  const [isLoading, setIsLoading] = React.useState<boolean>(shouldAutoRestore);
+  const [isAuthenticated, setIsAuthenticated] = React.useState<boolean>(!shouldAutoRestore);
+  const [sessionStatus, setSessionStatus] = React.useState<SessionStatus>(
+    shouldAutoRestore ? 'INITIALIZING' : 'AUTHENTICATED',
   );
 
-  const currentUser = React.useMemo(() => {
-    const base = SAMPLE_USERS[currentRole] || SAMPLE_USERS.HEAD_TEACHER;
-    return {
-      ...base,
-      institution_type: institutionType,
-      institution_name:
-        institutionType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়',
-    };
-  }, [currentRole, institutionType]);
-
-  const switchRole = React.useCallback((role: UserRole, targetInstType?: InstitutionType) => {
-    setCurrentRole(role);
-    if (targetInstType) {
-      setInstType(targetInstType);
-    } else if (role === 'COACHING_DIRECTOR') {
-      setInstType('COACHING_CENTER');
-    } else if (role === 'HEAD_TEACHER' || role === 'ASSISTANT_HEAD_TEACHER') {
-      setInstType('SCHOOL');
-    }
+  // Wire ApiClient session expiry callback
+  React.useEffect(() => {
+    apiClient.setOnSessionExpired(() => {
+      setSessionStatus('EXPIRED');
+      setIsAuthenticated(false);
+    });
   }, []);
+
+  // Wire ApiClient tenant ID provider to current institution
+  React.useEffect(() => {
+    apiClient.setTenantIdProvider(() => institutionId);
+  }, [institutionId]);
+
+  // Session auto-restoration effect
+  React.useEffect(() => {
+    if (!shouldAutoRestore) return;
+
+    let isMounted = true;
+
+    async function restoreSession() {
+      try {
+        const meRes = await authService.getMe();
+        if (!isMounted) return;
+
+        const userRecord = meRes.user;
+        const userMemberships = meRes.memberships || [];
+        const primary =
+          userMemberships.find((m) => m.is_primary && m.status === 'ACTIVE') ||
+          userMemberships.find((m) => m.status === 'ACTIVE') ||
+          userMemberships[0] ||
+          null;
+
+        const role = (primary?.role as UserRole) || 'HEAD_TEACHER';
+        const isCoaching =
+          primary?.institution_name?.includes('কোচিং') || role === 'COACHING_DIRECTOR';
+        const instType: InstitutionType = isCoaching ? 'COACHING_CENTER' : 'SCHOOL';
+        const instId = primary ? String(primary.institution || primary.id) : null;
+        const instName =
+          primary?.institution_name ||
+          (instType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়');
+
+        const resolvedUser: AuthUser = {
+          id: String(userRecord.id),
+          phone_number: userRecord.phone_number,
+          name: userRecord.name || 'ব্যবহারকারী',
+          role,
+          institution_id: instId || 'inst-01',
+          institution_name: instName,
+          institution_type: instType,
+          is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
+        };
+
+        setUser(resolvedUser);
+        setCurrentRole(role);
+        setInstType(instType);
+        setInstId(instId);
+        setMemberships(userMemberships);
+        setActiveMembership(primary);
+
+        if (instId) {
+          try {
+            const permRes = await authService.getMyPermissions(instId);
+            if (isMounted) setPermissions(permRes.permissions || []);
+          } catch {
+            if (isMounted) setPermissions([]);
+          }
+        }
+
+        if (userRecord.status === 'PENDING' || userRecord.status === 'PENDING_APPROVAL') {
+          setSessionStatus('PENDING_APPROVAL');
+          setIsAuthenticated(false);
+        } else {
+          setSessionStatus('AUTHENTICATED');
+          setIsAuthenticated(true);
+        }
+      } catch (err: unknown) {
+        if (!isMounted) return;
+
+        // Try silent refresh on 401
+        if (isApiError(err) && err.status === 401) {
+          const newToken = await authService.silentRefreshToken();
+          if (newToken && isMounted) {
+            try {
+              const retryMe = await authService.getMe();
+              if (!isMounted) return;
+
+              const userRecord = retryMe.user;
+              const userMemberships = retryMe.memberships || [];
+              const primary =
+                userMemberships.find((m) => m.is_primary && m.status === 'ACTIVE') ||
+                userMemberships.find((m) => m.status === 'ACTIVE') ||
+                userMemberships[0] ||
+                null;
+
+              const role = (primary?.role as UserRole) || 'HEAD_TEACHER';
+              const isCoaching =
+                primary?.institution_name?.includes('কোচিং') || role === 'COACHING_DIRECTOR';
+              const instType: InstitutionType = isCoaching ? 'COACHING_CENTER' : 'SCHOOL';
+              const instId = primary ? String(primary.institution || primary.id) : null;
+              const instName =
+                primary?.institution_name ||
+                (instType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়');
+
+              setUser({
+                id: String(userRecord.id),
+                phone_number: userRecord.phone_number,
+                name: userRecord.name || 'ব্যবহারকারী',
+                role,
+                institution_id: instId || 'inst-01',
+                institution_name: instName,
+                institution_type: instType,
+                is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
+              });
+              setCurrentRole(role);
+              setInstType(instType);
+              setInstId(instId);
+              setMemberships(userMemberships);
+              setActiveMembership(primary);
+              setSessionStatus('AUTHENTICATED');
+              setIsAuthenticated(true);
+              setIsLoading(false);
+              return;
+            } catch {
+              // fall through to unauthenticated
+            }
+          }
+        }
+
+        setSessionStatus('UNAUTHENTICATED');
+        setIsAuthenticated(false);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    restoreSession();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [shouldAutoRestore]);
+
+  const switchRole = React.useCallback(
+    (role: UserRole, targetInstType?: InstitutionType) => {
+      setCurrentRole(role);
+      let newInstType = targetInstType;
+      if (!newInstType) {
+        if (role === 'COACHING_DIRECTOR') {
+          newInstType = 'COACHING_CENTER';
+        } else if (role === 'HEAD_TEACHER' || role === 'ASSISTANT_HEAD_TEACHER') {
+          newInstType = 'SCHOOL';
+        } else {
+          newInstType = institutionType;
+        }
+      }
+      setInstType(newInstType);
+      setUser((prev) => ({
+        ...prev,
+        role,
+        institution_type: newInstType,
+        institution_name:
+          newInstType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়',
+      }));
+    },
+    [institutionType],
+  );
+
+  const switchInstitution = React.useCallback(
+    async (targetInstitutionId: string | number) => {
+      const targetIdStr = String(targetInstitutionId);
+      const targetIdNum = Number(targetInstitutionId);
+
+      const found = memberships.find(
+        (m) =>
+          m.institution === targetIdNum ||
+          m.id === targetIdNum ||
+          String(m.institution) === targetIdStr,
+      );
+
+      if (!found) {
+        throw new Error('You do not have active membership in the requested institution.');
+      }
+
+      const role = (found.role as UserRole) || currentRole;
+      const isCoaching = found.institution_name?.includes('কোচিং') || role === 'COACHING_DIRECTOR';
+      const instType: InstitutionType = isCoaching ? 'COACHING_CENTER' : 'SCHOOL';
+      const instId = String(found.institution || found.id);
+      const instName =
+        found.institution_name ||
+        (instType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়');
+
+      setActiveMembership(found);
+      setCurrentRole(role);
+      setInstType(instType);
+      setInstId(instId);
+
+      setUser((prev) => ({
+        ...prev,
+        role,
+        institution_id: instId,
+        institution_name: instName,
+        institution_type: instType,
+      }));
+
+      try {
+        const permRes = await authService.getMyPermissions(instId);
+        setPermissions(permRes.permissions || []);
+      } catch {
+        setPermissions([]);
+      }
+    },
+    [memberships, currentRole],
+  );
 
   const setInstitutionType = React.useCallback((type: InstitutionType) => {
     setInstType(type);
@@ -179,35 +427,162 @@ export function SessionProvider({
 
   const isRouteAllowed = React.useCallback(
     (pathname: string) => {
+      if (sessionStatus === 'PENDING_APPROVAL') {
+        return (
+          pathname.startsWith('/registration-pending') || pathname === '/login' || pathname === '/'
+        );
+      }
       return isRouteAccessible(pathname, currentRole, institutionType);
     },
-    [currentRole, institutionType],
+    [sessionStatus, currentRole, institutionType],
   );
 
-  const logout = React.useCallback(() => {
-    // In M6 prototype, resetting session leads to login
-    router.push('/login');
-  }, [router]);
+  const login = React.useCallback(async (phone: string, pin: string): Promise<LoginResponse> => {
+    setIsLoading(true);
+    try {
+      const res = await authService.login({ phone_number: phone, pin });
+      const userRecord = res.user;
+      const userMemberships = res.memberships || [];
+      const primary =
+        userMemberships.find((m) => m.is_primary && m.status === 'ACTIVE') ||
+        userMemberships.find((m) => m.status === 'ACTIVE') ||
+        userMemberships[0] ||
+        null;
+
+      const role = (primary?.role as UserRole) || 'HEAD_TEACHER';
+      const isCoaching =
+        primary?.institution_name?.includes('কোচিং') || role === 'COACHING_DIRECTOR';
+      const instType: InstitutionType = isCoaching ? 'COACHING_CENTER' : 'SCHOOL';
+      const instId = primary ? String(primary.institution || primary.id) : null;
+      const instName =
+        primary?.institution_name ||
+        (instType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়');
+
+      const resolvedUser: AuthUser = {
+        id: String(userRecord.id),
+        phone_number: userRecord.phone_number,
+        name: userRecord.name || 'ব্যবহারকারী',
+        role,
+        institution_id: instId || 'inst-01',
+        institution_name: instName,
+        institution_type: instType,
+        is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
+      };
+
+      setUser(resolvedUser);
+      setCurrentRole(role);
+      setInstType(instType);
+      setInstId(instId);
+      setMemberships(userMemberships);
+      setActiveMembership(primary);
+
+      if (instId) {
+        try {
+          const permRes = await authService.getMyPermissions(instId);
+          setPermissions(permRes.permissions || []);
+        } catch {
+          setPermissions([]);
+        }
+      }
+
+      if (userRecord.status === 'PENDING' || userRecord.status === 'PENDING_APPROVAL') {
+        setSessionStatus('PENDING_APPROVAL');
+        setIsAuthenticated(false);
+      } else {
+        setSessionStatus('AUTHENTICATED');
+        setIsAuthenticated(true);
+      }
+
+      return res;
+    } catch (err: unknown) {
+      if (isApiError(err) && (err.code === 'ACCOUNT_PENDING' || err.status === 403)) {
+        setSessionStatus('PENDING_APPROVAL');
+        setIsAuthenticated(false);
+      } else {
+        setSessionStatus('UNAUTHENTICATED');
+        setIsAuthenticated(false);
+      }
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const logout = React.useCallback(
+    async (allDevices?: boolean): Promise<void> => {
+      setIsLoading(true);
+      try {
+        await authService.logout({ all_devices: allDevices });
+      } catch (err) {
+        console.error('Logout error:', err);
+      } finally {
+        setSessionStatus('UNAUTHENTICATED');
+        setIsAuthenticated(false);
+        setPermissions([]);
+        setActiveMembership(null);
+        setMemberships([]);
+        setIsLoading(false);
+        router.push('/login');
+      }
+    },
+    [router],
+  );
+
+  const refreshSession = React.useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await authService.refreshToken();
+      if (res.access_token) {
+        setSessionStatus('AUTHENTICATED');
+        setIsAuthenticated(true);
+        return true;
+      }
+      return false;
+    } catch {
+      setSessionStatus('EXPIRED');
+      setIsAuthenticated(false);
+      return false;
+    }
+  }, []);
 
   const value = React.useMemo<SessionContextType>(
     () => ({
-      user: currentUser,
+      user,
       currentRole,
       institutionType,
-      institutionName: currentUser.institution_name,
+      institutionName: user.institution_name,
+      institutionId,
+      isAuthenticated,
+      isLoading,
+      sessionStatus,
+      memberships,
+      activeMembership,
+      permissions,
       switchRole,
+      switchInstitution,
       setInstitutionType,
       isRouteAllowed,
+      login,
       logout,
+      refreshSession,
     }),
     [
-      currentUser,
+      user,
       currentRole,
       institutionType,
+      institutionId,
+      isAuthenticated,
+      isLoading,
+      sessionStatus,
+      memberships,
+      activeMembership,
+      permissions,
       switchRole,
+      switchInstitution,
       setInstitutionType,
       isRouteAllowed,
+      login,
       logout,
+      refreshSession,
     ],
   );
 

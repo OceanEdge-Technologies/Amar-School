@@ -65,6 +65,7 @@
 | **D38**     | OCE-102      | Release One Feature Screens and Workflows Architecture                                                        | Approved               | 2026-11-16    |
 | **D39**     | OCE-103      | Milestone 6 Quality, Localization, Accessibility Sign-Off, and Milestone 7 Handover Gate                     | Approved               | 2026-11-16    |
 | **D40**     | OCE-78       | Centralized Typed API Client, Structured Error Handling, and Backend Availability Registry                   | Approved               | 2026-11-16    |
+| **D41**     | OCE-79       | Authentication, Session Lifecycle, Multi-Tenant Context, and In-Memory Token Architecture     | Approved               | 2026-11-16    |
 
 ---
 
@@ -512,3 +513,24 @@
     - Fully compliant with Next.js 15 / React 19 ESLint compiler constraints (zero refs accessed during render, no synchronous state mutations in effect bodies).
   - **Quality Gates:** 269 Vitest unit, contract, and flow tests passing (100% across 21 test files), 51 axe-core accessibility test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
 - **Consequences:** Completes Milestone 7.1 (OCE-78), establishing the typed client infrastructure and contract layer required for Milestone 7.2 (OCE-79) authentication and session lifecycle integration.
+
+### D41 & OCE-79: Authentication, Session Lifecycle, Multi-Tenant Context, and In-Memory Token Architecture
+
+- **Context:** Milestone 7.2 and OCE-79 integrate authentication, session restoration, token refresh rotation, and multi-tenant institution context with the versioned Django REST backend (`/api/v1/auth/*`). The system must enforce PRD AUTH-001 through AUTH-006, SEC-001 through SEC-006, and D08 security invariants: zero tokens or credentials in browser `localStorage` or `sessionStorage`, automatic silent access token renewal via refresh cookies/tokens, immediate revocation of compromised session families on replay detection, tenant isolation with backend-authoritative permissions, and seamless support for all six Release One roles across both school and coaching center tenants.
+- **Decision:**
+  - **In-Memory Token Store (`frontend/src/lib/api/token-store.ts`):**
+    - Established an isolated, observable in-memory token store (`tokenStore`) holding `access_token` and optional in-memory `refresh_token`.
+    - Strict security invariant: under no circumstances are tokens, credentials, or secrets written to browser `localStorage` or `sessionStorage`. Phone numbers remembered across sessions in the login form persist only the phone number string.
+  - **Integrated Authentication Service (`frontend/src/lib/api/auth-service.ts`):**
+    - Built canonical API service connecting `/api/v1/auth/login/`, `/api/v1/auth/refresh/`, `/api/v1/auth/logout/`, `/api/v1/auth/me/`, `/api/v1/auth/me/permissions/`, `/api/v1/auth/otp/request/`, `/api/v1/auth/otp/verify/`, and `/api/v1/auth/register/`.
+    - Integrated deduplicated silent token refresh handler (`silentRefreshToken`) ensuring concurrent 401 API failures trigger at most one single refresh network call.
+  - **Transparent 401 Silent Refresh in Centralized Client (`frontend/src/lib/api/client.ts`):**
+    - Configured `ApiClient` interceptor: when an authenticated request receives HTTP 401 (e.g. token expired), it invokes `onTokenRefresh`, obtains a rotated access token, and transparently retries the failed request once.
+    - If refresh fails (token revoked, replayed, or expired), triggers `onSessionExpired`, transitions session to `EXPIRED`, and routes to `/login?expired=true`.
+  - **Session Context & Multi-Tenant State Machine (`frontend/src/lib/session/session-context.tsx`):**
+    - Enhanced `SessionProvider` supporting full session state machine (`INITIALIZING`, `AUTHENTICATED`, `UNAUTHENTICATED`, `EXPIRED`, `PENDING_APPROVAL`).
+    - Auto-restores session on startup via `/api/v1/auth/me/` with automatic silent refresh fallback.
+    - Authoritative multi-tenancy: dynamically binds `X-Institution-ID` tenant header from active verified membership. Cross-tenant switching without membership is rejected without escalating privileges.
+    - Preserves 100% backward compatibility for test fixtures, offline demonstrations, and role simulations.
+  - **Quality Gates:** 293 Vitest unit, contract, and lifecycle tests passing (100% across 23 test files), 51 axe-core accessibility test suites passing (0 violations), 100% strict TypeScript compliance (`tsc --noEmit`), ESLint passing with 0 warnings, Prettier 100% formatted, and Next.js 15 production build generating 22/22 static pages without errors.
+- **Consequences:** Completes Milestone 7.2 (OCE-79), securely wiring live authentication, session lifecycle, and tenant context into the canonical frontend while strictly keeping the 12 backend-blocked feature modules fixture-driven.

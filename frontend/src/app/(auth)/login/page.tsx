@@ -1,37 +1,58 @@
 'use client';
 
 import React from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { LoginForm } from '@/components/auth/login-form';
 import { useI18n } from '@/lib/i18n/context';
+import { useSession, getPostLoginRedirect } from '@/lib/session/session-context';
+import { isApiError } from '@/lib/api/errors';
+import { UserRole } from '@/types/roles';
 
-export default function LoginPage() {
+function LoginContent() {
   const { dict, locale } = useI18n();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { login } = useSession();
   const isBn = locale === 'bn';
 
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
+  const isExpired = searchParams?.get('expired') === 'true';
+  const expiredNotice = isExpired
+    ? isBn
+      ? 'আপনার সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।'
+      : 'Your session has expired. Please log in again.'
+    : null;
+
+  const displayError = errorMessage ?? expiredNotice;
+
   const handleLoginSubmit = async (data: { phone: string; pin: string }) => {
     setIsLoading(true);
     setErrorMessage(null);
 
-    // M6 UI fixture validation: Test PIN is 123456
-    await new Promise((r) => setTimeout(r, 600));
-    setIsLoading(false);
-
-    if (data.pin !== '123456') {
-      setErrorMessage(
-        isBn
-          ? 'মোবাইল নম্বর অথবা পিন সঠিক নয় (টেস্ট পিন: 123456)'
-          : 'Invalid phone or PIN (Test PIN: 123456)',
-      );
-      return;
+    try {
+      const res = await login(data.phone, data.pin);
+      if (res.user.status === 'PENDING' || res.user.status === 'PENDING_APPROVAL') {
+        router.push(`/registration-pending?phone=${encodeURIComponent(data.phone)}`);
+        return;
+      }
+      const primaryRole =
+        (res.active_membership?.role as UserRole) ||
+        (res.memberships?.[0]?.role as UserRole) ||
+        'HEAD_TEACHER';
+      const redirectParam = searchParams?.get('redirect');
+      const targetUrl = redirectParam || getPostLoginRedirect(primaryRole);
+      router.push(targetUrl);
+    } catch (err: unknown) {
+      if (isApiError(err)) {
+        setErrorMessage(err.getUserMessage(isBn ? 'bn' : 'en'));
+      } else {
+        setErrorMessage(isBn ? 'মোবাইল নম্বর অথবা পিন সঠিক নয়।' : 'Invalid mobile number or PIN.');
+      }
+    } finally {
+      setIsLoading(false);
     }
-
-    // Direct to OTP verification
-    router.push(`/verify-otp?phone=${encodeURIComponent(data.phone)}`);
   };
 
   return (
@@ -46,9 +67,19 @@ export default function LoginPage() {
       <LoginForm
         onSubmit={handleLoginSubmit}
         isLoading={isLoading}
-        errorMessage={errorMessage}
+        errorMessage={displayError}
         onClearError={() => setErrorMessage(null)}
       />
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <React.Suspense
+      fallback={<div className="p-8 text-center text-xs text-slate-400">Loading...</div>}
+    >
+      <LoginContent />
+    </React.Suspense>
   );
 }

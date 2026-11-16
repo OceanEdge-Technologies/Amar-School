@@ -233,4 +233,42 @@ describe('ApiClient (M7.1 / OCE-78)', () => {
     await expect(client.get('/protected-resource/')).rejects.toThrow(ApiError);
     expect(callCount).toBe(1); // Exactly 1 attempt, no retries
   });
+
+  it('triggers silent onTokenRefresh and retries request once when 401 occurs', async () => {
+    let callCount = 0;
+    const mockFetch = vi.fn().mockImplementation((_url, init) => {
+      callCount++;
+      if (callCount === 1) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ code: 'TOKEN_EXPIRED', message: 'Token expired' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: 'refreshed-success' }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: init?.headers?.get('Authorization') || '',
+          },
+        }),
+      );
+    });
+
+    const refreshMock = vi.fn().mockResolvedValue('new-refreshed-jwt');
+
+    const client = new ApiClient({
+      baseUrl: '/api/v1',
+      fetch: mockFetch,
+      onTokenRefresh: refreshMock,
+    });
+
+    const res = await client.get<{ data: string }>('/protected-resource/');
+
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(callCount).toBe(2);
+    expect(res).toEqual({ data: 'refreshed-success' });
+  });
 });

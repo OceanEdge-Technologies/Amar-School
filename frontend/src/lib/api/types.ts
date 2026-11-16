@@ -51,6 +51,8 @@ export interface RequestOptions {
   authToken?: string | null;
   retries?: number;
   retryDelayMs?: number;
+  credentials?: RequestCredentials;
+  skipAuthRefresh?: boolean;
 }
 
 export interface ApiClientConfig {
@@ -61,6 +63,9 @@ export interface ApiClientConfig {
   getLocale?: () => 'bn' | 'en';
   maxRetries?: number;
   retryDelayMs?: number;
+  credentials?: RequestCredentials;
+  onTokenRefresh?: () => Promise<string | null>;
+  onSessionExpired?: () => void;
   fetch?: typeof fetch;
 }
 
@@ -96,64 +101,141 @@ export interface LoginResponse {
   expires_in: number;
   user: UserRecord;
   memberships: InstitutionMembershipRecord[];
-  active_membership: InstitutionMembershipRecord | null;
+  active_membership?: InstitutionMembershipRecord | null;
+}
+
+export interface TokenRefreshRequest {
+  refresh_token?: string;
+}
+
+export interface TokenRefreshResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+}
+
+export interface LogoutRequest {
+  refresh_token?: string;
+  all_devices?: boolean;
+}
+
+export interface LogoutResponse {
+  detail: string;
+}
+
+export interface AuthMeResponse {
+  user: UserRecord;
+  memberships: InstitutionMembershipRecord[];
+}
+
+export interface UserPermissionsResponse {
+  institution_id: number | null;
+  institution_name: string | null;
+  institution_type: 'SCHOOL' | 'COACHING_CENTER' | null;
+  role: string | null;
+  permissions: string[];
+  plan: string | null;
+  entitlements: string[];
 }
 
 export interface OtpRequest {
   phone_number: string;
-  purpose: 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' | 'PHONE_VERIFICATION';
+  purpose: 'REGISTRATION' | 'LOGIN' | 'RESET_PIN' | 'PASSWORD_RESET' | 'PHONE_VERIFICATION';
+  institution_id?: number | string;
+}
+
+export interface OtpRequestResponse {
+  success: boolean;
+  message: string;
+  data: {
+    challenge_id: string;
+    phone_number: string;
+    purpose: string;
+    expires_in_seconds: number;
+    resend_cooldown_seconds: number;
+  };
 }
 
 export interface OtpVerifyRequest {
   phone_number: string;
   otp_code: string;
-  purpose: 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET' | 'PHONE_VERIFICATION';
+  purpose: 'REGISTRATION' | 'LOGIN' | 'RESET_PIN' | 'PASSWORD_RESET' | 'PHONE_VERIFICATION';
+  challenge_id?: string;
 }
 
 export interface OtpVerifyResponse {
-  verified: boolean;
+  success?: boolean;
+  message?: string;
+  verified?: boolean;
   verification_token?: string;
   access_token?: string;
   refresh_token?: string;
   user?: UserRecord;
   memberships?: InstitutionMembershipRecord[];
+  data?: {
+    challenge_id: string;
+    verified: boolean;
+    verification_token: string;
+  };
 }
 
 export interface RegisterRequest {
   phone_number: string;
   name: string;
   pin: string;
-  role: 'HEAD_TEACHER' | 'COACHING_DIRECTOR' | 'TEACHER' | 'STAFF' | 'STUDENT';
+  role?: string;
   institution_code?: string;
+  institution_id?: number | string;
   verification_token?: string;
+  otp_code?: string;
+  challenge_id?: string;
+}
+
+export interface RegisterResponse {
+  user: UserRecord;
+  membership?: InstitutionMembershipRecord | null;
 }
 
 export interface UserRecord {
   id: number;
   phone_number: string;
   name: string;
-  user_type: string;
-  status: 'ACTIVE' | 'PENDING_APPROVAL' | 'INACTIVE' | 'SUSPENDED';
-  is_active: boolean;
+  status: 'ACTIVE' | 'PENDING' | 'PENDING_APPROVAL' | 'INACTIVE' | 'SUSPENDED';
+  status_display?: string;
+  is_staff?: boolean;
+  is_active?: boolean;
+  user_type?: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface InstitutionMembershipRecord {
   id: number;
-  user_id: number;
-  institution_id: number;
-  institution_code: string;
-  institution_name: string;
+  institution: number;
+  institution_id?: number;
+  institution_code?: string;
+  institution_name?: string;
+  user?: number;
+  user_id?: number;
+  user_phone?: string;
+  user_name?: string;
   role:
     | 'HEAD_TEACHER'
     | 'COACHING_DIRECTOR'
     | 'ASSISTANT_HEAD_TEACHER'
     | 'AUTHORIZED_STAFF'
     | 'TEACHER'
-    | 'STUDENT';
-  status: 'ACTIVE' | 'PENDING_APPROVAL' | 'REJECTED' | 'REVOKED';
-  is_active: boolean;
+    | 'STUDENT'
+    | string;
+  role_display?: string;
+  status:
+    'ACTIVE' | 'PENDING' | 'PENDING_APPROVAL' | 'REJECTED' | 'REVOKED' | 'INACTIVE' | 'SUSPENDED';
+  status_display?: string;
+  is_primary: boolean;
+  joined_at?: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface InstitutionRecord {

@@ -301,6 +301,50 @@ export class ApiError extends Error {
       message: 'Request was aborted',
     });
   }
+
+  /**
+   * Factory for 400 Bad Request
+   */
+  public static badRequest(
+    message = 'Bad Request',
+    code: string = API_ERROR_CODES.VALIDATION_ERROR,
+    details?: Record<string, string[]>,
+  ): ApiError {
+    return new ApiError({
+      status: 400,
+      code,
+      message,
+      details,
+    });
+  }
+
+  /**
+   * Factory for 401 Unauthorized
+   */
+  public static unauthorized(
+    message = 'Authentication required',
+    code: string = API_ERROR_CODES.UNAUTHORIZED,
+  ): ApiError {
+    return new ApiError({
+      status: 401,
+      code,
+      message,
+    });
+  }
+
+  /**
+   * Factory for 403 Forbidden
+   */
+  public static forbidden(
+    message = 'Permission denied',
+    code: string = API_ERROR_CODES.PERMISSION_DENIED,
+  ): ApiError {
+    return new ApiError({
+      status: 403,
+      code,
+      message,
+    });
+  }
 }
 
 // ============================================================================

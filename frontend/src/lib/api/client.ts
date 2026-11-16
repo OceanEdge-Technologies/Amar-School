@@ -5,6 +5,7 @@
  */
 
 import { ApiError, isApiError } from './errors';
+import { tokenStore } from './token-store';
 import { ApiClientConfig, HttpMethod, RequestOptions } from './types';
 
 export class ApiClient {
@@ -12,10 +13,13 @@ export class ApiClient {
   private readonly defaultTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly retryDelayMs: number;
-  private readonly getAuthToken?: () => string | null | Promise<string | null>;
-  private readonly getTenantId?: () => string | null | Promise<string | null>;
-  private readonly getLocale?: () => 'bn' | 'en';
+  private getAuthToken?: () => string | null | Promise<string | null>;
+  private getTenantId?: () => string | null | Promise<string | null>;
+  private getLocale?: () => 'bn' | 'en';
   private readonly fetchFn: typeof fetch;
+  private readonly credentials?: RequestCredentials;
+  private onTokenRefresh?: () => Promise<string | null>;
+  private onSessionExpired?: () => void;
 
   constructor(config: ApiClientConfig = {}) {
     const envBase = typeof process !== 'undefined' ? process.env?.NEXT_PUBLIC_API_URL : undefined;
@@ -23,12 +27,50 @@ export class ApiClient {
     this.defaultTimeoutMs = config.defaultTimeoutMs ?? 15000;
     this.maxRetries = config.maxRetries ?? 0;
     this.retryDelayMs = config.retryDelayMs ?? 500;
-    this.getAuthToken = config.getAuthToken;
+    this.getAuthToken = config.getAuthToken ?? (() => tokenStore.getAccessToken());
     this.getTenantId = config.getTenantId;
     this.getLocale = config.getLocale;
+    this.credentials = config.credentials;
+    this.onTokenRefresh = config.onTokenRefresh;
+    this.onSessionExpired = config.onSessionExpired;
     this.fetchFn =
       config.fetch ??
       (typeof window !== 'undefined' ? window.fetch.bind(window) : globalThis.fetch);
+  }
+
+  /**
+   * Configure in-memory token provider.
+   */
+  public setAuthTokenProvider(provider?: () => string | null | Promise<string | null>): void {
+    this.getAuthToken = provider ?? (() => tokenStore.getAccessToken());
+  }
+
+  /**
+   * Configure tenant / institution ID provider.
+   */
+  public setTenantIdProvider(provider?: () => string | null | Promise<string | null>): void {
+    this.getTenantId = provider;
+  }
+
+  /**
+   * Configure locale provider.
+   */
+  public setLocaleProvider(provider?: () => 'bn' | 'en'): void {
+    this.getLocale = provider;
+  }
+
+  /**
+   * Configure silent token refresh handler.
+   */
+  public setOnTokenRefresh(handler?: () => Promise<string | null>): void {
+    this.onTokenRefresh = handler;
+  }
+
+  /**
+   * Configure session expired callback.
+   */
+  public setOnSessionExpired(handler?: () => void): void {
+    this.onSessionExpired = handler;
   }
 
   /**
@@ -116,6 +158,29 @@ export class ApiClient {
         return await this.executeSingleRequest<T>(path, method, body, options);
       } catch (err) {
         lastError = err;
+
+        // Automatic 401 silent token refresh and single retry
+        if (
+          isApiError(err) &&
+          err.status === 401 &&
+          !options.skipAuthRefresh &&
+          this.onTokenRefresh
+        ) {
+          try {
+            const newToken = await this.onTokenRefresh();
+            if (newToken) {
+              return await this.executeSingleRequest<T>(path, method, body, {
+                ...options,
+                authToken: newToken,
+                skipAuthRefresh: true,
+              });
+            }
+          } catch (refreshErr) {
+            this.onSessionExpired?.();
+            throw refreshErr;
+          }
+          this.onSessionExpired?.();
+        }
 
         if (attempt >= maxAttempts || !this.isRetryable(err)) {
           throw err;
@@ -229,6 +294,7 @@ export class ApiClient {
           headers,
           body: requestBody,
           signal: controller.signal,
+          credentials: options.credentials ?? this.credentials ?? 'same-origin',
         });
       } catch (fetchErr: unknown) {
         if (isTimeout) {
