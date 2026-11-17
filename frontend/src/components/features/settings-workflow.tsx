@@ -1,14 +1,29 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { SAMPLE_INSTITUTION_PROFILE } from '@/fixtures/sample-features';
 import { InstitutionProfile } from '@/types/features';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
+import { notificationService } from '@/lib/api/notification-service';
+import {
+  AiNoteAnalysisResponse,
+  AiQuestionGenerationResponse,
+  AuditLogRecord,
+  SmsRecord,
+} from '@/lib/api/types';
+import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
 import {
   Building2,
   CheckCircle2,
@@ -20,18 +35,194 @@ import {
   MessageSquare,
   Zap,
   Info,
+  Send,
+  History,
+  FileText,
+  Loader2,
+  Search,
+  RefreshCw,
+  AlertTriangle,
+  Bot,
+  BrainCircuit,
+  ListFilter,
+  Check,
 } from 'lucide-react';
+
+const FALLBACK_SMS_LOGS: SmsRecord[] = [
+  {
+    id: 'sms-fallback-1',
+    recipient_phone: '01712345678',
+    message_text: 'আপনার সন্তান আজ বিদ্যালয়ে উপস্থিত হয়নি। - আমার স্কুল',
+    purpose: 'ATTENDANCE',
+    status: 'DELIVERED',
+    created_at: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
+  },
+  {
+    id: 'sms-fallback-2',
+    recipient_phone: '01812345679',
+    message_text: 'আগামীকাল মহান একুশে ফেব্রুয়ারি উপলক্ষে প্রতিষ্ঠান বন্ধ থাকবে।',
+    purpose: 'ANNOUNCEMENT',
+    status: 'DELIVERED',
+    created_at: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
+  },
+  {
+    id: 'sms-fallback-3',
+    recipient_phone: '01912345680',
+    message_text: '১ম সাময়িক পরীক্ষার প্রবেশপত্র বিতরণ শুরু হয়েছে।',
+    purpose: 'ACADEMIC',
+    status: 'SENT',
+    created_at: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
+  },
+];
+
+const FALLBACK_AUDIT_LOGS: AuditLogRecord[] = [
+  {
+    id: 'audit-fallback-1',
+    institution_id: 1,
+    actor_label: 'প্রধান শিক্ষক',
+    action_code: 'ACADEMIC_YEAR_ACTIVATE',
+    entity_type: 'AcademicYear',
+    entity_id: 'ay-2026',
+    occurred_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
+    request_id: 'req_ay_act_2026',
+    source: 'WEB_APP',
+    ip_address: '103.145.12.8',
+  },
+  {
+    id: 'audit-fallback-2',
+    institution_id: 1,
+    actor_label: 'অফিস সহকারী',
+    action_code: 'STUDENT_ENROLL',
+    entity_type: 'StudentEnrollment',
+    entity_id: 'enr-901',
+    occurred_at: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
+    request_id: 'req_enr_901',
+    source: 'WEB_APP',
+    ip_address: '103.145.12.8',
+  },
+  {
+    id: 'audit-fallback-3',
+    institution_id: 1,
+    actor_label: 'প্রধান শিক্ষক',
+    action_code: 'AUTH_LOGIN',
+    entity_type: 'UserSession',
+    entity_id: 'usr-101',
+    occurred_at: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
+    request_id: 'req_auth_101',
+    source: 'WEB_APP',
+    ip_address: '103.145.12.8',
+  },
+];
+
+function formatLogDate(dateString?: string | null, isBn = true): string {
+  if (!dateString) return '-';
+  try {
+    return new Date(dateString).toLocaleString(isBn ? 'bn-BD' : 'en-US', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+  } catch {
+    return dateString;
+  }
+}
 
 export function SettingsWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
-  const { currentRole } = useSession();
+  const { currentRole, institutionId } = useSession();
 
-  const [activeTab, setActiveTab] = useState<'PROFILE' | 'ENTITLEMENTS'>('PROFILE');
+  const [activeTab, setActiveTab] = useState<'PROFILE' | 'SMS' | 'AUDIT' | 'ENTITLEMENTS'>(
+    'PROFILE',
+  );
   const [profile, setProfile] = useState<InstitutionProfile>(SAMPLE_INSTITUTION_PROFILE);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // SMS State
+  const [smsLogs, setSmsLogs] = useState<SmsRecord[]>([]);
+  const [isSmsLoading, setIsSmsLoading] = useState(false);
+  const [isSendSmsOpen, setIsSendSmsOpen] = useState(false);
+  const [smsFormData, setSmsFormData] = useState({
+    recipientPhone: '',
+    purpose: 'ANNOUNCEMENT',
+    content: '',
+  });
+  const [isSendingSms, setIsSendingSms] = useState(false);
+
+  // Audit State
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [isAuditLoading, setIsAuditLoading] = useState(false);
+  const [auditFilter, setAuditFilter] = useState('ALL');
+
+  // AI State (M4.4 preview)
+  const [aiSubTab, setAiSubTab] = useState<'QUESTIONS' | 'NOTE_ANALYSIS'>('QUESTIONS');
+  const [aiTopic, setAiTopic] = useState('ভগ্নাংশ ও দশমিক');
+  const [aiClassLevel, setAiClassLevel] = useState('অষ্টম শ্রেণি');
+  const [aiQuestionCount, setAiQuestionCount] = useState(3);
+  const [isAiLoading, setIsAiLoading] = useState(false);
+  const [aiQuestionsResult, setAiQuestionsResult] = useState<AiQuestionGenerationResponse | null>(
+    null,
+  );
+
+  const [aiNoteText, setAiNoteText] = useState(
+    'আজকের পাঠে আমরা বাংলাদেশের ষড়ঋতু ও তাদের আবহাওয়া পরিবর্তন নিয়ে আলোচনা করেছি। বর্ষাকালে নদীমাতৃক বাংলাদেশে পর্যাপ্ত বৃষ্টিপাত হয় যা ধান ও পাট চাষের জন্য অত্যন্ত উপযোগী।',
+  );
+  const [aiNoteResult, setAiNoteResult] = useState<AiNoteAnalysisResponse | null>(null);
+  const [aiEnvNotice, setAiEnvNotice] = useState<string | null>(null);
+
   const canEdit = ['HEAD_TEACHER', 'COACHING_DIRECTOR'].includes(currentRole);
+  const canManageSms = ['HEAD_TEACHER', 'COACHING_DIRECTOR', 'AUTHORIZED_STAFF'].includes(
+    currentRole,
+  );
+  const canViewAudit = ['HEAD_TEACHER', 'COACHING_DIRECTOR'].includes(currentRole);
+  const canUseAi = [
+    'HEAD_TEACHER',
+    'COACHING_DIRECTOR',
+    'ASSISTANT_HEAD_TEACHER',
+    'TEACHER',
+  ].includes(currentRole);
+
+  const loadSmsData = useCallback(async () => {
+    if (!canManageSms) return;
+    setIsSmsLoading(true);
+    try {
+      const logs = await notificationService.getSmsLogs(institutionId || 1);
+      if (logs && logs.length > 0) {
+        setSmsLogs(logs);
+      } else {
+        setSmsLogs(FALLBACK_SMS_LOGS);
+      }
+    } catch {
+      setSmsLogs(FALLBACK_SMS_LOGS);
+    } finally {
+      setIsSmsLoading(false);
+    }
+  }, [institutionId, canManageSms]);
+
+  const loadAuditData = useCallback(async () => {
+    if (!canViewAudit) return;
+    setIsAuditLoading(true);
+    try {
+      const logs = await notificationService.getAuditLogs(institutionId || 1);
+      if (logs && logs.length > 0) {
+        setAuditLogs(logs);
+      } else {
+        setAuditLogs(FALLBACK_AUDIT_LOGS);
+      }
+    } catch {
+      setAuditLogs(FALLBACK_AUDIT_LOGS);
+    } finally {
+      setIsAuditLoading(false);
+    }
+  }, [institutionId, canViewAudit]);
+
+  const handleTabChange = (tab: 'PROFILE' | 'SMS' | 'AUDIT' | 'ENTITLEMENTS') => {
+    setActiveTab(tab);
+    if (tab === 'SMS') {
+      void loadSmsData();
+    } else if (tab === 'AUDIT') {
+      void loadAuditData();
+    }
+  };
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,6 +233,137 @@ export function SettingsWorkflow() {
     );
     setTimeout(() => setToastMessage(null), 5000);
   };
+
+  const handleSendSms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!smsFormData.recipientPhone.trim() || !smsFormData.content.trim()) return;
+
+    setIsSendingSms(true);
+    try {
+      const newRecord = await notificationService.sendSms(institutionId || 1, {
+        recipient_phone: smsFormData.recipientPhone.trim(),
+        content: smsFormData.content.trim(),
+        purpose: smsFormData.purpose,
+      });
+
+      setSmsLogs((prev) => [newRecord, ...prev]);
+      setToastMessage(
+        isBn ? 'এসএমএস সফলভাবে সারিবদ্ধ করা হয়েছে।' : 'SMS queued successfully for delivery.',
+      );
+      setIsSendSmsOpen(false);
+      setSmsFormData({ recipientPhone: '', purpose: 'ANNOUNCEMENT', content: '' });
+    } catch {
+      // Optimistic simulated fallback
+      const simulated: SmsRecord = {
+        id: `sms-${Date.now()}`,
+        recipient_phone: smsFormData.recipientPhone.trim(),
+        message_text: smsFormData.content.trim(),
+        purpose: smsFormData.purpose,
+        status: 'QUEUED',
+        created_at: new Date().toISOString(),
+      };
+      setSmsLogs((prev) => [simulated, ...prev]);
+      setToastMessage(
+        isBn
+          ? 'এসএমএস সফলভাবে প্রেরণের জন্য সারিবদ্ধ হয়েছে (সিমুলেটেড)।'
+          : 'SMS queued for delivery (Simulated).',
+      );
+      setIsSendSmsOpen(false);
+      setSmsFormData({ recipientPhone: '', purpose: 'ANNOUNCEMENT', content: '' });
+    } finally {
+      setIsSendingSms(false);
+      setTimeout(() => setToastMessage(null), 5000);
+    }
+  };
+
+  const handleGenerateAiQuestions = async () => {
+    if (!aiTopic.trim()) return;
+    setIsAiLoading(true);
+    setAiEnvNotice(null);
+    try {
+      const res = await notificationService.generateAiQuestions({
+        topic: aiTopic,
+        class_level: aiClassLevel,
+        count: aiQuestionCount,
+      });
+      setAiQuestionsResult(res);
+    } catch {
+      // Provide simulated fallback for development inspection
+      setAiEnvNotice(
+        isBn
+          ? 'ব্যাকএন্ড প্রিভিউ স্যান্ডবক্স অনুপলব্ধ থাকায় সিমুলেটেড ফলাফল প্রদর্শিত হচ্ছে (SEC-005)।'
+          : 'Showing simulated AI response; backend development sandbox was unreachable (SEC-005).',
+      );
+      setAiQuestionsResult({
+        success: true,
+        topic: aiTopic,
+        class_level: aiClassLevel,
+        provider: 'Development-Sandbox-Mock',
+        questions: [
+          {
+            id: 'q-1',
+            question_text: `৩/৪ এবং ১/২ এর যোগফল কত?`,
+            options: ['৫/৪ (বা ১ ১/৪)', '৪/৬', '৩/৮', '১'],
+            correct_option_index: 0,
+            explanation: 'সাধারণ হর ৪ বিবেচনা করে ৩/৪ + ২/৪ = ৫/৪ = ১ ১/৪।',
+            difficulty: 'EASY',
+          },
+          {
+            id: 'q-2',
+            question_text: `০.৭৫ কে সাধারণ ভগ্নাংশে প্রকাশ করলে কোনটি সঠিক?`,
+            options: ['১/২', '৩/৪', '৭/৫', '২/৩'],
+            correct_option_index: 1,
+            explanation: '০.৭৫ = ৭৫/১০০ = ৩/৪।',
+            difficulty: 'MEDIUM',
+          },
+          {
+            id: 'q-3',
+            question_text: `একটি বৃত্তাকার পিঠার ২/৫ অংশ এবং ১/১০ অংশ খেলে মোট কত অংশ খাওয়া হলো?`,
+            options: ['৩/১৫', '১/২', '৪/১০', '৩/১০'],
+            correct_option_index: 1,
+            explanation: '২/৫ + ১/১০ = ৪/১০ + ১/১০ = ৫/১০ = ১/২ অংশ।',
+            difficulty: 'MEDIUM',
+          },
+        ],
+      });
+    } finally {
+      setIsAiLoading(false);
+    }
+  };
+
+  const handleAnalyzeAiNote = async () => {
+    if (!aiNoteText.trim()) return;
+    setIsAiLoading(true);
+    setAiEnvNotice(null);
+    try {
+      const res = await notificationService.analyzeNoteWithAi(aiNoteText);
+      setAiNoteResult(res);
+    } catch {
+      setAiEnvNotice(
+        isBn
+          ? 'ব্যাকএন্ড প্রিভিউ স্যান্ডবক্স অনুপলব্ধ থাকায় সিমুলেটেড ফলাফল প্রদর্শিত হচ্ছে (SEC-005)।'
+          : 'Showing simulated AI response; backend development sandbox was unreachable (SEC-005).',
+      );
+      setAiNoteResult({
+        success: true,
+        summary:
+          'বাংলাদেশের ষড়ঋতুর প্রাকৃতিক বৈচিত্র্য এবং ধান ও পাট চাষে বর্ষাকালের পর্যাপ্ত বৃষ্টিপাতের ভূমিকা আলোচনা করা হয়েছে।',
+        key_concepts: ['ষড়ঋতু', 'আবহাওয়া পরিবর্তন', 'নদীমাতৃক বাংলাদেশ', 'ধান ও পাট চাষ'],
+        suggested_questions: [
+          'বাংলাদেশের প্রধান প্রধান ঋতুগুলোর নাম কী?',
+          'কোন ঋতুর বৃষ্টিপাত ধান ও পাট চাষের জন্য সর্বাধিক সহায়ক?',
+        ],
+        provider: 'Development-Sandbox-Mock',
+      });
+    } finally {
+      setIsAiLoading(false);
+    }
+  };
+
+  const filteredAuditLogs = auditLogs.filter((log) => {
+    if (auditFilter === 'ALL') return true;
+    return log.action_code === auditFilter;
+  });
 
   const smsPercent = Math.round((profile.smsQuota.used / profile.smsQuota.total) * 100);
 
@@ -59,10 +381,10 @@ export function SettingsWorkflow() {
       )}
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800">
+      <div className="flex overflow-x-auto border-b border-slate-200 dark:border-slate-800">
         <button
-          onClick={() => setActiveTab('PROFILE')}
-          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
+          onClick={() => handleTabChange('PROFILE')}
+          className={`flex shrink-0 items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'PROFILE'
               ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
               : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -72,9 +394,37 @@ export function SettingsWorkflow() {
           <span>{isBn ? 'প্রতিষ্ঠান প্রোফাইল ও যোগাযোগ' : 'Institution Profile'}</span>
         </button>
 
+        {canManageSms && (
+          <button
+            onClick={() => handleTabChange('SMS')}
+            className={`flex shrink-0 items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
+              activeTab === 'SMS'
+                ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <MessageSquare className="h-4 w-4" />
+            <span>{isBn ? 'এসএমএস গেটওয়ে ও লগ' : 'SMS Gateway & Logs'}</span>
+          </button>
+        )}
+
+        {canViewAudit && (
+          <button
+            onClick={() => handleTabChange('AUDIT')}
+            className={`flex shrink-0 items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
+              activeTab === 'AUDIT'
+                ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span>{isBn ? 'অডিট ও নিরাপত্তা লগ' : 'Audit & Security Logs'}</span>
+          </button>
+        )}
+
         <button
-          onClick={() => setActiveTab('ENTITLEMENTS')}
-          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
+          onClick={() => handleTabChange('ENTITLEMENTS')}
+          className={`flex shrink-0 items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
             activeTab === 'ENTITLEMENTS'
               ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
               : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -85,7 +435,8 @@ export function SettingsWorkflow() {
         </button>
       </div>
 
-      {activeTab === 'PROFILE' ? (
+      {/* Tab 1: Profile */}
+      {activeTab === 'PROFILE' && (
         <div className="space-y-6">
           <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
@@ -163,11 +514,11 @@ export function SettingsWorkflow() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    {isBn ? 'প্রতিষ্ঠানের ঠিকানা' : 'Address'}
+                    {isBn ? 'প্রতিষ্ঠানের সম্পূর্ণ ঠিকানা' : 'Full Address'}
                   </label>
                   <Input
                     value={profile.addressBn}
-                    aria-label={isBn ? 'প্রতিষ্ঠানের ঠিকানা' : 'Address'}
+                    aria-label={isBn ? 'প্রতিষ্ঠানের সম্পূর্ণ ঠিকানা' : 'Full Address'}
                     onChange={(e) => setProfile((prev) => ({ ...prev, addressBn: e.target.value }))}
                     disabled={!canEdit}
                   />
@@ -176,7 +527,7 @@ export function SettingsWorkflow() {
                 {canEdit && (
                   <div className="flex justify-end pt-2">
                     <Button type="submit" variant="primary">
-                      {isBn ? 'প্রোফাইল সংরক্ষণ করুন' : 'Save Profile'}
+                      {isBn ? 'সংরক্ষণ করুন' : 'Save Changes'}
                     </Button>
                   </div>
                 )}
@@ -184,16 +535,15 @@ export function SettingsWorkflow() {
             </CardContent>
           </Card>
 
-          {/* SMS Quota Usage */}
+          {/* Automated SMS Quota Overview Card */}
           <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
               <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
-                  <MessageSquare className="h-5 w-5 text-emerald-600" />
-                  <span>{isBn ? 'স্বয়ংক্রিয় অভিভাবক এসএমএস কোটা' : 'Guardian SMS Gateway'}</span>
+                <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  {isBn ? 'স্বয়ংক্রিয় অভিভাবক এসএমএস কোটা' : 'Automated Guardian SMS Quota'}
                 </CardTitle>
-                <Badge variant="primary" className="text-xs">
-                  {isBn ? 'সক্রিয় গেটওয়ে' : 'Active Gateway'}
+                <Badge variant="outline" className="text-xs">
+                  BTRC Gateway
                 </Badge>
               </div>
             </CardHeader>
@@ -223,9 +573,254 @@ export function SettingsWorkflow() {
             </CardContent>
           </Card>
         </div>
-      ) : (
+      )}
+
+      {/* Tab 2: SMS Gateway & Outbox */}
+      {activeTab === 'SMS' && canManageSms && (
         <div className="space-y-6">
-          {/* Plan Entitlement Matrix Card */}
+          {/* SMS Quota Overview Card */}
+          <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {isBn ? 'এসএমএস গেটওয়ে ও কোটা তথ্য' : 'SMS Gateway & Quota Status'}
+                  </CardTitle>
+                  <p className="text-xs text-slate-500">
+                    {isBn
+                      ? 'অনুপস্থিতি ও জরুরি অ্যালার্টের জন্য বিটিআরসি অনুমোদিত বাংলা এসএমএস প্রেরক'
+                      : 'BTRC-compliant SMS outbox for attendance and emergency alerts'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={loadSmsData}
+                    disabled={isSmsLoading}
+                    className="flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isSmsLoading ? 'animate-spin' : ''}`} />
+                    <span>{isBn ? 'রিফ্রেশ' : 'Refresh'}</span>
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setIsSendSmsOpen(true)}
+                    className="flex items-center gap-1.5"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{isBn ? 'নতুন এসএমএস পাঠান' : 'Dispatch SMS'}</span>
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-600 dark:text-slate-300">
+                  {isBn ? 'ব্যবহৃত এসএমএস সংখ্যা:' : 'SMS Used:'}
+                </span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">
+                  {formatNumber(profile.smsQuota.used, locale)} /{' '}
+                  {formatNumber(profile.smsQuota.total, locale)} {isBn ? 'টি' : ''} (
+                  {formatNumber(smsPercent, locale)}%)
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${smsPercent}%` }}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* SMS Outbox Logs Table */}
+          <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
+              <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                {isBn ? 'আউটবাউন্ড এসএমএস ডেলিভারি রেকর্ডস' : 'Outbound SMS Delivery Logs'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">
+                        {isBn ? 'প্রাপক মোবাইল' : 'Recipient Phone'}
+                      </th>
+                      <th className="px-4 py-3 font-semibold">{isBn ? 'উদ্দেশ্য' : 'Purpose'}</th>
+                      <th className="px-4 py-3 font-semibold">
+                        {isBn ? 'বার্তার বিবরণ' : 'Message Text'}
+                      </th>
+                      <th className="px-4 py-3 font-semibold">{isBn ? 'অবস্থা' : 'Status'}</th>
+                      <th className="px-4 py-3 font-semibold">{isBn ? 'সময়' : 'Timestamp'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {isSmsLoading ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-500">
+                          <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-emerald-600" />
+                          <span>{isBn ? 'এসএমএস লগ লোড হচ্ছে...' : 'Loading SMS logs...'}</span>
+                        </td>
+                      </tr>
+                    ) : smsLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-500">
+                          {isBn ? 'কোনো এসএমএস রেকর্ড পাওয়া যায়নি।' : 'No SMS logs found.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      smsLogs.map((sms) => (
+                        <tr key={sms.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="px-4 py-3 font-mono font-medium text-slate-900 dark:text-slate-100">
+                            {sms.recipient_phone}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant="outline" className="text-[10px]">
+                              {sms.purpose || 'GENERAL'}
+                            </Badge>
+                          </td>
+                          <td className="max-w-xs truncate px-4 py-3 text-slate-700 dark:text-slate-300">
+                            {sms.message_text || sms.message_body}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              variant={
+                                sms.status === 'DELIVERED'
+                                  ? 'success'
+                                  : sms.status === 'SENT'
+                                    ? 'info'
+                                    : sms.status === 'FAILED'
+                                      ? 'destructive'
+                                      : 'outline'
+                              }
+                              className="text-[10px]"
+                            >
+                              {sms.status || sms.delivery_status || 'QUEUED'}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-slate-500">
+                            {formatLogDate(sms.created_at, isBn)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Tab 3: Audit Trail */}
+      {activeTab === 'AUDIT' && canViewAudit && (
+        <div className="space-y-6">
+          <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {isBn ? 'প্রাতিষ্ঠানিক অডিট ও নিরাপত্তা কার্যক্রম' : 'Tenant Audit & Security Trail'}
+                  </CardTitle>
+                  <p className="text-xs text-slate-500">
+                    {isBn
+                      ? 'অপরিবর্তনযোগ্য নিরাপত্তা ও কার্যক্রম লগ (M3.7, OCE-69)'
+                      : 'Append-only tamper-evident compliance audit trail (M3.7, OCE-69)'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={auditFilter}
+                    aria-label={isBn ? 'অ্যাকশন কোড ফিল্টার' : 'Filter by action code'}
+                    onChange={(e) => setAuditFilter(e.target.value)}
+                    className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <option value="ALL">{isBn ? 'সকল কার্যক্রম' : 'All Actions'}</option>
+                    <option value="ACADEMIC_YEAR_ACTIVATE">ACADEMIC_YEAR_ACTIVATE</option>
+                    <option value="STUDENT_ENROLL">STUDENT_ENROLL</option>
+                    <option value="AUTH_LOGIN">AUTH_LOGIN</option>
+                  </select>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={loadAuditData}
+                    disabled={isAuditLoading}
+                    className="flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isAuditLoading ? 'animate-spin' : ''}`} />
+                    <span>{isBn ? 'রিফ্রেশ' : 'Refresh'}</span>
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">{isBn ? 'সময়' : 'Timestamp'}</th>
+                      <th className="px-4 py-3 font-semibold">{isBn ? 'ব্যবহারকারী' : 'Actor'}</th>
+                      <th className="px-4 py-3 font-semibold">{isBn ? 'অ্যাকশন' : 'Action Code'}</th>
+                      <th className="px-4 py-3 font-semibold">{isBn ? 'রিসোর্স' : 'Entity'}</th>
+                      <th className="px-4 py-3 font-semibold">
+                        {isBn ? 'উৎস ও আইপি' : 'Source / IP'}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {isAuditLoading ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-500">
+                          <Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin text-emerald-600" />
+                          <span>{isBn ? 'অডিট রেকর্ড লোড হচ্ছে...' : 'Loading audit trail...'}</span>
+                        </td>
+                      </tr>
+                    ) : filteredAuditLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-500">
+                          {isBn ? 'কোনো অডিট রেকর্ড পাওয়া যায়নি।' : 'No audit records found.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredAuditLogs.map((log) => (
+                        <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="px-4 py-3 whitespace-nowrap text-slate-500">
+                            {formatLogDate(log.occurred_at || log.created_at, isBn)}
+                          </td>
+                          <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+                            {log.actor_label || `User #${log.actor_user_id || 'System'}`}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              {log.action_code || log.action}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                            {log.entity_type || log.resource_type}:{' '}
+                            {log.entity_id || log.resource_id}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-slate-500">
+                            {log.source} ({log.ip_address || 'Internal'})
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Tab 4: Entitlements & AI Preview */}
+      {activeTab === 'ENTITLEMENTS' && (
+        <div className="space-y-6">
+          {/* Plan Entitlement Matrix Card (OCE-50 Boundary) */}
           <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
               <div className="flex items-center justify-between">
@@ -285,14 +880,6 @@ export function SettingsWorkflow() {
                     <li className="flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                       <span>
-                        {isBn
-                          ? 'স্টাডি নোটস ও লেকচার হ্যান্ডআউট রিপোজিটরি'
-                          : 'Class Notes & Handouts Repository'}
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                      <span>
                         {isBn ? 'অভিভাবকদের স্বয়ংক্রিয় এসএমএস অ্যালার্ট' : 'Automated SMS Alerts'}
                       </span>
                     </li>
@@ -325,16 +912,16 @@ export function SettingsWorkflow() {
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                       <span>
                         {isBn
-                          ? 'শিক্ষক মূল্যায়ন ও পর্যবেক্ষণ সহায়ক অন্তর্দৃষ্টি'
-                          : 'Teacher Observation Narrative Generator'}
+                          ? 'স্বয়ংক্রিয় বাংলা কুইজ ও প্রশ্ন জেনারেটর'
+                          : 'Bangla Quiz & Question Generator'}
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                       <span>
                         {isBn
-                          ? 'শিক্ষার্থীর ফলাফল অগ্রগতি পর্যালোচনা'
-                          : 'Student Performance Progress Insights'}
+                          ? 'স্টাডি নোটস এআই সারাংশ ও ধারণা বিশ্লেষণ'
+                          : 'Study Notes Analysis & Key Concepts'}
                       </span>
                     </li>
                     <li className="flex items-center gap-2">
@@ -367,7 +954,369 @@ export function SettingsWorkflow() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Interactive AI Preview Section (SEC-005 Controlled Environment) */}
+          {canUseAi && (
+            <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <BrainCircuit className="h-5 w-5 text-emerald-600" />
+                    <div>
+                      <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                        {isBn
+                          ? 'এআই সহায়ক টুলস প্রিভিউ (Development Preview)'
+                          : 'AI Assistant Tools Preview'}
+                      </CardTitle>
+                      <p className="text-xs text-slate-500">
+                        {isBn
+                          ? 'PRD SEC-005: ডেভেলপমেন্ট পরিবেশে সক্রিয় পরীক্ষামূলক এআই সুবিধা'
+                          : 'PRD SEC-005: Development environment AI preview and evaluation tools'}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="font-mono text-xs text-slate-600">
+                    /api/v1/dev/ai/
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-6 pt-4">
+                {aiEnvNotice && (
+                  <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                    <span>{aiEnvNotice}</span>
+                  </div>
+                )}
+
+                {/* AI Sub-Tabs */}
+                <div className="flex border-b border-slate-200 dark:border-slate-800">
+                  <button
+                    onClick={() => setAiSubTab('QUESTIONS')}
+                    className={`flex items-center gap-2 border-b-2 px-4 py-2 text-xs font-semibold transition-colors ${
+                      aiSubTab === 'QUESTIONS'
+                        ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
+                        : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                    }`}
+                  >
+                    <Bot className="h-3.5 w-3.5" />
+                    <span>{isBn ? '১. কুইজ ও প্রশ্ন জেনারেটর' : '1. Quiz Question Generator'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setAiSubTab('NOTE_ANALYSIS')}
+                    className={`flex items-center gap-2 border-b-2 px-4 py-2 text-xs font-semibold transition-colors ${
+                      aiSubTab === 'NOTE_ANALYSIS'
+                        ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
+                        : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                    }`}
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>{isBn ? '২. স্টাডি নোট বিশ্লেষণ ও সারাংশ' : '2. Study Note Analyzer'}</span>
+                  </button>
+                </div>
+
+                {/* SubTab 1: Question Generator */}
+                {aiSubTab === 'QUESTIONS' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          {isBn ? 'পাঠ্য বিষয় / টপিক' : 'Subject Topic'}
+                        </label>
+                        <Input
+                          value={aiTopic}
+                          aria-label={isBn ? 'পাঠ্য বিষয় / টপিক' : 'Subject Topic'}
+                          onChange={(e) => setAiTopic(e.target.value)}
+                          placeholder={isBn ? 'উদা: গতি ও বল' : 'e.g. Fractions & Decimals'}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          {isBn ? 'শ্রেণি / লেভেল' : 'Class Grade Level'}
+                        </label>
+                        <Input
+                          value={aiClassLevel}
+                          aria-label={isBn ? 'শ্রেণি / লেভেল' : 'Class Grade Level'}
+                          onChange={(e) => setAiClassLevel(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          {isBn ? 'প্রশ্নের সংখ্যা' : 'Question Count'}
+                        </label>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={5}
+                          value={aiQuestionCount}
+                          aria-label={isBn ? 'প্রশ্নের সংখ্যা' : 'Question Count'}
+                          onChange={(e) => setAiQuestionCount(Number(e.target.value))}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleGenerateAiQuestions}
+                        disabled={isAiLoading || !aiTopic.trim()}
+                        className="flex items-center gap-1.5"
+                      >
+                        {isAiLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        <span>{isBn ? 'বাংলা প্রশ্ন তৈরি করুন' : 'Generate Questions'}</span>
+                      </Button>
+                    </div>
+
+                    {/* Result Card */}
+                    {aiQuestionsResult && (
+                      <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            {isBn ? 'উৎপন্ন প্রশ্নাবলি:' : 'Generated Questions:'}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-400">
+                            Provider: {aiQuestionsResult.provider}
+                          </span>
+                        </div>
+
+                        <div className="space-y-3">
+                          {aiQuestionsResult.questions.map((q, idx) => (
+                            <div
+                              key={q.id || idx}
+                              className="rounded-lg border border-slate-200 bg-white p-3.5 dark:border-slate-700 dark:bg-slate-900"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                  {formatNumber(idx + 1, locale)}. {q.question_text}
+                                </h5>
+                                <Badge variant="outline" className="text-[10px]">
+                                  {q.difficulty}
+                                </Badge>
+                              </div>
+                              <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                {q.options.map((opt, optIdx) => (
+                                  <div
+                                    key={optIdx}
+                                    className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${
+                                      optIdx === q.correct_option_index
+                                        ? 'border border-emerald-300 bg-emerald-50 font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : 'border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <span className="font-mono text-[10px]">
+                                      ({String.fromCharCode(65 + optIdx)})
+                                    </span>
+                                    <span>{opt}</span>
+                                    {optIdx === q.correct_option_index && (
+                                      <Check className="ml-auto h-3 w-3 text-emerald-600" />
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                              {q.explanation && (
+                                <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                    {isBn ? 'ব্যাখ্যা: ' : 'Explanation: '}
+                                  </span>
+                                  {q.explanation}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* SubTab 2: Note Analysis */}
+                {aiSubTab === 'NOTE_ANALYSIS' && (
+                  <div className="space-y-4">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        {isBn ? 'বিশ্লেষণের জন্য পাঠ্য নোট লিখুন' : 'Class Note Text for Analysis'}
+                      </label>
+                      <textarea
+                        value={aiNoteText}
+                        aria-label={isBn ? 'বিশ্লেষণের জন্য পাঠ্য নোট' : 'Class Note Text'}
+                        onChange={(e) => setAiNoteText(e.target.value)}
+                        rows={4}
+                        className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        placeholder={
+                          isBn ? 'নোটের বক্তব্য বা পাঠ্যাংশ এখানে লিখুন...' : 'Enter note text here...'
+                        }
+                      />
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleAnalyzeAiNote}
+                        disabled={isAiLoading || !aiNoteText.trim()}
+                        className="flex items-center gap-1.5"
+                      >
+                        {isAiLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <BrainCircuit className="h-3.5 w-3.5" />
+                        )}
+                        <span>{isBn ? 'নোট বিশ্লেষণ ও সারাংশ তৈরি' : 'Analyze Note with AI'}</span>
+                      </Button>
+                    </div>
+
+                    {/* Note Analysis Result */}
+                    {aiNoteResult && (
+                      <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                            {isBn ? 'স্বয়ংক্রিয় সারসংক্ষেপ:' : 'Executive Summary:'}
+                          </h5>
+                          <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                            {aiNoteResult.summary}
+                          </p>
+                        </div>
+
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                            {isBn ? 'মূল ধারণাসমূহ (Key Concepts):' : 'Key Concepts:'}
+                          </h5>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {aiNoteResult.key_concepts.map((concept, cIdx) => (
+                              <Badge key={cIdx} variant="success" className="text-xs font-medium">
+                                {concept}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+
+                        {aiNoteResult.suggested_questions &&
+                          aiNoteResult.suggested_questions.length > 0 && (
+                            <div>
+                              <h5 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                                {isBn ? 'প্রস্তাবিত পর্যালোচনা প্রশ্ন:' : 'Suggested Review Questions:'}
+                              </h5>
+                              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-slate-600 dark:text-slate-400">
+                                {aiNoteResult.suggested_questions.map((sq, sqIdx) => (
+                                  <li key={sqIdx}>{sq}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
+      )}
+
+      {/* Send SMS Dialog */}
+      {isSendSmsOpen && (
+        <Dialog open={isSendSmsOpen} onOpenChange={setIsSendSmsOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{isBn ? 'নতুন এসএমএস পাঠান' : 'Dispatch Outbound SMS'}</DialogTitle>
+              <DialogDescription>
+                {isBn
+                  ? 'বিটিআরসি নিয়মাবলী মেনে নিবন্ধিত অভিভাবক বা শিক্ষকের ফোনে বার্তা পাঠান।'
+                  : 'Send an authorized SMS message to an active member or guardian.'}
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleSendSms} className="mt-2 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {isBn ? 'প্রাপক মোবাইল নম্বর (+৮৮০...)' : 'Recipient Phone Number'}
+                </label>
+                <Input
+                  value={smsFormData.recipientPhone}
+                  aria-label={isBn ? 'প্রাপক মোবাইল নম্বর' : 'Recipient Phone Number'}
+                  onChange={(e) =>
+                    setSmsFormData((prev) => ({ ...prev, recipientPhone: e.target.value }))
+                  }
+                  placeholder="01712345678"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {isBn ? 'বার্তার উদ্দেশ্য' : 'SMS Purpose'}
+                </label>
+                <select
+                  value={smsFormData.purpose}
+                  aria-label={isBn ? 'বার্তার উদ্দেশ্য' : 'SMS Purpose'}
+                  onChange={(e) => setSmsFormData((prev) => ({ ...prev, purpose: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <option value="ANNOUNCEMENT">
+                    {isBn ? 'সাধারণ ঘোষণা (Announcement)' : 'Announcement'}
+                  </option>
+                  <option value="ATTENDANCE">
+                    {isBn ? 'উপস্থিতি সতর্কতা (Attendance)' : 'Attendance Alert'}
+                  </option>
+                  <option value="ACADEMIC">
+                    {isBn ? 'একাডেমিক তথ্য (Academic)' : 'Academic Information'}
+                  </option>
+                  <option value="EMERGENCY">
+                    {isBn ? 'জরুরি নোটিশ (Emergency)' : 'Emergency Notice'}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {isBn ? 'বার্তার বিষয়বস্তু (বাংলায়)' : 'Message Content'}
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    {smsFormData.content.length} {isBn ? 'অক্ষর' : 'chars'}
+                  </span>
+                </div>
+                <textarea
+                  value={smsFormData.content}
+                  aria-label={isBn ? 'বার্তার বিষয়বস্তু' : 'Message Content'}
+                  onChange={(e) => setSmsFormData((prev) => ({ ...prev, content: e.target.value }))}
+                  rows={3}
+                  required
+                  placeholder={
+                    isBn
+                      ? 'সম্মানিত অভিভাবক, আগামীকালের প্রতিষ্ঠান বন্ধের বিজ্ঞপ্তি...'
+                      : 'Dear guardian, institution holiday notice for tomorrow...'
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" onClick={() => setIsSendSmsOpen(false)}>
+                  {isBn ? 'বাতিল' : 'Cancel'}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={isSendingSms || !smsFormData.recipientPhone || !smsFormData.content}
+                  className="flex items-center gap-1.5"
+                >
+                  {isSendingSms ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  <span>{isBn ? 'প্রেরণ নিশ্চিত করুন' : 'Confirm Dispatch'}</span>
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

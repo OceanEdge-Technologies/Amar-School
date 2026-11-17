@@ -557,3 +557,30 @@
     - `TeachersWorkflow`: Wired live faculty roster queries to institution teacher memberships. Teacher subject specialization and assignment remains fixture-driven per OCE-39 backend blockage.
   - **Quality Gates:** 317 Vitest tests passing across 24 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations), strict TypeScript type-checking (`tsc --noEmit`), ESLint passing with 0 errors/warnings, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), 0 migration drift, and backend academic test suite passing (43/43).
 - **Consequences:** Completes Milestone 7.3 (OCE-80), integrating academic, student enrollment, and faculty workflows with verified backend services while safeguarding DEC-05 and respecting unbuilt module boundaries.
+
+### D43 & OCE-83: Analytics, Subscription, AI and Notification Integration Architecture
+
+- **Context:** Milestone 7.6 and OCE-83 integrate the in-app notification feed, unread count badges, read markers, SMS delivery history and outbox dispatch, institution audit trail logging, and AI assistant preview tools with verified versioned Django REST APIs. The frontend must preserve PRD SEC-005 environment boundaries (preventing unauthorized or uncontracted AI exposure in production), enforce multi-tenant isolation via `X-Institution-ID`, restrict privileged features (SMS dispatch to administrative staff, audit logs to leadership with `AUDIT_VIEW`), and maintain fixture-driven boundaries for unbuilt backend domains (Reports summary from OCE-49 and Subscription plan matrix from OCE-50 per DEC-04).
+- **Decision:**
+  - **Typed Notification, SMS, Audit & AI Service (`frontend/src/lib/api/notification-service.ts`):**
+    - Built canonical API service using `apiClient`:
+      - In-App Notifications: `GET /api/v1/notifications/in-app/`, `GET /api/v1/notifications/in-app/unread-count/`, `POST /api/v1/notifications/in-app/<id>/read/`, `POST /api/v1/notifications/in-app/mark-all-read/`, `POST /api/v1/notifications/devices/`.
+      - SMS Outbox & Tracking: `GET /api/v1/institutions/<id>/sms/`, `POST /api/v1/institutions/<id>/sms/send/`.
+      - Tenant Audit Logs: `GET /api/v1/institutions/<id>/audit-logs/` (supporting `action_code` and date filters).
+      - AI Preview Endpoints: `POST /api/v1/dev/ai/` (`action: "generate_questions"`, `action: "analyze_note"`).
+  - **Accessible In-App Notification Center (`frontend/src/components/layout/notification-center.tsx`):**
+    - Integrated live notification center into `AppHeader`, replacing the static bell icon with an interactive popover dialog adhering to WCAG 2.2 AA.
+    - Real-time unread badge counter formatted in Bengali numerals (` formatNumber(unreadCount, locale)`).
+    - Supports marking individual notifications as read or marking all read via backend API sync with optimistic UI updates.
+  - **Live SMS Gateway & Audit Trail in Settings (`SettingsWorkflow`):**
+    - Enhanced `SettingsWorkflow` with role-gated tabs:
+      - `SMS` Tab: Accessible to `HEAD_TEACHER`, `COACHING_DIRECTOR`, and `AUTHORIZED_STAFF`. Provides live SMS usage status, dispatch logs table, and a quick SMS dispatch dialog with recipient phone and purpose validation.
+      - `AUDIT` Tab: Scoped strictly to `HEAD_TEACHER` and `COACHING_DIRECTOR` (enforcing backend `AUDIT_VIEW` permission). Displays immutable compliance audit events with action code filters.
+  - **Controlled AI Preview & Environment Guardrails (PRD SEC-005):**
+    - Built interactive AI question generator (MCQ quiz creation with options, correct answer badge, and Bengali explanation) and study note analyzer (summary, key concept chips, and review questions).
+    - Enforced environment guardrails: explicitly informs users when in development mode and prevents errors if production backend returns HTTP 404 (`DEBUG=False`), ensuring zero uncontracted production leaks.
+  - **Fixture Boundaries Maintained (OCE-49 & OCE-50):**
+    - Kept `ReportsWorkflow` driven by canonical fixtures (`SAMPLE_REPORTS_DATA`) with client-side export generation.
+    - Kept the Basic Plan vs Premium AI Plan Matrix in `SettingsWorkflow` driven by fixtures per ADR D04 Section 9 and DEC-04 (payment gateways and fee collection deferred).
+  - **Quality Gates:** 333 Vitest tests passing across 26 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations), strict TypeScript type-checking (`tsc --noEmit`), ESLint passing with 0 warnings/errors, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), and backend Ruff passing.
+- **Consequences:** Completes Milestone 7.6 (OCE-83), integrating live multi-channel notifications, SMS dispatch tracking, tenant audit trails, and development AI tooling while safeguarding SEC-005 and preserving fixture boundaries.

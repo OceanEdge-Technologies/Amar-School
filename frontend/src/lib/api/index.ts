@@ -8,6 +8,7 @@ export * from './auth-service';
 export * from './client';
 export * from './endpoints';
 export * from './errors';
+export * from './notification-service';
 export * from './query';
 export * from './token-store';
 export * from './types';

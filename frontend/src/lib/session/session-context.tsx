@@ -596,3 +596,7 @@ export function useSession(): SessionContextType {
   }
   return context;
 }
+
+export function useOptionalSession(): SessionContextType | undefined {
+  return React.useContext(SessionContext);
+}

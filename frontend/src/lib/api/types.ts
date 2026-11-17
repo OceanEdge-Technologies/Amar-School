@@ -440,29 +440,131 @@ export interface StoredFileRecord {
 
 export interface InAppNotificationRecord {
   id: string;
+  recipient_id?: number;
+  institution_id?: number | null;
   title: string;
   body: string;
-  notification_type: 'SYSTEM' | 'ATTENDANCE' | 'EXAM' | 'LEAVE' | 'ANNOUNCEMENT';
+  category?:
+    'SYSTEM' | 'ATTENDANCE' | 'ACADEMIC' | 'EXAM' | 'LEAVE' | 'ANNOUNCEMENT' | 'EMERGENCY' | string;
+  notification_type?: 'SYSTEM' | 'ATTENDANCE' | 'EXAM' | 'LEAVE' | 'ANNOUNCEMENT' | string;
+  priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT' | string;
+  data?: Record<string, unknown> | null;
   is_read: boolean;
+  read_at?: string | null;
   created_at: string;
 }
 
 export interface SmsRecord {
   id: string;
-  institution: string;
+  institution?: string | number;
   recipient_phone: string;
-  message_body: string;
-  delivery_status: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
-  sent_at: string;
+  message_text?: string;
+  message_body?: string;
+  sender_id?: string;
+  purpose?: 'ATTENDANCE' | 'ACADEMIC' | 'EMERGENCY' | 'ANNOUNCEMENT' | 'ADMIN' | string;
+  provider?: string;
+  provider_message_id?: string | null;
+  status?: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' | string;
+  delivery_status?: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' | string;
+  parts_count?: number;
+  encoding?: 'GSM7' | 'UNICODE' | string;
+  error_code?: string | null;
+  error_message?: string | null;
+  retry_count?: number;
+  idempotency_key?: string | null;
+  sent_at?: string | null;
+  delivered_at?: string | null;
+  created_at: string;
+}
+
+export interface SendSmsPayload {
+  recipient_phone: string;
+  content: string;
+  purpose?: string;
+  student_id?: number;
+}
+
+export interface SendBulkSmsPayload {
+  recipient_phones: string[];
+  content: string;
+  purpose?: string;
 }
 
 export interface AuditLogRecord {
   id: string;
-  institution: string;
-  actor_user_id: number;
-  action: string;
-  resource_type: string;
-  resource_id: string;
-  ip_address?: string;
-  created_at: string;
+  institution_id?: number;
+  institution?: string;
+  actor_user_id?: number | null;
+  actor_membership_id?: number | null;
+  actor_label?: string;
+  action_code?: string;
+  action?: string;
+  entity_type?: string;
+  resource_type?: string;
+  entity_id?: string;
+  resource_id?: string;
+  occurred_at?: string;
+  created_at?: string;
+  request_id?: string;
+  source?: string;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  before_data?: Record<string, unknown> | null;
+  after_data?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface AuditLogFilterParams {
+  [key: string]: string | number | boolean | (string | number)[] | null | undefined;
+  action_code?: string;
+  entity_type?: string;
+  entity_id?: string;
+  actor_user_id?: number | string;
+  source?: string;
+  start_date?: string;
+  end_date?: string;
+  request_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+// ============================================================================
+// AI Preview & Question Generation Types (/api/v1/dev/ai/)
+// ============================================================================
+
+export interface AiQuestionItem {
+  id: string;
+  question_text: string;
+  options: string[];
+  correct_option_index: number;
+  explanation: string;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | string;
+}
+
+export interface AiQuestionGenerationResponse {
+  success: boolean;
+  topic: string;
+  class_level: string;
+  provider: string;
+  questions: AiQuestionItem[];
+}
+
+export interface AiNoteAnalysisResponse {
+  success: boolean;
+  summary: string;
+  key_concepts: string[];
+  suggested_questions: string[];
+  provider: string;
+}
+
+export interface GenerateQuestionsPayload {
+  action: 'generate_questions';
+  topic: string;
+  class_level?: string;
+  count?: number;
+}
+
+export interface AnalyzeNotePayload {
+  action: 'analyze_note';
+  note_text: string;
 }
