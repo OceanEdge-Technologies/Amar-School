@@ -598,3 +598,101 @@ export interface AnalyzeNotePayload {
   action: 'analyze_note';
   note_text: string;
 }
+
+// ============================================================================
+// Student Profiles & Demographic CRUD Types (M5.2 / OCE-38)
+// ============================================================================
+
+export interface StudentEnrollmentBrief {
+  id: string;
+  class_id: string;
+  class_name: string;
+  academic_year_id: string;
+  academic_year_name: string;
+  roll_number: string;
+  status: string;
+  start_date: string;
+  end_date: string | null;
+}
+
+export interface StudentGuardianBrief {
+  id: string;
+  guardian_id: string;
+  name: string;
+  phone_number: string;
+  relationship: string;
+  relationship_label: string;
+  is_primary: boolean;
+  can_receive_sms: boolean;
+}
+
+export interface StudentProfileRecord {
+  id: string;
+  institution_id: number | string;
+  user_id: number | string;
+  student_id: string;
+  admission_number: string;
+  name_bn: string;
+  name_en: string;
+  display_name: string;
+  phone_number: string;
+  date_of_birth: string | null;
+  gender: string;
+  blood_group: string;
+  emergency_contact: string;
+  address: string;
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'GRADUATED' | 'WITHDRAWN' | 'ARCHIVED';
+  is_archived: boolean;
+  archived_at: string | null;
+  archived_reason: string;
+  class_id?: string | null;
+  class_name?: string | null;
+  academic_year_id?: string | null;
+  academic_year_name?: string | null;
+  roll_number?: string | null;
+  primary_guardian_name?: string | null;
+  primary_guardian_phone?: string | null;
+  enrollment_history?: StudentEnrollmentBrief[];
+  guardians?: StudentGuardianBrief[];
+  metadata?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateStudentPayload {
+  student_id: string;
+  name_bn?: string;
+  name_en?: string;
+  admission_number?: string;
+  phone_number?: string;
+  date_of_birth?: string | null;
+  gender?: string;
+  blood_group?: string;
+  emergency_contact?: string;
+  address?: string;
+  status?: string;
+  class_grade_id?: string;
+  academic_year_id?: string;
+  roll_number?: string;
+  guardian_name?: string;
+  guardian_phone?: string;
+  guardian_relationship?: string;
+}
+
+export interface UpdateStudentPayload {
+  student_id?: string;
+  name_bn?: string;
+  name_en?: string;
+  admission_number?: string;
+  date_of_birth?: string | null;
+  gender?: string;
+  blood_group?: string;
+  emergency_contact?: string;
+  address?: string;
+  status?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ArchiveStudentPayload {
+  reason?: string;
+}

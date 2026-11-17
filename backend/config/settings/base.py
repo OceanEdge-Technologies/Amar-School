@@ -47,6 +47,7 @@ LOCAL_APPS = [
     "apps.institutions.apps.InstitutionsConfig",
     "apps.users.apps.UsersConfig",
     "apps.academic.apps.AcademicConfig",
+    "apps.students.apps.StudentsConfig",
 ]
 
 AUTH_USER_MODEL = "users.User"

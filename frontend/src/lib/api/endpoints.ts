@@ -371,10 +371,27 @@ export const API_ENDPOINTS = {
   STUDENTS_MANAGEMENT: {
     path: '/students/',
     method: 'GET',
-    status: 'PENDING_BACKEND_M5',
-    module: 'M5_PENDING',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
     linearDependency: 'OCE-38',
     description: 'Student profiles, admission numbers, and demographic CRUD',
+  },
+  STUDENT_DETAIL: {
+    path: '/students/:id/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-38',
+    description: 'Retrieve or update single student profile',
+  },
+  STUDENT_ARCHIVE: {
+    path: '/students/:id/archive/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-38',
+    description:
+      'Safely archive student profile while strictly preserving historical academic records',
   },
   TEACHERS_MANAGEMENT: {
     path: '/teachers/',
