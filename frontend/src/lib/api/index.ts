@@ -6,6 +6,7 @@
 export * from './academic-service';
 export * from './auth-service';
 export * from './client';
+export * from './document-service';
 export * from './endpoints';
 export * from './errors';
 export * from './notification-service';

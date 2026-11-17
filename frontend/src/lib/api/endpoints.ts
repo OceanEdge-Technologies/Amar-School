@@ -245,12 +245,33 @@ export const API_ENDPOINTS = {
   // ============================================================================
   // M4: Shared Services, Files & Notifications (VERIFIED_AVAILABLE)
   // ============================================================================
+  FILES_LIST: {
+    path: '/institutions/:institutionId/files/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'List stored private files for the active institution with category filtering',
+  },
   FILES_UPLOAD: {
     path: '/institutions/:institutionId/files/upload/',
     method: 'POST',
     status: 'VERIFIED_AVAILABLE',
     module: 'M4_SHARED_SERVICES',
     description: 'Upload private file to institution-scoped storage',
+  },
+  FILES_DETAIL: {
+    path: '/institutions/:institutionId/files/:id/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Retrieve metadata for a specific stored private file',
+  },
+  FILES_DELETE: {
+    path: '/institutions/:institutionId/files/:id/',
+    method: 'DELETE',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Soft-delete a stored private file',
   },
   FILES_DOWNLOAD: {
     path: '/institutions/:institutionId/files/:id/download/',
