@@ -426,16 +426,46 @@ export interface BulkPromoteResponse {
 // M4 Shared Services Contracts (Files, Notifications, SMS, Audit)
 // ============================================================================
 
+export type FileCategoryType = 'class_note' | 'restricted_document' | 'general';
+
 export interface StoredFileRecord {
   id: string;
-  institution: string;
-  file_name: string;
-  file_size: number;
-  mime_type: string;
-  storage_category: 'CLASS_NOTES' | 'STUDENT_DOCUMENTS' | 'INSTITUTION_ASSETS' | 'REPORTS';
-  uploaded_by: number;
+  original_filename: string;
+  file_category: FileCategoryType | string;
+  detected_mime_type: string;
+  size_bytes: number;
+  checksum_sha256?: string;
+  description?: string;
+  uploaded_by_id?: number | null;
+  uploaded_by_phone?: string | null;
   created_at: string;
+  updated_at?: string;
+  // Compatibility aliases
+  institution?: string;
+  file_name?: string;
+  file_size?: number;
+  mime_type?: string;
+  storage_category?:
+    'CLASS_NOTES' | 'STUDENT_DOCUMENTS' | 'INSTITUTION_ASSETS' | 'REPORTS' | string;
+  uploaded_by?: number;
   download_url?: string;
+}
+
+export interface FileUploadPayload {
+  file: File | Blob;
+  fileCategory?: FileCategoryType;
+  description?: string;
+  originalFilename?: string;
+}
+
+export interface PresignedDownloadRecord {
+  file_id: string;
+  download_url: string;
+  expires_in: number;
+  expires_at: string;
+  original_filename: string;
+  file_category: string;
+  size_bytes: number;
 }
 
 export interface InAppNotificationRecord {

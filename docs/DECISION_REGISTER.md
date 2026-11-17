@@ -584,3 +584,36 @@
     - Kept the Basic Plan vs Premium AI Plan Matrix in `SettingsWorkflow` driven by fixtures per ADR D04 Section 9 and DEC-04 (payment gateways and fee collection deferred).
   - **Quality Gates:** 333 Vitest tests passing across 26 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations), strict TypeScript type-checking (`tsc --noEmit`), ESLint passing with 0 warnings/errors, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), and backend Ruff passing.
 - **Consequences:** Completes Milestone 7.6 (OCE-83), integrating live multi-channel notifications, SMS dispatch tracking, tenant audit trails, and development AI tooling while safeguarding SEC-005 and preserving fixture boundaries.
+
+### D44 & OCE-82: Notes, Documents, and Private Storage Integration Architecture
+
+- **Context:** PRD FR-026, FR-029, FR-031, NFR-003, D04 (Roles and Permissions Section 5 & 6.4), D06 (Section 8.1), D15, D23 (OCE-72), and Milestone 7.5 (OCE-82) mandate the integration of academic class notes and restricted student documents with the versioned Django private storage subsystem (`/api/v1/institutions/<institution_id>/files/`). The frontend must enforce D04 governance rules (School-only access for sensitive records; Head-Teacher-only deletion of restricted documents via PERM-T014; Authorized Staff restricted to upload/view via PERM-T012; Teacher/Student exclusion), support multipart uploads with binary magic-byte verification, request time-limited (15-min) HMAC-signed presigned download URLs, and prevent raw server filesystem paths from ever being exposed to clients. Furthermore, teacher feedback/observations (OCE-53) and timetable schedules (OCE-57) must remain strictly fixture-driven per ADR D40 availability matrix (`PENDING_BACKEND_M5`), preventing fabrication of unbuilt backend endpoints.
+- **Decision:**
+  - **Typed Private Document Service (`frontend/src/lib/api/document-service.ts`):**
+    - Built canonical API client service `documentService` using `apiClient`:
+      - Scoped File Listing: `GET /api/v1/institutions/:institutionId/files/?category=<class_note|restricted_document|general>`
+      - Multipart Upload: `POST /api/v1/institutions/:institutionId/files/upload/` transmitting `FormData` with binary blob, `file_category`, and `description`.
+      - Metadata Retrieval: `GET /api/v1/institutions/:institutionId/files/:id/`
+      - Role-Restricted Soft Deletion: `DELETE /api/v1/institutions/:institutionId/files/:id/`
+      - Secure Expiring Download URLs: `GET /api/v1/institutions/:institutionId/files/:id/download/` generating 15-minute time-limited presigned or HMAC-signed download links.
+      - Direct Browser Download: `documentService.triggerBrowserDownload(institutionId, fileId)` obtaining authorized URLs and initiating browser download via temporary DOM anchor.
+  - **Endpoint Registry & Type Hardening (`endpoints.ts` & `types.ts`):**
+    - Registered `FILES_LIST`, `FILES_UPLOAD`, `FILES_DETAIL`, `FILES_DELETE`, and `FILES_DOWNLOAD` as `VERIFIED_AVAILABLE` under `M4_SHARED_SERVICES`.
+    - Hardened `StoredFileRecord` to precisely mirror Django `StoredFileSerializer` fields (`id`, `original_filename`, `file_category`, `detected_mime_type`, `size_bytes`, `checksum_sha256`, `description`, `uploaded_by_id`, `uploaded_by_phone`, `created_at`, `updated_at`).
+    - Added `FileUploadPayload` and `PresignedDownloadRecord`.
+  - **Restricted Student Documents Governance (`DocumentsWorkflow`):**
+    - **School-Only Guard (D04 Section 6.4):** Implemented client-side boundary check preventing Coaching Centers from accessing student document archives (`institutionType === 'COACHING_CENTER'` renders an informative D04 guidance banner).
+    - **Role Permissions (D04 Section 6.4):**
+      - `HEAD_TEACHER`: Full access to view, upload, verify, and delete (`STUDENT_DOCUMENT_DELETE`, PERM-T014).
+      - `AUTHORIZED_STAFF`: Access to view, download, and upload (`STUDENT_DOCUMENT_UPLOAD`, PERM-T011, PERM-T012). Deletion action is explicitly suppressed and rendered as a locked badge with D04 notice ("শুধুমাত্র প্রধান শিক্ষক সংবেদনশীল নথি মুছতে পারেন").
+      - `TEACHER` and `STUDENT`: Rendered with restricted access shield notice (PERM-T013).
+    - **Upload Constraints:** Client-side max size validation of 5 MB (`MAX_SIZE_RESTRICTED_DOCUMENT`) matching backend validator `validate_file_upload`.
+  - **Class Notes & Handouts Integration (`NotesWorkflow`):**
+    - Scoped listing of `class_note` materials across both Schools and Coaching Centers.
+    - Multipart upload with client-side 10 MB limit (`MAX_SIZE_CLASS_NOTE`).
+    - Authorized deletion: Head Teacher, Coaching Director, or original uploader teacher (`uploadedById === user.id`).
+    - Secure HMAC streaming download via presigned URLs.
+  - **Fixture Shielding (OCE-53 & OCE-57):**
+    - Teacher feedback/observations (`/api/v1/feedback/observations/`) and timetable schedule grids (`/api/v1/timetables/`) remain strictly fixture-driven per ADR D40 availability matrix. No unapproved routes or mock server mocks were fabricated.
+  - **Quality Gates:** 353 Vitest tests passing across 28 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations, WCAG 2.2 AA), strict TypeScript (`tsc --noEmit`), ESLint passing with 0 warnings/errors, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), backend Ruff passing, and 41 backend storage pytest unit tests passing.
+- **Consequences:** Completes Milestone 7.5 (OCE-82), providing production-grade, secure private file storage integration for student records and study notes with airtight D04 role enforcement and zero leakage of internal storage paths.

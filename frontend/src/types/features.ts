@@ -89,6 +89,8 @@ export interface ClassNoteRecord {
   fileSize: string;
   uploadedAt: string;
   downloadCount: number;
+  uploadedById?: number | null;
+  isStoredFile?: boolean;
 }
 
 export interface StudentDocumentRecord {
@@ -103,6 +105,8 @@ export interface StudentDocumentRecord {
   uploadedBy: string;
   uploadedAt: string;
   verificationStatus: 'VERIFIED' | 'PENDING';
+  uploadedById?: number | null;
+  isStoredFile?: boolean;
 }
 
 export interface InstitutionProfile {
