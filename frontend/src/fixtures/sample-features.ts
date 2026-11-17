@@ -400,6 +400,22 @@ export const SAMPLE_LEAVE_APPLICATIONS: LeaveApplicationRecord[] = [
     appliedAt: '২০২৬-০৯-০৪',
     decisionBy: 'শ্রেণি শিক্ষক',
   },
+  {
+    id: 'la-06',
+    applicantType: 'TEACHER',
+    applicantId: 'usr-ht-01',
+    applicantNameBn: 'মাওলানা রফিকুল ইসলাম',
+    applicantNameEn: 'Maulana Rafiqul Islam',
+    roleLabelBn: 'প্রধান শিক্ষক',
+    targetClassOrSubject: 'ইসলাম ও নৈতিক শিক্ষা',
+    startDate: '২০২৬-১১-২৫',
+    endDate: '২০২৬-১১-২৬',
+    daysCount: 2,
+    reasonBn: 'প্রশাসনিক প্রশিক্ষণ কর্মশালা ও পারিবারিক ছুটি।',
+    reasonEn: 'Administrative workshop and personal leave.',
+    status: 'PENDING',
+    appliedAt: '২০২৬-১১-১৬',
+  },
 ];
 
 export const SAMPLE_CLASS_NOTES: ClassNoteRecord[] = [
