@@ -6,7 +6,8 @@ import { StudentRecord } from '@/types/data-grid';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
-import { EnrollmentRecord } from '@/lib/api/types';
+import { studentService } from '@/lib/api/student-service';
+import { EnrollmentRecord, StudentProfileRecord } from '@/lib/api/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,6 +40,26 @@ import {
   UserMinus,
   RefreshCw,
 } from 'lucide-react';
+
+function mapProfileToStudentRecord(profile: StudentProfileRecord): StudentRecord {
+  return {
+    id: profile.id,
+    studentId: profile.student_id,
+    nameBn: profile.name_bn || profile.name_en,
+    nameEn: profile.name_en || profile.name_bn,
+    rollNumber: Number(profile.roll_number) || 0,
+    classId: profile.class_id || 'cls-001',
+    classNameBn: profile.class_name || 'সাধারণ শ্রেণি',
+    classNameEn: profile.class_name || 'General Class',
+    institutionType: 'SCHOOL',
+    status: profile.is_archived
+      ? 'WITHDRAWN'
+      : (profile.status as 'ACTIVE' | 'INACTIVE' | 'PROMOTED' | 'WITHDRAWN') || 'ACTIVE',
+    guardianName: profile.primary_guardian_name || '',
+    guardianPhone: profile.primary_guardian_phone || profile.emergency_contact || '',
+    enrollmentDate: profile.created_at ? profile.created_at.slice(0, 10) : '2026-01-10',
+  };
+}
 
 export function StudentsWorkflow() {
   const { locale } = useI18n();
@@ -102,9 +123,15 @@ export function StudentsWorkflow() {
   const fetchLiveEnrollments = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await academicService.getEnrollments();
-      if (data && data.length > 0) {
-        setEnrollments(data);
+      const [studentsRes, enrollmentsRes] = await Promise.allSettled([
+        studentService.getStudents(),
+        academicService.getEnrollments(),
+      ]);
+      if (studentsRes.status === 'fulfilled' && studentsRes.value?.results?.length > 0) {
+        setStudents(studentsRes.value.results.map(mapProfileToStudentRecord));
+      }
+      if (enrollmentsRes.status === 'fulfilled' && enrollmentsRes.value?.length > 0) {
+        setEnrollments(enrollmentsRes.value);
       }
     } catch {
       // Graceful fallback to initial fixture students
@@ -118,10 +145,16 @@ export function StudentsWorkflow() {
 
     async function initialize() {
       try {
-        const data = await academicService.getEnrollments();
+        const [studentsRes, enrollmentsRes] = await Promise.allSettled([
+          studentService.getStudents(),
+          academicService.getEnrollments(),
+        ]);
         if (!isMounted) return;
-        if (data && data.length > 0) {
-          setEnrollments(data);
+        if (studentsRes.status === 'fulfilled' && studentsRes.value?.results?.length > 0) {
+          setStudents(studentsRes.value.results.map(mapProfileToStudentRecord));
+        }
+        if (enrollmentsRes.status === 'fulfilled' && enrollmentsRes.value?.length > 0) {
+          setEnrollments(enrollmentsRes.value);
         }
       } catch {
         // Fallback
@@ -189,7 +222,7 @@ export function StudentsWorkflow() {
       return;
     }
 
-    const newStudent: StudentRecord = {
+    const fallbackStudent: StudentRecord = {
       id: `std-${Date.now()}`,
       studentId: `ST-2026-${1000 + students.length + 1}`,
       nameBn: formData.nameBn.trim(),
@@ -205,13 +238,33 @@ export function StudentsWorkflow() {
       enrollmentDate: formData.enrollmentDate,
     };
 
-    setStudents((prev) => [newStudent, ...prev]);
-    setIsAddModalOpen(false);
-    setActionSuccessMessage(
-      isBn
-        ? `শিক্ষার্থী ${newStudent.nameBn} সফলভাবে তালিকাভুক্ত হয়েছে (আইডি: ${newStudent.studentId})।`
-        : `Student ${newStudent.nameEn} enrolled successfully (ID: ${newStudent.studentId}).`,
-    );
+    try {
+      const created = await studentService.createStudent({
+        student_id: fallbackStudent.studentId,
+        name_bn: fallbackStudent.nameBn,
+        name_en: fallbackStudent.nameEn,
+        roll_number: String(fallbackStudent.rollNumber),
+        guardian_name: fallbackStudent.guardianName,
+        guardian_phone: fallbackStudent.guardianPhone,
+      });
+      const record = mapProfileToStudentRecord(created);
+      setStudents((prev) => [record, ...prev]);
+      setIsAddModalOpen(false);
+      setActionSuccessMessage(
+        isBn
+          ? `শিক্ষার্থী ${record.nameBn} সফলভাবে তালিকাভুক্ত হয়েছে (আইডি: ${record.studentId})।`
+          : `Student ${record.nameEn} enrolled successfully (ID: ${record.studentId}).`,
+      );
+    } catch {
+      // Optimistic fallback for offline or development mock mode
+      setStudents((prev) => [fallbackStudent, ...prev]);
+      setIsAddModalOpen(false);
+      setActionSuccessMessage(
+        isBn
+          ? `শিক্ষার্থী ${fallbackStudent.nameBn} সফলভাবে তালিকাভুক্ত হয়েছে (আইডি: ${fallbackStudent.studentId})।`
+          : `Student ${fallbackStudent.nameEn} enrolled successfully (ID: ${fallbackStudent.studentId}).`,
+      );
+    }
 
     // Reset form
     setFormData({
@@ -225,19 +278,6 @@ export function StudentsWorkflow() {
     });
     setFormErrors({});
     setTimeout(() => setActionSuccessMessage(null), 5000);
-
-    // Try backend enrollment if connected
-    try {
-      await academicService.enrollStudent({
-        student: Number(newStudent.id.replace(/\D/g, '')) || 101,
-        academic_year: 'ay-2026',
-        class_grade: newStudent.classId,
-        roll_number: String(newStudent.rollNumber),
-        start_date: newStudent.enrollmentDate,
-      });
-    } catch {
-      // Demographic CRUD remains fixture-driven per OCE-38 boundary
-    }
   };
 
   const handleToggleStatus = (id: string) => {

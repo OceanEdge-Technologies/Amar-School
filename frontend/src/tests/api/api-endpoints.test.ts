@@ -44,11 +44,12 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     expect(availablePaths).toContain('/institutions/');
     expect(availablePaths).toContain('/institutions/current/');
 
-    // M5.1 Academic structure
+    // M5.1 Academic structure & M5.2 Students
     expect(availablePaths).toContain('/academic-years/');
     expect(availablePaths).toContain('/classes/');
     expect(availablePaths).toContain('/holidays/');
     expect(availablePaths).toContain('/enrollments/');
+    expect(availablePaths).toContain('/students/');
 
     // M4 Shared services
     expect(availablePaths).toContain('/notifications/in-app/');
@@ -59,7 +60,6 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     const pending = Object.values(API_ENDPOINTS).filter((e) => e.status === 'PENDING_BACKEND_M5');
 
     const expectedDependencies: Record<string, string> = {
-      STUDENTS_MANAGEMENT: 'OCE-38',
       TEACHERS_MANAGEMENT: 'OCE-39',
       ATTENDANCE_ROSTER: 'OCE-40',
       EXAMS_SETUP: 'OCE-41',

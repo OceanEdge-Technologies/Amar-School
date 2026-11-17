@@ -11,5 +11,6 @@ export * from './endpoints';
 export * from './errors';
 export * from './notification-service';
 export * from './query';
+export * from './student-service';
 export * from './token-store';
 export * from './types';

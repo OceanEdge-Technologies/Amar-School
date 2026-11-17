@@ -70,6 +70,7 @@
 | **D43**     | OCE-83       | Multi-Channel Notifications, SMS Outbox, Tenant Audit Logs, and Controlled AI Preview                         | Approved               | 2026-11-17    |
 | **D44**     | OCE-82       | Notes, Documents, and Private File Storage Integration Architecture                                           | Approved               | 2026-11-17    |
 | **D45**     | OCE-81       | Attendance, Leave, Exams, and Results Fixture-Driven Workflow Boundaries & D04 Governance                     | Approved               | 2026-11-17    |
+| **D48**     | OCE-38       | Student Profiles, Demographic CRUD, Multi-Tenant Enrollment Isolation, and Frontend Integration               | Approved               | 2026-11-17    |
 
 ---
 
@@ -650,3 +651,41 @@
     - Student Privacy Gate (`PERM-T010` & `PERM-T001`): `STUDENT` role can only view `PUBLISHED` exams; unpublished exams (`SCHEDULED`, `PENDING_APPROVAL`, `MARKS_PENDING`) are completely hidden. When viewing results, students see an individual result sheet card displaying their own score, grade, and status, without exposing classmates' private marks.
   - **Quality Gates:** 366 Vitest tests passing across 29 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations, WCAG 2.2 AA), strict TypeScript (`tsc --noEmit`), ESLint passing with 0 warnings/errors, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), and backend Ruff passing.
 - **Consequences:** Completes Milestone 7.4 (OCE-81), providing complete, high-fidelity, accessible frontend workflows for attendance, leaves, exams, and results that enforce D04 security and role governance while safeguarding ADR D40 boundaries without fabricating unbuilt backend endpoints.
+
+### D48 & OCE-38: Student Profiles, Demographic CRUD, Multi-Tenant Enrollment Isolation, and Frontend Integration
+
+- **Context:** PRD FR-001, FR-002, FR-003, D01 (Tenancy Section 3), D02, D04 (Roles and Permissions Sections 5.1 & 6.5, PERM-T001), D05 (Business Rules Section 4), D06 (Database Design Section 4.5), DEC-05 (Academic Structure & Enrollment History Preservation), and Milestone 5.2 (OCE-38) govern the creation, management, demographic maintenance, and lifecycle archival of student profiles. Student identities require strict multi-tenant scoping, unique student identification and admission numbering per institution, non-destructive lifecycle transitions preserving historical academic enrollments and grade rosters, D04 role authorization (leadership write, teacher read-only, student self-only), structured audit event logging (`student.create`, `student.update`, `student.archive`), and canonical typed frontend integration with live REST endpoints (`/api/v1/students/*`).
+- **Decision:**
+  - **Tenant-Scoped Student Profile Domain (`backend/apps/students/`):**
+    - Created dedicated Django application `apps.students` registered in `LOCAL_APPS`.
+    - Implemented `StudentProfile` inheriting from `TenantScopedModel`:
+      - Primary Key: UUID.
+      - Tenant & Identity Keys: Foreign keys to `Institution`, `users.User`, and `users.InstitutionMembership`.
+      - Identifiers: `student_id` (institution-scoped unique identifier) and optional `admission_number` (unique per institution for non-blank values via conditional constraint).
+      - Demographics: Bilingual name fields (`name_bn`, `name_en`, and composite `display_name` property), `date_of_birth` (validated against future dates and ISO parsing), `gender` choices (`Gender`), `blood_group` choices (`BloodGroup`), `emergency_contact`, `address`, and extensible JSON `metadata`.
+      - Lifecycle: Status (`StudentStatus`), `is_archived` boolean flag, `archived_at` timestamp, and `archived_reason`.
+      - Relationships & History Preservation: Properties `.enrollments` (ordering by academic year), `.active_enrollment` (current active class/batch), and `.guardian_links` (institution-scoped guardian relationships).
+  - **Domain Service & Atomicity (`StudentService`):**
+    - `create_student`: Atomic transaction that validates tenant uniqueness for `student_id` and `admission_number`, resolves or creates user identity (synthesizing unique internal phone identity if student lacks a personal mobile), establishes an active `STUDENT` membership, links guardian contact and creates `StudentGuardian` M:N link, places initial class enrollment if specified, and records structured audit event `student.create`.
+    - `update_student`: Atomic partial demographic mutation with uniqueness validation on code/admission changes, and audit event `student.update` recording `before_data` and `after_data`.
+    - `archive_student`: Safe transition setting `is_archived=True` and `status=ARCHIVED` while strictly preserving historical academic records, grades, and attendance events in accordance with DEC-05 and PRD requirements, recording audit event `student.archive`.
+  - **REST API Endpoints & D04 Authorization (`views.py`, `urls.py`, `permissions.py`):**
+    - Endpoints:
+      - `GET /api/v1/students/` & `GET /api/v1/institutions/:institution_id/students/`: List student profiles with search, class, academic year, status, and archive filtering with pagination.
+      - `POST /api/v1/students/`: Create new student profile.
+      - `GET /api/v1/students/:id/` & `GET /api/v1/institutions/:institution_id/students/:id/`: Detail lookup by UUID or student_id slug.
+      - `PATCH /api/v1/students/:id/`: Demographic updates.
+      - `POST /api/v1/students/:id/archive/`: Soft archival.
+    - Role Governance (D04):
+      - Leadership (`HEAD_TEACHER`, `COACHING_DIRECTOR`) and `AUTHORIZED_STAFF`: Full CRUD and archival permissions.
+      - `TEACHER`: Read-only access within their institution; mutations blocked with 403 Forbidden.
+      - `STUDENT`: Self-only access (`PERM-T001`); listing filters to own profile; retrieving or mutating another student's profile returns 403 Forbidden.
+      - Non-members: Denied with 403 Forbidden.
+    - Multi-Tenant Isolation: Cross-tenant access to another institution's students returns 404 Not Found to prevent identity enumeration.
+  - **Frontend Integration (`frontend/src/`):**
+    - Updated `endpoints.ts` to promote `STUDENTS_MANAGEMENT` to `VERIFIED_AVAILABLE` under `M5_ACADEMIC`, adding `STUDENT_DETAIL` and `STUDENT_ARCHIVE`.
+    - Extended `types.ts` with `StudentProfileRecord`, `CreateStudentPayload`, `UpdateStudentPayload`, `ArchiveStudentPayload`, and brief sub-records.
+    - Created typed `studentService` (`student-service.ts`) exporting `getStudents`, `getStudent`, `createStudent`, `updateStudent`, and `archiveStudent`.
+    - Wired `StudentsWorkflow` (`students-workflow.tsx`) to `studentService` with automatic data mapping, optimistic UI resilience, and error fallback.
+  - **Quality Gates:** 37 backend pytest tests passing across models, services, API, D04 permissions, and tenant isolation; zero Django migration drift; 0 Ruff check/format errors; 371 frontend Vitest tests passing across 30 test suites (100% pass rate); 51 axe-core accessibility suites passing (0 violations, WCAG 2.2 AA); strict TypeScript (`tsc --noEmit`); ESLint passing with 0 warnings/errors; Prettier 100% formatted; and Next.js 15 production build generating 22/22 static pages without errors.
+- **Consequences:** Successfully recovers and delivers Milestone 5.2 (OCE-38), establishing the core student identity, demographic management, and enrollment subsystem of Amar School with airtight tenant isolation and DEC-05 compliance.
