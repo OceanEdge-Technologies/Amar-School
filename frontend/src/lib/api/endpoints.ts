@@ -266,6 +266,20 @@ export const API_ENDPOINTS = {
     module: 'M4_SHARED_SERVICES',
     description: 'List in-app notifications for authenticated user',
   },
+  NOTIFICATIONS_UNREAD_COUNT: {
+    path: '/notifications/in-app/unread-count/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Retrieve unread in-app notification count for badge',
+  },
+  NOTIFICATIONS_MARK_READ: {
+    path: '/notifications/in-app/:notificationId/read/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Mark specific in-app notification as read',
+  },
   NOTIFICATIONS_MARK_ALL_READ: {
     path: '/notifications/in-app/mark-all-read/',
     method: 'POST',
@@ -280,6 +294,13 @@ export const API_ENDPOINTS = {
     module: 'M4_SHARED_SERVICES',
     description: 'Register FCM device push token',
   },
+  SMS_LIST: {
+    path: '/institutions/:institutionId/sms/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'List SMS dispatch logs for an institution',
+  },
   SMS_SEND: {
     path: '/institutions/:institutionId/sms/send/',
     method: 'POST',
@@ -287,12 +308,40 @@ export const API_ENDPOINTS = {
     module: 'M4_SHARED_SERVICES',
     description: 'Queue outbound SMS message through transactional outbox',
   },
+  SMS_DETAIL: {
+    path: '/institutions/:institutionId/sms/:id/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Inspect status and metadata of a specific SMS dispatch record',
+  },
+  NOTIFICATIONS_DISPATCH: {
+    path: '/institutions/:institutionId/notifications/dispatch/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Dispatch multi-channel notifications to institution members',
+  },
+  NOTIFICATIONS_DELIVERIES: {
+    path: '/institutions/:institutionId/notifications/deliveries/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'List delivery logs for the institution across all channels',
+  },
   AUDIT_LOGS: {
     path: '/institutions/:institutionId/audit-logs/',
     method: 'GET',
     status: 'VERIFIED_AVAILABLE',
     module: 'M4_SHARED_SERVICES',
     description: 'Query append-only tenant audit log records',
+  },
+  DEV_AI_PREVIEW: {
+    path: '/dev/ai/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    description: 'Test AI question generation and note analysis mocks in development',
   },
 
   // ============================================================================

@@ -16,16 +16,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
-import {
-  Menu,
-  GraduationCap,
-  Building2,
-  Languages,
-  Bell,
-  User,
-  LogOut,
-  ChevronDown,
-} from 'lucide-react';
+import { NotificationCenter } from '@/components/layout/notification-center';
+import { Menu, GraduationCap, Building2, Languages, User, LogOut, ChevronDown } from 'lucide-react';
 
 export interface AppHeaderProps {
   currentRole: UserRole;
@@ -139,18 +131,8 @@ export function AppHeader({
             <span className="text-xs font-semibold">{locale === 'bn' ? 'EN' : 'বাং'}</span>
           </Button>
 
-          {/* Notifications Button */}
-          <button
-            type="button"
-            aria-label={dict.navigation.notifications}
-            className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:text-slate-400 dark:hover:bg-slate-800"
-          >
-            <Bell className="h-5 w-5" aria-hidden="true" />
-            <span className="absolute top-2.5 right-2.5 flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
-            </span>
-          </button>
+          {/* Interactive Notification Center */}
+          <NotificationCenter />
 
           {/* User Profile Menu */}
           <DropdownMenu>
