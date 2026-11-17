@@ -27,6 +27,7 @@ import {
   Calendar,
   User,
   ShieldCheck,
+  ShieldAlert,
   Check,
   X,
 } from 'lucide-react';
@@ -34,13 +35,16 @@ import {
 export function LeavesWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
-  const { currentRole } = useSession();
+  const { currentRole, user } = useSession();
+  const isHeadTeacherOrDirector =
+    currentRole === 'HEAD_TEACHER' || currentRole === 'COACHING_DIRECTOR';
 
   const [applications, setApplications] =
     useState<LeaveApplicationRecord[]>(SAMPLE_LEAVE_APPLICATIONS);
   const [activeTab, setActiveTab] = useState<'PENDING' | 'HISTORY'>('PENDING');
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<{ applicantName?: string; reason?: string }>({});
 
   // Form state
   const [formData, setFormData] = useState({
@@ -52,37 +56,51 @@ export function LeavesWorkflow() {
     reasonBn: '',
   });
 
-  // Approver role: Head Teacher, Assistant Head Teacher, Teacher (for students)
-  const canApprove = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER', 'TEACHER'].includes(currentRole);
-
   const pendingList = applications.filter((a) => a.status === 'PENDING');
   const historyList = applications.filter((a) => a.status !== 'PENDING');
 
   const handleDecision = (id: string, decision: 'APPROVED' | 'REJECTED') => {
+    const app = applications.find((a) => a.id === id);
+    if (!app) return;
+
+    // Check anti-self-approval PERM-T008
+    const isSelf = Boolean(
+      user &&
+      (app.applicantId === user.id ||
+        (user.name &&
+          (app.applicantNameBn?.includes(user.name) ||
+            app.applicantNameEn?.includes(user.name) ||
+            user.name?.includes(app.applicantNameBn)))),
+    );
+    if (isSelf) return;
+
+    // D04 Section 6.2: Only Head Teacher or Coaching Director can decide Teacher leave
+    if (app.applicantType === 'TEACHER' && !isHeadTeacherOrDirector) return;
+
     setApplications((prev) =>
-      prev.map((app) =>
-        app.id === id
+      prev.map((item) =>
+        item.id === id
           ? {
-              ...app,
+              ...item,
               status: decision,
-              decisionBy:
-                currentRole === 'HEAD_TEACHER'
+              decisionBy: isHeadTeacherOrDirector
+                ? isBn
                   ? 'প্রধান শিক্ষক'
-                  : currentRole === 'ASSISTANT_HEAD_TEACHER'
-                    ? 'সহকারী প্রধান শিক্ষক'
-                    : 'শ্রেণি শিক্ষক',
+                  : 'Head Teacher'
+                : isBn
+                  ? 'শ্রেণি শিক্ষক'
+                  : 'Class Teacher',
             }
-          : app,
+          : item,
       ),
     );
 
-    const app = applications.find((a) => a.id === id);
     setFeedbackMessage(
       isBn
-        ? `আবেদনকারী ${app?.applicantNameBn}-এর ছুটির আবেদন ${
+        ? `আবেদনকারী ${app.applicantNameBn}-এর ছুটির আবেদন ${
             decision === 'APPROVED' ? 'অনুমোদিত' : 'প্রত্যাখ্যাত'
           } হয়েছে।`
-        : `Leave application for ${app?.applicantNameEn || app?.applicantNameBn} was ${
+        : `Leave application for ${app.applicantNameEn || app.applicantNameBn} was ${
             decision === 'APPROVED' ? 'approved' : 'rejected'
           }.`,
     );
@@ -91,12 +109,23 @@ export function LeavesWorkflow() {
 
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.applicantNameBn.trim() || !formData.reasonBn.trim()) return;
+    const errors: { applicantName?: string; reason?: string } = {};
+    if (!formData.applicantNameBn.trim()) {
+      errors.applicantName = isBn ? 'আবেদনকারীর নাম আবশ্যক।' : 'Applicant name is required.';
+    }
+    if (!formData.reasonBn.trim()) {
+      errors.reason = isBn ? 'ছুটির সুস্পষ্ট কারণ উল্লেখ করা আবশ্যক।' : 'Reason for leave is required.';
+    }
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      return;
+    }
+    setFormErrors({});
 
     const newApp: LeaveApplicationRecord = {
       id: `la-${Date.now()}`,
       applicantType: formData.applicantType,
-      applicantId: `app-${Date.now()}`,
+      applicantId: user?.id || `app-${Date.now()}`,
       applicantNameBn: formData.applicantNameBn.trim(),
       applicantNameEn: formData.applicantNameBn.trim(),
       roleLabelBn: formData.roleLabelBn,
@@ -299,29 +328,107 @@ export function LeavesWorkflow() {
                   </div>
 
                   {/* Actions for Approver */}
-                  {canApprove && app.status === 'PENDING' && (
-                    <div className="flex shrink-0 items-center gap-2 self-end pt-2 sm:self-start sm:pt-0">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => handleDecision(app.id, 'APPROVED')}
-                        className="h-9 gap-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
-                      >
-                        <Check className="h-4 w-4" />
-                        <span>{isBn ? 'অনুমোদন দিন' : 'Approve'}</span>
-                      </Button>
+                  {(() => {
+                    if (app.status !== 'PENDING') return null;
 
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleDecision(app.id, 'REJECTED')}
-                        className="h-9 gap-1 border-rose-200 text-xs text-rose-600 hover:bg-rose-50 dark:border-rose-900"
-                      >
-                        <X className="h-4 w-4" />
-                        <span>{isBn ? 'প্রত্যাখ্যান' : 'Reject'}</span>
-                      </Button>
-                    </div>
-                  )}
+                    const isTeacherLeave = app.applicantType === 'TEACHER';
+                    const isStudentRole = currentRole === 'STUDENT';
+                    const isAuthorizedRole = isTeacherLeave
+                      ? isHeadTeacherOrDirector
+                      : [
+                          'HEAD_TEACHER',
+                          'COACHING_DIRECTOR',
+                          'ASSISTANT_HEAD_TEACHER',
+                          'TEACHER',
+                        ].includes(currentRole);
+
+                    const isSelf = Boolean(
+                      user &&
+                      (app.applicantId === user.id ||
+                        (user.name &&
+                          (app.applicantNameBn?.includes(user.name) ||
+                            app.applicantNameEn?.includes(user.name) ||
+                            user.name?.includes(app.applicantNameBn)))),
+                    );
+
+                    if (isSelf) {
+                      return (
+                        <div className="flex flex-col items-end gap-1.5 pt-2 sm:pt-0">
+                          <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                            <ShieldAlert className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
+                            <span>
+                              {isBn
+                                ? 'নিজের ছুটির আবেদন নিজে অনুমোদন করা যাবে না (PERM-T008)'
+                                : 'Cannot approve own leave application (PERM-T008)'}
+                            </span>
+                          </span>
+                          <div className="flex gap-2 opacity-50">
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled
+                              className="h-8 gap-1 bg-emerald-600 text-xs text-white"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>{isBn ? 'অনুমোদন দিন' : 'Approve'}</span>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled
+                              className="h-8 gap-1 border-rose-200 text-xs text-rose-600 dark:border-rose-900"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>{isBn ? 'প্রত্যাখ্যান' : 'Reject'}</span>
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (isTeacherLeave && !isHeadTeacherOrDirector) {
+                      return (
+                        <div className="pt-2 sm:pt-0">
+                          <Badge
+                            variant="outline"
+                            className="border-slate-300 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                          >
+                            {isBn
+                              ? 'শুধুমাত্র প্রধান শিক্ষক শিক্ষকগণের ছুটি অনুমোদন করতে পারেন (D04)'
+                              : 'Only Head Teacher can decide teacher leaves (D04)'}
+                          </Badge>
+                        </div>
+                      );
+                    }
+
+                    if (isAuthorizedRole && !isStudentRole) {
+                      return (
+                        <div className="flex shrink-0 items-center gap-2 self-end pt-2 sm:self-start sm:pt-0">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => handleDecision(app.id, 'APPROVED')}
+                            className="h-9 gap-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                          >
+                            <Check className="h-4 w-4" />
+                            <span>{isBn ? 'অনুমোদন দিন' : 'Approve'}</span>
+                          </Button>
+
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleDecision(app.id, 'REJECTED')}
+                            className="h-9 gap-1 border-rose-200 text-xs text-rose-600 hover:bg-rose-50 dark:border-rose-900"
+                          >
+                            <X className="h-4 w-4" />
+                            <span>{isBn ? 'প্রত্যাখ্যান' : 'Reject'}</span>
+                          </Button>
+                        </div>
+                      );
+                    }
+
+                    return null;
+                  })()}
                 </div>
               </CardContent>
             </Card>
@@ -369,12 +476,19 @@ export function LeavesWorkflow() {
               </label>
               <Input
                 value={formData.applicantNameBn}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, applicantNameBn: e.target.value }))
-                }
+                onChange={(e) => {
+                  setFormData((prev) => ({ ...prev, applicantNameBn: e.target.value }));
+                  if (formErrors.applicantName) {
+                    setFormErrors((prev) => ({ ...prev, applicantName: undefined }));
+                  }
+                }}
                 placeholder="যেমন: সাকিব হাসান (রোল: ০১)"
-                required
               />
+              {formErrors.applicantName && (
+                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {formErrors.applicantName}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -406,12 +520,21 @@ export function LeavesWorkflow() {
               </label>
               <textarea
                 value={formData.reasonBn}
-                onChange={(e) => setFormData((prev) => ({ ...prev, reasonBn: e.target.value }))}
+                onChange={(e) => {
+                  setFormData((prev) => ({ ...prev, reasonBn: e.target.value }));
+                  if (formErrors.reason) {
+                    setFormErrors((prev) => ({ ...prev, reason: undefined }));
+                  }
+                }}
                 rows={3}
                 className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-emerald-500 focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 placeholder="অসুস্থতাজনিত বা পারিবারিক কারণ লিখুন..."
-                required
               />
+              {formErrors.reason && (
+                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {formErrors.reason}
+                </p>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">

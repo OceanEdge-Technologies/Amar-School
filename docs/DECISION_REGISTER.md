@@ -63,9 +63,13 @@
 | **D36**     | OCE-100      | Role-Based Navigation, D04 Scoping Matrix, and Route Shell Architecture                                       | Approved               | 2026-11-16    |
 | **D37**     | OCE-101      | Role-Specific Dashboards, Overview Experiences, and High-Fidelity Overview Architecture                       | Approved               | 2026-11-16    |
 | **D38**     | OCE-102      | Release One Feature Screens and Workflows Architecture                                                        | Approved               | 2026-11-16    |
-| **D39**     | OCE-103      | Milestone 6 Quality, Localization, Accessibility Sign-Off, and Milestone 7 Handover Gate                     | Approved               | 2026-11-16    |
-| **D40**     | OCE-78       | Centralized Typed API Client, Structured Error Handling, and Backend Availability Registry                   | Approved               | 2026-11-16    |
-| **D41**     | OCE-79       | Authentication, Session Lifecycle, Multi-Tenant Context, and In-Memory Token Architecture     | Approved               | 2026-11-16    |
+| **D39**     | OCE-103      | Milestone 6 Quality, Localization, Accessibility Sign-Off, and Milestone 7 Handover Gate                      | Approved               | 2026-11-16    |
+| **D40**     | OCE-78       | Centralized Typed API Client, Structured Error Handling, and Backend Availability Registry                    | Approved               | 2026-11-16    |
+| **D41**     | OCE-79       | Authentication, Session Lifecycle, Multi-Tenant Context, and In-Memory Token Architecture                     | Approved               | 2026-11-16    |
+| **D42**     | OCE-80       | Academic, Student Enrollment, and Teacher Workflow Integration with Live APIs                                 | Approved               | 2026-11-16    |
+| **D43**     | OCE-83       | Multi-Channel Notifications, SMS Outbox, Tenant Audit Logs, and Controlled AI Preview                         | Approved               | 2026-11-17    |
+| **D44**     | OCE-82       | Notes, Documents, and Private File Storage Integration Architecture                                           | Approved               | 2026-11-17    |
+| **D45**     | OCE-81       | Attendance, Leave, Exams, and Results Fixture-Driven Workflow Boundaries & D04 Governance                     | Approved               | 2026-11-17    |
 
 ---
 
@@ -617,3 +621,32 @@
     - Teacher feedback/observations (`/api/v1/feedback/observations/`) and timetable schedule grids (`/api/v1/timetables/`) remain strictly fixture-driven per ADR D40 availability matrix. No unapproved routes or mock server mocks were fabricated.
   - **Quality Gates:** 353 Vitest tests passing across 28 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations, WCAG 2.2 AA), strict TypeScript (`tsc --noEmit`), ESLint passing with 0 warnings/errors, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), backend Ruff passing, and 41 backend storage pytest unit tests passing.
 - **Consequences:** Completes Milestone 7.5 (OCE-82), providing production-grade, secure private file storage integration for student records and study notes with airtight D04 role enforcement and zero leakage of internal storage paths.
+
+### D45 & OCE-81: Attendance, Leave, Exams, and Results Fixture-Driven Workflow Boundaries and D04 Governance
+
+- **Context:** PRD Section 7, D02, D04 (Roles and Permissions Sections 5.1, 5.2, 5.3, 6.1, 6.2, 6.3), D40 (Backend Availability Matrix), and Milestone 7.4 (OCE-81) govern Attendance recording, Leave application and approval, Exam scheduling, Marks entry, and Results publication. With backend modules for Attendance (`OCE-40`), Exams (`OCE-41`), Results (`OCE-42`), and Leaves (`OCE-46`) currently residing in the Milestone 5 backlog and unbuilt in Django, these workflows must remain fixture-driven per ADR D40 `PENDING_BACKEND_M5`. In adherence to D06 and project governance, zero fake backend routes or mock API persistence may be fabricated. The frontend must preserve state transitions, handle input validation non-destructively, and enforce D04 role governance:
+- **Decision:**
+  - **Attendance Workflow Governance (`AttendanceWorkflow`):**
+    - Driven by canonical fixture `SAMPLE_ATTENDANCE_ROSTER`.
+    - Role Gating: `TEACHER`, `HEAD_TEACHER`, `COACHING_DIRECTOR`, `ASSISTANT_HEAD_TEACHER`, and `AUTHORIZED_STAFF` can record and modify daily attendance. `STUDENT` role is strictly view-only with disabled status toggles and an informative read-only banner.
+    - Approved Leave Distinction: Differentiates approved leave (`LEAVE`) from unexcused absence (`ABSENT`). Explicitly indicates that approved leave suppresses automated guardian absence SMS alerts (D04 / DEC-09).
+    - Unsaved State Preservation: Tracks `isDirty` state when status or remarks are modified, rendering a visual unsaved changes badge before submission.
+    - Bilingual Confirmation Dialog: Presents itemized counts (Present, Absent, Late, Leave) and confirms the exact number of guardian SMS alerts queued for absent students.
+  - **Leaves Workflow & Anti-Self-Approval (`LeavesWorkflow`):**
+    - Driven by canonical fixture `SAMPLE_LEAVE_APPLICATIONS`.
+    - Decision Routing:
+      - Student Leaves (D04 Section 6.1): Can be approved/rejected by Class Teacher, Assistant Head Teacher, Head Teacher, or Coaching Director.
+      - Teacher Leaves (D04 Section 6.2): Sole decision-maker is `HEAD_TEACHER` or `COACHING_DIRECTOR`. Non-leadership roles see a D04 restriction notice.
+    - Anti-Self-Approval (`PERM-T008`): Prevents users (including Head Teachers) from approving their own leave applications (`applicantId === user.id` or name match), rendering disabled decision buttons and a dedicated D04 warning badge.
+    - Non-Destructive Form Validation: Validates required applicant name and reason without wiping user-entered inputs on error.
+  - **Exams Workflow & Draft Marks Preservation (`ExamsWorkflow`):**
+    - Driven by canonical fixtures `SAMPLE_EXAMS` and `SAMPLE_EXAM_STUDENT_MARKS`.
+    - Exam Scheduling: Inline validation for title and total marks (10–100) preserving form inputs on validation failure.
+    - Marks Entry: Student roster with numeric input clamped between 0 and total marks. Dynamic calculation of Bangladesh NCTB letter grades (`A+`, `A`, `A-`, `B`, `C`, `D`, `F`).
+    - Draft Preservation: Supports both saving marks as draft (`handleSaveDraftMarks`, status `MARKS_PENDING`) and submitting for approval (`handleSaveMarks`, status `PENDING_APPROVAL`).
+  - **Results Approval & Student Privacy Gate (`ExamsWorkflow`):**
+    - Head Teacher Publication Gate (`PERM-T009`): When `exam.status === 'PENDING_APPROVAL'`, only `HEAD_TEACHER` or `COACHING_DIRECTOR` can approve and publish results. Teachers see a locked badge indicating approval is pending.
+    - Explicit Publish Confirmation: Mandatory confirmation modal before official publication.
+    - Student Privacy Gate (`PERM-T010` & `PERM-T001`): `STUDENT` role can only view `PUBLISHED` exams; unpublished exams (`SCHEDULED`, `PENDING_APPROVAL`, `MARKS_PENDING`) are completely hidden. When viewing results, students see an individual result sheet card displaying their own score, grade, and status, without exposing classmates' private marks.
+  - **Quality Gates:** 366 Vitest tests passing across 29 test suites (100% pass rate), 51 axe-core accessibility suites passing (0 violations, WCAG 2.2 AA), strict TypeScript (`tsc --noEmit`), ESLint passing with 0 warnings/errors, Prettier 100% formatted, Next.js 15 production build generating 22/22 static pages without errors, backend Django checks passing (0 issues), and backend Ruff passing.
+- **Consequences:** Completes Milestone 7.4 (OCE-81), providing complete, high-fidelity, accessible frontend workflows for attendance, leaves, exams, and results that enforce D04 security and role governance while safeguarding ADR D40 boundaries without fabricating unbuilt backend endpoints.

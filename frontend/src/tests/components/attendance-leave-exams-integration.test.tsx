@@ -1,0 +1,271 @@
+import React from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { I18nProvider } from '@/lib/i18n/context';
+import { SessionProvider } from '@/lib/session/session-context';
+import { UserRole } from '@/types/roles';
+import { AttendanceWorkflow, LeavesWorkflow, ExamsWorkflow } from '@/components/features';
+
+function renderWithProviders(
+  ui: React.ReactElement,
+  {
+    initialRole = 'HEAD_TEACHER',
+    locale = 'bn',
+  }: { initialRole?: UserRole; locale?: 'bn' | 'en' } = {},
+) {
+  return render(
+    <I18nProvider initialLocale={locale}>
+      <SessionProvider initialRole={initialRole}>{ui}</SessionProvider>
+    </I18nProvider>,
+  );
+}
+
+describe('OCE-81: Attendance, Leave, Exams, and Results Workflow Integration', () => {
+  describe('AttendanceWorkflow', () => {
+    it('renders fixture roster with metric cards and approved-leave SMS suppression indicator', () => {
+      renderWithProviders(<AttendanceWorkflow />);
+
+      expect(screen.getByText('১০ম শ্রেণি (ক শাখা)')).toBeInTheDocument();
+      expect(screen.getByText('দৈনিক উপস্থিতি স্ট্যাটাস')).toBeInTheDocument();
+      expect(screen.getByText('আব্দুর রহমান')).toBeInTheDocument();
+      expect(screen.getByText('ফাতেমা আক্তার')).toBeInTheDocument();
+
+      // D04 / DEC-09 Leave suppression note
+      expect(
+        screen.getByText(
+          /অনুমোদিত ছুটির \(LEAVE\) ক্ষেত্রে অভিভাবক অনুপস্থিতি এসএমএস স্বয়ংক্রিয়ভাবে স্থগিত থাকে/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('tracks unsaved changes when status is altered and displays unsaved badge', () => {
+      renderWithProviders(<AttendanceWorkflow />);
+
+      expect(screen.queryByText('অসংরক্ষিত পরিবর্তন বিদ্যমান')).not.toBeInTheDocument();
+
+      // Change status of first student to ABSENT
+      const absentButtons = screen.getAllByRole('radio', { name: 'অনুপস্থিত' });
+      fireEvent.click(absentButtons[0]);
+
+      expect(screen.getByText('অসংরক্ষিত পরিবর্তন বিদ্যমান')).toBeInTheDocument();
+    });
+
+    it('allows marking all present and confirms submission with guardian SMS alert dialog', () => {
+      renderWithProviders(<AttendanceWorkflow />);
+
+      // Mark all present
+      const markAllBtn = screen.getByText('সকলকে উপস্থিত চিহ্নিত করুন');
+      fireEvent.click(markAllBtn);
+
+      // Submit attendance
+      const submitBtn = screen.getByText('উপস্থিতি জমা দিন');
+      fireEvent.click(submitBtn);
+
+      // Verify confirmation dialog text details
+      expect(screen.getByText('উপস্থিতি রেকর্ড নিশ্চিতকরণ')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /অনুপস্থিত 0 জন শিক্ষার্থীর অভিভাবকদের স্বয়ংক্রিয় এসএমএস অ্যালার্ট কিউতে পাঠানো হবে/,
+        ),
+      ).toBeInTheDocument();
+
+      // Confirm submit
+      const confirmDialogBtn = screen.getByText('জমা দিন');
+      fireEvent.click(confirmDialogBtn);
+
+      // Verified submission banner
+      expect(screen.getByText('উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে!')).toBeInTheDocument();
+      expect(screen.queryByText('অসংরক্ষিত পরিবর্তন বিদ্যমান')).not.toBeInTheDocument();
+    });
+
+    it('enforces view-only read mode for STUDENT role', () => {
+      renderWithProviders(<AttendanceWorkflow />, { initialRole: 'STUDENT' });
+
+      // Student read-only notice
+      expect(screen.getByText('শিক্ষার্থী উপস্থিতি ভিউ (শুধুমাত্র পাঠযোগ্য)')).toBeInTheDocument();
+      expect(
+        screen.getByText(/শিক্ষার্থীদের উপস্থিতি রেকর্ড পরিবর্তন বা জমা দেওয়ার অনুমতি নেই/),
+      ).toBeInTheDocument();
+
+      // Action buttons are not rendered for students
+      expect(screen.queryByText('সকলকে উপস্থিত চিহ্নিত করুন')).not.toBeInTheDocument();
+      expect(screen.queryByText('উপস্থিতি জমা দিন')).not.toBeInTheDocument();
+
+      // Status radio buttons are disabled
+      const radioButtons = screen.getAllByRole('radio');
+      radioButtons.forEach((btn) => {
+        expect(btn).toBeDisabled();
+      });
+    });
+  });
+
+  describe('LeavesWorkflow', () => {
+    it('allows Class Teacher to approve Student leave applications (D04 Section 6.1)', () => {
+      renderWithProviders(<LeavesWorkflow />, { initialRole: 'TEACHER' });
+
+      // Student leave application (la-02)
+      expect(screen.getByText('সাকিব হাসান (রোল: ০১)')).toBeInTheDocument();
+
+      // Find approve button for student leave
+      const approveButtons = screen.getAllByText('অনুমোদন দিন');
+      expect(approveButtons.length).toBeGreaterThan(0);
+      fireEvent.click(approveButtons[0]);
+
+      expect(screen.getByText(/ছুটির আবেদন অনুমোদিত হয়েছে/)).toBeInTheDocument();
+    });
+
+    it('prohibits non-Head-Teacher from approving Teacher leaves per D04 Section 6.2', () => {
+      renderWithProviders(<LeavesWorkflow />, { initialRole: 'TEACHER' });
+
+      // Teacher leave application by Md. Zahirul Huq (la-01)
+      expect(screen.getByText('মোঃ জহিরুল হক')).toBeInTheDocument();
+
+      // Teacher viewing teacher leave must see D04 restriction notice
+      expect(
+        screen.getAllByText('শুধুমাত্র প্রধান শিক্ষক শিক্ষকগণের ছুটি অনুমোদন করতে পারেন (D04)').length,
+      ).toBeGreaterThan(0);
+    });
+
+    it('enforces Anti-Self-Approval (PERM-T008) when user views their own leave application', () => {
+      // Logged in as Head Teacher Maulana Rafiqul Islam (usr-ht-01)
+      renderWithProviders(<LeavesWorkflow />, { initialRole: 'HEAD_TEACHER' });
+
+      // Maulana Rafiqul Islam's own leave application (la-06)
+      expect(screen.getByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
+
+      // Anti-self-approval badge must be displayed
+      expect(
+        screen.getByText('নিজের ছুটির আবেদন নিজে অনুমোদন করা যাবে না (PERM-T008)'),
+      ).toBeInTheDocument();
+    });
+
+    it('validates leave application form and preserves user inputs without silent loss', () => {
+      renderWithProviders(<LeavesWorkflow />);
+
+      const applyBtn = screen.getByText('ছুটির আবেদন জমা দিন');
+      fireEvent.click(applyBtn);
+
+      expect(screen.getByText('ছুটির আবেদনপত্র জমা দিন')).toBeInTheDocument();
+
+      // Submit empty form to trigger validation errors
+      const submitBtn = screen.getByText('আবেদন জমা দিন');
+      fireEvent.click(submitBtn);
+
+      expect(screen.getByText('আবেদনকারীর নাম আবশ্যক।')).toBeInTheDocument();
+      expect(screen.getByText('ছুটির সুস্পষ্ট কারণ উল্লেখ করা আবশ্যক।')).toBeInTheDocument();
+
+      // Type partial data
+      const nameInput = screen.getByPlaceholderText('যেমন: সাকিব হাসান (রোল: ০১)');
+      fireEvent.change(nameInput, { target: { value: 'আব্দুল করিম' } });
+
+      // Click submit again with missing reason
+      fireEvent.click(submitBtn);
+
+      // Name must be preserved, not wiped!
+      expect(nameInput).toHaveValue('আব্দুল করিম');
+      expect(screen.getByText('ছুটির সুস্পষ্ট কারণ উল্লেখ করা আবশ্যক।')).toBeInTheDocument();
+    });
+  });
+
+  describe('ExamsWorkflow & Results Publication', () => {
+    it('calculates Bangladesh letter grade dynamically during marks entry', () => {
+      renderWithProviders(<ExamsWorkflow />, { initialRole: 'TEACHER' });
+
+      const marksButtons = screen.getAllByText('নম্বর প্রদান');
+      fireEvent.click(marksButtons[0]);
+
+      expect(screen.getByText(/প্রাপ্ত নম্বর ইনপুট দিন/)).toBeInTheDocument();
+
+      // Change first student's marks to 45 (should be Grade C: 40-49%)
+      const marksInputs = screen.getAllByRole('spinbutton');
+      fireEvent.change(marksInputs[0], { target: { value: '45' } });
+
+      expect(screen.getByText('C')).toBeInTheDocument();
+
+      // Change marks to 95 (should be Grade A+: >=80%)
+      fireEvent.change(marksInputs[0], { target: { value: '95' } });
+      expect(screen.getAllByText('A+').length).toBeGreaterThan(0);
+    });
+
+    it('supports saving marks as draft before submitting for approval', () => {
+      renderWithProviders(<ExamsWorkflow />, { initialRole: 'TEACHER' });
+
+      const marksButtons = screen.getAllByText('নম্বর প্রদান');
+      fireEvent.click(marksButtons[0]);
+
+      const saveDraftBtn = screen.getByText('খসড়া সংরক্ষণ');
+      fireEvent.click(saveDraftBtn);
+
+      expect(
+        screen.getByText('নম্বর খসড়া হিসেবে সংরক্ষিত হয়েছে। পরবর্তীতে পুনরায় সম্পাদনা করা যাবে।'),
+      ).toBeInTheDocument();
+    });
+
+    it('enforces Head Teacher publication gate PERM-T009 (Teacher locked, Head Teacher active)', () => {
+      // 1. Teacher view: locked with PERM-T009 badge
+      const teacherView = renderWithProviders(<ExamsWorkflow />, { initialRole: 'TEACHER' });
+      expect(teacherView.getByText('অনুমোদনের অপেক্ষায় (PERM-T009)')).toBeInTheDocument();
+      expect(teacherView.queryByText('অনুমোদন ও প্রকাশ')).not.toBeInTheDocument();
+      teacherView.unmount();
+
+      // 2. Head Teacher view: active Approve & Publish button
+      const htView = renderWithProviders(<ExamsWorkflow />, { initialRole: 'HEAD_TEACHER' });
+      const publishBtn = htView.getByText('অনুমোদন ও প্রকাশ');
+      expect(publishBtn).toBeInTheDocument();
+
+      fireEvent.click(publishBtn);
+      expect(htView.getByText('চূড়ান্ত ফলাফল প্রকাশের অনুমোদন')).toBeInTheDocument();
+
+      const confirmBtn = htView.getByText('প্রকাশ নিশ্চিত করুন');
+      fireEvent.click(confirmBtn);
+
+      expect(htView.getByText(/ফলাফল সফলভাবে প্রকাশিত হয়েছে!/)).toBeInTheDocument();
+    });
+
+    it('enforces student visibility gate PERM-T010 (unpublished exams hidden, personal grade view)', () => {
+      renderWithProviders(<ExamsWorkflow />, { initialRole: 'STUDENT' });
+
+      // Student cannot create exams or enter marks
+      expect(screen.queryByText('নতুন পরীক্ষা তৈরি')).not.toBeInTheDocument();
+      expect(screen.queryByText('নম্বর প্রদান')).not.toBeInTheDocument();
+
+      // Unpublished exams must NOT be visible to student (PERM-T010)
+      expect(screen.queryByText('১ম সাময়িক পরীক্ষা ২০২৬ (পদার্থবিজ্ঞান)')).not.toBeInTheDocument();
+      expect(screen.queryByText('মডেল টেস্ট পরীক্ষা ২০২৬ (উচ্চতর গণিত)')).not.toBeInTheDocument();
+
+      // Published exam must be visible
+      expect(screen.getByText('১ম সাময়িক পরীক্ষা ২০২৬ (গণিত)')).toBeInTheDocument();
+
+      // Clicking View Grade opens individual result sheet (PERM-T001 / PERM-T010)
+      const viewGradeBtn = screen.getByText('ফলাফল বিবরণী');
+      fireEvent.click(viewGradeBtn);
+
+      expect(screen.getByText(/ফলাফল বিবরণী: ১ম সাময়িক পরীক্ষা ২০২৬ \(গণিত\)/)).toBeInTheDocument();
+      expect(screen.getByText('লেটার গ্রেড')).toBeInTheDocument();
+      expect(
+        screen.getByText(/এই ফলাফল প্রধান শিক্ষক কর্তৃক আনুষ্ঠানিকভাবে অনুমোদিত ও প্রকাশিত \(PERM-T009\)/),
+      ).toBeInTheDocument();
+    });
+
+    it('validates new exam dialog and preserves input on error', () => {
+      renderWithProviders(<ExamsWorkflow />, { initialRole: 'HEAD_TEACHER' });
+
+      const createBtn = screen.getByText('নতুন পরীক্ষা তৈরি');
+      fireEvent.click(createBtn);
+
+      expect(screen.getByText('নতুন পরীক্ষা শিডিউল করুন')).toBeInTheDocument();
+
+      // Submit without title
+      const saveBtn = screen.getByText('পরীক্ষা সংরক্ষণ করুন');
+      fireEvent.click(saveBtn);
+
+      expect(screen.getByText('পরীক্ষার নাম আবশ্যক।')).toBeInTheDocument();
+
+      // Type title and verify input is preserved
+      const titleInput = screen.getByPlaceholderText('যেমন: ২য় সাময়িক পরীক্ষা ২০২৬ (পদার্থবিজ্ঞান)');
+      fireEvent.change(titleInput, { target: { value: 'অর্ধবার্ষিক মূল্যায়ন ২০২৬' } });
+
+      expect(titleInput).toHaveValue('অর্ধবার্ষিক মূল্যায়ন ২০২৬');
+    });
+  });
+});

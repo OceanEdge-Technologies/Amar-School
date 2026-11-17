@@ -33,14 +33,17 @@ export function AttendanceWorkflow() {
   const [roster, setRoster] = useState<AttendanceRecord[]>(SAMPLE_ATTENDANCE_ROSTER);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
 
-  // Role permissions: Teacher, Head Teacher, Assistant Head Teacher, Authorized Staff can record
+  // Role permissions: Teacher, Head Teacher, Coaching Director, Assistant Head Teacher, Authorized Staff can record
   const canRecord = [
     'HEAD_TEACHER',
+    'COACHING_DIRECTOR',
     'ASSISTANT_HEAD_TEACHER',
     'TEACHER',
     'AUTHORIZED_STAFF',
   ].includes(currentRole);
+  const isStudent = currentRole === 'STUDENT';
 
   // Stats calculation
   const totalStudents = roster.length;
@@ -51,28 +54,58 @@ export function AttendanceWorkflow() {
   const attendanceRate = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 100) : 0;
 
   const handleStatusChange = (id: string, newStatus: AttendanceRecord['status']) => {
+    if (!canRecord) return;
     setRoster((prev) =>
       prev.map((item) => (item.id === id ? { ...item, status: newStatus } : item)),
     );
+    setIsDirty(true);
     setIsSubmitted(false);
   };
 
   const handleRemarksChange = (id: string, remarks: string) => {
+    if (!canRecord) return;
     setRoster((prev) => prev.map((item) => (item.id === id ? { ...item, remarks } : item)));
+    setIsDirty(true);
   };
 
   const handleMarkAllPresent = () => {
+    if (!canRecord) return;
     setRoster((prev) => prev.map((item) => ({ ...item, status: 'PRESENT' })));
+    setIsDirty(true);
     setIsSubmitted(false);
   };
 
   const handleConfirmSubmit = () => {
     setIsConfirmOpen(false);
     setIsSubmitted(true);
+    setIsDirty(false);
   };
 
   return (
     <div className="space-y-6">
+      {/* Student View Read-Only Notice */}
+      {isStudent && (
+        <div
+          role="region"
+          aria-label={isBn ? 'শিক্ষার্থী উপস্থিতি ভিউ' : 'Student Attendance View'}
+          className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/80 p-4 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+        >
+          <Users className="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
+          <div>
+            <h4 className="font-bold text-blue-950 dark:text-blue-200">
+              {isBn
+                ? 'শিক্ষার্থী উপস্থিতি ভিউ (শুধুমাত্র পাঠযোগ্য)'
+                : 'Student Attendance View (Read-Only)'}
+            </h4>
+            <p className="mt-0.5 text-blue-800 dark:text-blue-400">
+              {isBn
+                ? 'শিক্ষার্থীদের উপস্থিতি রেকর্ড পরিবর্তন বা জমা দেওয়ার অনুমতি নেই। শুধুমাত্র প্রদর্শিত তালিকা পর্যবেক্ষণযোগ্য।'
+                : 'Students do not have permission to modify or submit attendance records.'}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Submission Confirmation Banner */}
       {isSubmitted && (
         <div
@@ -147,7 +180,13 @@ export function AttendanceWorkflow() {
             </div>
 
             {canRecord && (
-              <div className="flex items-center gap-2 pt-2 sm:pt-4">
+              <div className="flex flex-wrap items-center gap-2 pt-2 sm:pt-4">
+                {isDirty && !isSubmitted && (
+                  <Badge variant="warning" className="gap-1 text-xs">
+                    <Clock className="h-3 w-3" />
+                    <span>{isBn ? 'অসংরক্ষিত পরিবর্তন বিদ্যমান' : 'Unsaved Changes'}</span>
+                  </Badge>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
@@ -168,6 +207,16 @@ export function AttendanceWorkflow() {
                 </Button>
               </div>
             )}
+          </div>
+
+          {/* Approved Leave SMS Suppression Indicator */}
+          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
+            <FileCheck className="h-4 w-4 shrink-0 text-blue-600" />
+            <span>
+              {isBn
+                ? 'অনুমোদিত ছুটির (LEAVE) ক্ষেত্রে অভিভাবক অনুপস্থিতি এসএমএস স্বয়ংক্রিয়ভাবে স্থগিত থাকে (D04 / DEC-09)।'
+                : 'Approved leave suppresses automated guardian absence SMS alerts (D04 / DEC-09).'}
+            </span>
           </div>
 
           {/* Quick Metrics Bar */}
@@ -266,9 +315,12 @@ export function AttendanceWorkflow() {
                       <button
                         type="button"
                         role="radio"
+                        disabled={!canRecord}
                         aria-checked={record.status === 'PRESENT'}
                         onClick={() => handleStatusChange(record.id, 'PRESENT')}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                          !canRecord ? 'cursor-not-allowed opacity-80' : ''
+                        } ${
                           record.status === 'PRESENT'
                             ? 'bg-emerald-600 text-white shadow-xs'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
@@ -280,9 +332,12 @@ export function AttendanceWorkflow() {
                       <button
                         type="button"
                         role="radio"
+                        disabled={!canRecord}
                         aria-checked={record.status === 'ABSENT'}
                         onClick={() => handleStatusChange(record.id, 'ABSENT')}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                          !canRecord ? 'cursor-not-allowed opacity-80' : ''
+                        } ${
                           record.status === 'ABSENT'
                             ? 'bg-rose-600 text-white shadow-xs'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
@@ -294,9 +349,12 @@ export function AttendanceWorkflow() {
                       <button
                         type="button"
                         role="radio"
+                        disabled={!canRecord}
                         aria-checked={record.status === 'LATE'}
                         onClick={() => handleStatusChange(record.id, 'LATE')}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                          !canRecord ? 'cursor-not-allowed opacity-80' : ''
+                        } ${
                           record.status === 'LATE'
                             ? 'bg-amber-600 text-white shadow-xs'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
@@ -308,9 +366,12 @@ export function AttendanceWorkflow() {
                       <button
                         type="button"
                         role="radio"
+                        disabled={!canRecord}
                         aria-checked={record.status === 'LEAVE'}
                         onClick={() => handleStatusChange(record.id, 'LEAVE')}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                          !canRecord ? 'cursor-not-allowed opacity-80' : ''
+                        } ${
                           record.status === 'LEAVE'
                             ? 'bg-blue-600 text-white shadow-xs'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400'
@@ -322,20 +383,25 @@ export function AttendanceWorkflow() {
                   </td>
                   <td className="px-4 py-3.5">
                     <Input
+                      disabled={!canRecord}
                       value={record.remarks || ''}
                       onChange={(e) => handleRemarksChange(record.id, e.target.value)}
                       placeholder={
-                        record.status === 'ABSENT'
+                        !canRecord
                           ? isBn
-                            ? 'অনুপস্থিতির কারণ (যদি থাকে)...'
-                            : 'Reason for absence...'
-                          : record.status === 'LATE'
+                            ? 'মন্তব্য প্রযোজ্য নয়'
+                            : 'Remarks read-only'
+                          : record.status === 'ABSENT'
                             ? isBn
-                              ? 'বিলম্বে আসার কারণ...'
-                              : 'Reason for late arrival...'
-                            : isBn
-                              ? 'মন্তব্য লিখুন...'
-                              : 'Optional remarks...'
+                              ? 'অনুপস্থিতির কারণ (যদি থাকে)...'
+                              : 'Reason for absence...'
+                            : record.status === 'LATE'
+                              ? isBn
+                                ? 'বিলম্বে আসার কারণ...'
+                                : 'Reason for late arrival...'
+                              : isBn
+                                ? 'মন্তব্য লিখুন...'
+                                : 'Optional remarks...'
                       }
                       className="h-8 max-w-xs text-xs"
                       aria-label={`${record.studentNameBn}-এর মন্তব্য`}
@@ -356,8 +422,8 @@ export function AttendanceWorkflow() {
         title={isBn ? 'উপস্থিতি রেকর্ড নিশ্চিতকরণ' : 'Confirm Attendance Submission'}
         description={
           isBn
-            ? `তারিখ: ${date} • ১০ম শ্রেণি (ক শাখা)। সর্বমোট ${totalStudents} জন শিক্ষার্থীর মধ্যে ${presentCount} জন উপস্থিত, ${absentCount} জন অনুপস্থিত এবং ${lateCount} জন বিলম্বিত। নিশ্চিত করতে চান?`
-            : `Date: ${date} • Class 10 (Sec A). Total: ${totalStudents}, Present: ${presentCount}, Absent: ${absentCount}, Late: ${lateCount}. Confirm submission?`
+            ? `তারিখ: ${date} • ১০ম শ্রেণি (ক শাখা)। সর্বমোট ${totalStudents} জন শিক্ষার্থীর মধ্যে ${presentCount} জন উপস্থিত, ${absentCount} জন অনুপস্থিত এবং ${lateCount} জন বিলম্বিত। অনুপস্থিত ${absentCount} জন শিক্ষার্থীর অভিভাবকদের স্বয়ংক্রিয় এসএমএস অ্যালার্ট কিউতে পাঠানো হবে। নিশ্চিত করতে চান?`
+            : `Date: ${date} • Class 10 (Sec A). Total: ${totalStudents}, Present: ${presentCount}, Absent: ${absentCount}, Late: ${lateCount}. SMS alerts will be queued for ${absentCount} absent students. Confirm submission?`
         }
         confirmLabel={isBn ? 'জমা দিন' : 'Submit'}
         cancelLabel={isBn ? 'ফিরে যান' : 'Cancel'}
