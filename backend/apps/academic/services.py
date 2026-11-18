@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.audit.services import record_audit_event
+from apps.common.exceptions import ConflictError
 from apps.institutions.models import Institution, InstitutionType
 from apps.users.models import InstitutionMembership, MembershipStatus, User, UserRole
 
@@ -20,7 +21,7 @@ from .constants import (
     EnrollmentStatus,
     HolidayType,
 )
-from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Section
+from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Section, Subject
 
 
 class AcademicYearService:
@@ -551,3 +552,157 @@ class EnrollmentService:
             metadata={"student_id": enrollment.student_id, "remarks": remarks},
         )
         return enrollment
+
+
+class SubjectService:
+    """Tenant-scoped subject catalogue operations (OCE-39 / D53)."""
+
+    @staticmethod
+    @transaction.atomic
+    def create_subject(
+        institution: Institution,
+        *,
+        name: str,
+        code: str = "",
+        is_active: bool = True,
+        actor_user: User | None = None,
+        actor_membership: InstitutionMembership | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> Subject:
+        """Create a subject with per-institution name/code uniqueness."""
+        clean_name = name.strip()
+        clean_code = code.strip()
+
+        if Subject.all_objects.filter(institution=institution, name__iexact=clean_name).exists():
+            raise ConflictError(
+                {"name": _("A subject with this name already exists in this institution.")}
+            )
+        if (
+            clean_code
+            and Subject.all_objects.filter(institution=institution, code=clean_code).exists()
+        ):
+            raise ConflictError(
+                {"code": _("A subject with this code already exists in this institution.")}
+            )
+
+        subject = Subject.all_objects.create(
+            institution=institution,
+            name=clean_name,
+            code=clean_code,
+            is_active=is_active,
+        )
+
+        record_audit_event(
+            action_code="subject.create",
+            entity_type="subject",
+            entity_id=str(subject.id),
+            institution=institution,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            after_data={
+                "name": subject.name,
+                "code": subject.code,
+                "is_active": subject.is_active,
+            },
+        )
+        return subject
+
+    @staticmethod
+    @transaction.atomic
+    def update_subject(
+        subject: Subject,
+        *,
+        actor_user: User | None = None,
+        actor_membership: InstitutionMembership | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+        **update_fields: Any,
+    ) -> Subject:
+        """Update subject fields with uniqueness validation and audit coverage."""
+        before_data = {
+            "name": subject.name,
+            "code": subject.code,
+            "is_active": subject.is_active,
+        }
+
+        if "name" in update_fields:
+            clean_name = (update_fields["name"] or "").strip()
+            if not clean_name:
+                raise ValidationError({"name": _("Subject name is required.")})
+            if (
+                Subject.all_objects.filter(institution=subject.institution, name__iexact=clean_name)
+                .exclude(id=subject.id)
+                .exists()
+            ):
+                raise ConflictError(
+                    {"name": _("A subject with this name already exists in this institution.")}
+                )
+            subject.name = clean_name
+
+        if "code" in update_fields:
+            clean_code = (update_fields["code"] or "").strip()
+            if (
+                clean_code
+                and Subject.all_objects.filter(institution=subject.institution, code=clean_code)
+                .exclude(id=subject.id)
+                .exists()
+            ):
+                raise ConflictError(
+                    {"code": _("A subject with this code already exists in this institution.")}
+                )
+            subject.code = clean_code
+
+        if "is_active" in update_fields:
+            subject.is_active = bool(update_fields["is_active"])
+
+        subject.save()
+
+        record_audit_event(
+            action_code="subject.update",
+            entity_type="subject",
+            entity_id=str(subject.id),
+            institution=subject.institution,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            before_data=before_data,
+            after_data={
+                "name": subject.name,
+                "code": subject.code,
+                "is_active": subject.is_active,
+            },
+        )
+        return subject
+
+    @staticmethod
+    @transaction.atomic
+    def deactivate_subject(
+        subject: Subject,
+        *,
+        actor_user: User | None = None,
+        actor_membership: InstitutionMembership | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> Subject:
+        """Soft deactivate a subject while retaining assignment history."""
+        before_active = subject.is_active
+        subject.is_active = False
+        subject.save(update_fields=["is_active", "updated_at"])
+
+        record_audit_event(
+            action_code="subject.deactivate",
+            entity_type="subject",
+            entity_id=str(subject.id),
+            institution=subject.institution,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            before_data={"is_active": before_active},
+            after_data={"is_active": subject.is_active},
+        )
+        return subject

@@ -14,6 +14,7 @@ import uuid
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
 from apps.institutions.models import InstitutionType, TenantScopedModel
@@ -508,3 +509,61 @@ class Enrollment(TenantScopedModel):
             raise ValidationError(
                 {"end_date": _("Enrollment end date cannot be earlier than start date.")}
             )
+
+
+class Subject(TenantScopedModel):
+    """Institution-scoped subject catalogue entry (OCE-39, D53).
+
+    Invariants:
+    - Strictly scoped to a tenant via TenantScopedModel (institution_id).
+    - ``name`` is case-insensitively unique per institution.
+    - ``code`` is unique per institution only when non-blank.
+    - Deactivation is soft (``is_active=False``); rows are never hard-deleted here.
+    - Subjects are owned by the academic domain; teacher specialisations reference
+      them from ``apps.teachers`` without duplicating the catalogue.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(
+        max_length=120,
+        db_index=True,
+        verbose_name=_("Subject Name"),
+        help_text=_("Institution-defined subject name, e.g. 'পদার্থবিজ্ঞান' or 'Physics'."),
+    )
+    code = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name=_("Subject Code"),
+        help_text=_("Optional short code, e.g. 'PHY'. Unique per institution when provided."),
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        verbose_name=_("Is Active"),
+        help_text=_("Whether the subject is available for new assignments."),
+    )
+
+    class Meta:
+        db_table = "subjects"
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                "institution",
+                name="unique_institution_subject_name_ci",
+            ),
+            models.UniqueConstraint(
+                fields=["institution", "code"],
+                condition=~models.Q(code=""),
+                name="unique_institution_subject_code",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["institution", "is_active"], name="idx_subject_inst_active"),
+        ]
+
+    def __str__(self) -> str:
+        code = f" ({self.code})" if self.code else ""
+        return f"{self.name}{code}"

@@ -20,6 +20,72 @@ import {
   FeaturesShowcase,
 } from '@/components/features';
 
+vi.mock('@/lib/api/teacher-service', () => {
+  const rows = [
+    {
+      membership_id: 1,
+      profile_id: 'teacher-profile-1',
+      user_id: 11,
+      name_bn: 'মাওলানা রফিকুল ইসলাম',
+      name_en: 'Maulana Rafiqul Islam',
+      phone_number: '+8801711100001',
+      role: 'HEAD_TEACHER',
+      designation: 'Assistant Head Teacher',
+      employee_code: 'EMP-000',
+      status: 'ACTIVE',
+      joined_at: '2018-01-01T00:00:00Z',
+      subjects: [{ id: 'subject-1', name: 'ইসলাম ও নৈতিক শিক্ষা', code: 'ISL' }],
+    },
+    {
+      membership_id: 2,
+      profile_id: 'teacher-profile-2',
+      user_id: 12,
+      name_bn: 'আহমেদ জিয়া',
+      name_en: 'Ahmed Zia',
+      phone_number: '+8801711100004',
+      role: 'TEACHER',
+      designation: 'Assistant Teacher (Physics)',
+      employee_code: 'EMP-003',
+      status: 'ACTIVE',
+      joined_at: '2020-02-01T00:00:00Z',
+      subjects: [{ id: 'subject-2', name: 'পদার্থবিজ্ঞান', code: 'PHY' }],
+    },
+    {
+      membership_id: 3,
+      profile_id: null,
+      user_id: 13,
+      name_bn: '',
+      name_en: 'Staff Hasan',
+      phone_number: '+8801711100009',
+      role: 'AUTHORIZED_STAFF',
+      designation: '',
+      employee_code: '',
+      status: 'ACTIVE',
+      joined_at: '2026-01-04T00:00:00Z',
+      subjects: [],
+    },
+  ];
+
+  return {
+    teacherService: {
+      getTeachers: vi.fn().mockResolvedValue({ count: rows.length, results: rows }),
+      createTeacher: vi.fn(),
+      getTeacher: vi.fn(),
+      updateTeacher: vi.fn(),
+      deactivateTeacher: vi.fn(),
+      reactivateTeacher: vi.fn(),
+      getTeacherSubjects: vi.fn(),
+      assignSubject: vi.fn(),
+      unassignSubject: vi.fn(),
+      getSubjects: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+      createSubject: vi.fn(),
+      updateSubject: vi.fn(),
+      deactivateSubject: vi.fn(),
+      ensureSubjects: vi.fn().mockResolvedValue([]),
+    },
+  };
+});
+
 function renderWithProviders(
   ui: React.ReactElement,
   {
@@ -121,10 +187,10 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
   });
 
   describe('TeachersWorkflow', () => {
-    it('renders faculty directory and filters by role', () => {
+    it('renders the live faculty directory and filters by role', async () => {
       renderWithProviders(<TeachersWorkflow />);
 
-      expect(screen.getByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
+      expect(await screen.findByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
       expect(screen.getByText('আহমেদ জিয়া')).toBeInTheDocument();
 
       const roleSelect = screen.getByLabelText('পদবি ফিল্টার');
@@ -134,14 +200,16 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.queryByText('আহমেদ জিয়া')).not.toBeInTheDocument();
     });
 
-    it('opens teacher profile drawer showing subjects and classes', () => {
+    it('opens the teacher profile drawer with specialisations and employee code', async () => {
       renderWithProviders(<TeachersWorkflow />);
 
+      await screen.findByText('মাওলানা রফিকুল ইসলাম');
       const profileButtons = screen.getAllByText('প্রোফাইল');
       fireEvent.click(profileButtons[0]);
 
       expect(screen.getByText('পাঠদানের বিষয়সমূহ (Subjects Taught)')).toBeInTheDocument();
-      expect(screen.getByText('দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (Assigned Classes)')).toBeInTheDocument();
+      expect(screen.getByText('কর্মী কোড')).toBeInTheDocument();
+      expect(screen.queryByText('দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (Assigned Classes)')).not.toBeInTheDocument();
     });
   });
 

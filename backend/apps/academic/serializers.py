@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import AcademicClass, AcademicYear, Enrollment, Holiday
+from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Subject
 
 
 class AcademicYearSerializer(serializers.ModelSerializer):
@@ -164,3 +164,37 @@ class BulkPromotionSerializer(serializers.Serializer):
     target_academic_year_id = serializers.UUIDField(required=True)
     student_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
     effective_date = serializers.DateField(required=False)
+
+
+class SubjectSerializer(serializers.ModelSerializer):
+    """Read serializer for the institution-scoped Subject catalogue (OCE-39)."""
+
+    class Meta:
+        model = Subject
+        fields = [
+            "id",
+            "institution_id",
+            "name",
+            "code",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class SubjectWriteSerializer(serializers.Serializer):
+    """Input serializer for creating or updating a Subject."""
+
+    name = serializers.CharField(max_length=120, required=True)
+    code = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    is_active = serializers.BooleanField(required=False, default=True)
+
+    def validate_name(self, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError("Subject name is required.")
+        return cleaned
+
+    def validate_code(self, value: str) -> str:
+        return value.strip()

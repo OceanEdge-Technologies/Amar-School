@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { SAMPLE_TEACHERS } from '@/fixtures/sample-features';
 import { TeacherRecord } from '@/types/features';
 import { UserRole } from '@/types/roles';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
-import { academicService } from '@/lib/api/academic-service';
+import { teacherService } from '@/lib/api/teacher-service';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,165 +31,135 @@ import {
   Search,
   UserPlus,
   Eye,
-  GraduationCap,
   BookOpen,
   Phone,
   CheckCircle2,
   Users,
   RefreshCw,
+  AlertTriangle,
+  Briefcase,
 } from 'lucide-react';
+
+const FACULTY_ROLES = ['HEAD_TEACHER', 'TEACHER', 'AUTHORIZED_STAFF', 'COACHING_DIRECTOR'];
+
+function designationLabel(record: { designation: string; role: string; isBn: boolean }): string {
+  if (record.designation) return record.designation;
+  if (record.role === 'HEAD_TEACHER') return record.isBn ? 'প্রধান শিক্ষক' : 'Head Teacher';
+  if (record.role === 'COACHING_DIRECTOR') {
+    return record.isBn ? 'কোচিং পরিচালক' : 'Coaching Director';
+  }
+  if (record.role === 'AUTHORIZED_STAFF') {
+    return record.isBn ? 'অনুমোদিত স্টাফ' : 'Authorized Staff';
+  }
+  return record.isBn ? 'সহকারী শিক্ষক' : 'Teacher';
+}
+
+function errorMessage(error: unknown, isBn: boolean): string {
+  if (error instanceof Error && error.message) return error.message;
+  return isBn ? 'অনুরোধটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।' : 'Request failed. Please retry.';
+}
 
 export function TeachersWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
   const { currentRole, institutionId } = useSession();
 
-  const [teachers, setTeachers] = useState<TeacherRecord[]>(SAMPLE_TEACHERS);
-  const [isLoading, setIsLoading] = useState(false);
+  const [teachers, setTeachers] = useState<TeacherRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('ALL');
 
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherRecord | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [addSuccessMessage, setAddSuccessMessage] = useState<string | null>(null);
 
-  // Add form state (Fixture-driven teacher specialization/assignment per OCE-39 boundary)
   const [formData, setFormData] = useState({
     nameBn: '',
     nameEn: '',
     phone: '',
-    role: 'TEACHER' as UserRole,
-    roleTitleBn: 'সহকারী শিক্ষক',
-    roleTitleEn: 'Assistant Teacher',
+    role: 'TEACHER' as 'TEACHER' | 'HEAD_TEACHER',
+    designation: '',
+    employeeCode: '',
     subjects: '',
-    classesAssigned: '',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
-  // Head Teacher and Assistant Head Teacher can add staff per D04
-  const canManageTeachers = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER'].includes(currentRole);
+  // Head Teacher, Coaching Director and Authorized Staff manage teachers (D50).
+  // Assistant Head Teacher is a designation on a HEAD_TEACHER membership (D51).
+  const canManageTeachers = [
+    'HEAD_TEACHER',
+    'COACHING_DIRECTOR',
+    'AUTHORIZED_STAFF',
+    'ASSISTANT_HEAD_TEACHER',
+  ].includes(currentRole);
 
-  const fetchFacultyMemberships = useCallback(async () => {
+  const fetchTeachers = useCallback(async () => {
     if (!institutionId) return;
-    const currentInstId = institutionId;
-    setIsLoading(true);
     try {
-      const memberships = await academicService.getInstitutionMemberships(currentInstId);
-      if (memberships && memberships.length > 0) {
-        // Filter to faculty/staff roles
-        const facultyMembers = memberships.filter((m) =>
-          [
-            'HEAD_TEACHER',
-            'ASSISTANT_HEAD_TEACHER',
-            'TEACHER',
-            'AUTHORIZED_STAFF',
-            'COACHING_DIRECTOR',
-          ].includes(m.role),
-        );
-
-        if (facultyMembers.length > 0) {
-          setTeachers(
-            facultyMembers.map((m, idx) => {
-              const fixtureTch = SAMPLE_TEACHERS[idx % SAMPLE_TEACHERS.length];
-              return {
-                id: `tch-mem-${m.id}`,
-                nameBn: m.user_name || fixtureTch.nameBn,
-                nameEn: m.user_name || fixtureTch.nameEn,
-                phone: m.user_phone || fixtureTch.phone,
-                role: (m.role as UserRole) || 'TEACHER',
-                roleTitleBn:
-                  m.role_display ||
-                  (m.role === 'HEAD_TEACHER'
-                    ? 'প্রধান শিক্ষক'
-                    : m.role === 'ASSISTANT_HEAD_TEACHER'
-                      ? 'সহকারী প্রধান শিক্ষক'
-                      : 'সহকারী শিক্ষক'),
-                roleTitleEn: m.role || 'Teacher',
-                // Specializations & class assignments remain fixture-driven per OCE-39 boundary
-                subjects: fixtureTch.subjects,
-                classesAssigned: fixtureTch.classesAssigned,
-                status: m.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
-                joinDate: m.joined_at ? m.joined_at.slice(0, 10) : '২০২৬-১১-০১',
-              };
-            }),
-          );
-        }
-      }
-    } catch {
-      // Graceful fallback to initial fixture teachers
+      const response = await teacherService.getTeachers({ limit: 100 });
+      const mapped: TeacherRecord[] = response.results.map((row) => ({
+        id: row.profile_id ?? `mem-${row.membership_id}`,
+        profileId: row.profile_id,
+        membershipId: row.membership_id,
+        nameBn: row.name_bn,
+        nameEn: row.name_en,
+        phone: row.phone_number,
+        role: row.role as UserRole,
+        roleTitleBn: designationLabel({ designation: row.designation, role: row.role, isBn: true }),
+        roleTitleEn: designationLabel({
+          designation: row.designation,
+          role: row.role,
+          isBn: false,
+        }),
+        designation: row.designation,
+        employeeCode: row.employee_code,
+        subjects: row.subjects.map((subject) => subject.name),
+        status: row.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+        joinDate: row.joined_at ? row.joined_at.slice(0, 10) : '',
+      }));
+      setTeachers(mapped);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorMessage(error, isBn));
     } finally {
       setIsLoading(false);
     }
-  }, [institutionId]);
+  }, [institutionId, isBn]);
+
+  const refreshDirectory = () => {
+    setIsLoading(true);
+    void fetchTeachers();
+  };
 
   useEffect(() => {
-    if (!institutionId) return;
-    const currentInstId = institutionId;
-    let isMounted = true;
-
-    async function initialize() {
-      try {
-        const memberships = await academicService.getInstitutionMemberships(currentInstId);
-        if (!isMounted) return;
-        if (memberships && memberships.length > 0) {
-          const facultyMembers = memberships.filter((m) =>
-            [
-              'HEAD_TEACHER',
-              'ASSISTANT_HEAD_TEACHER',
-              'TEACHER',
-              'AUTHORIZED_STAFF',
-              'COACHING_DIRECTOR',
-            ].includes(m.role),
-          );
-
-          if (facultyMembers.length > 0) {
-            setTeachers(
-              facultyMembers.map((m, idx) => {
-                const fixtureTch = SAMPLE_TEACHERS[idx % SAMPLE_TEACHERS.length];
-                return {
-                  id: `tch-mem-${m.id}`,
-                  nameBn: m.user_name || fixtureTch.nameBn,
-                  nameEn: m.user_name || fixtureTch.nameEn,
-                  phone: m.user_phone || fixtureTch.phone,
-                  role: (m.role as UserRole) || 'TEACHER',
-                  roleTitleBn:
-                    m.role_display ||
-                    (m.role === 'HEAD_TEACHER'
-                      ? 'প্রধান শিক্ষক'
-                      : m.role === 'ASSISTANT_HEAD_TEACHER'
-                        ? 'সহকারী প্রধান শিক্ষক'
-                        : 'সহকারী শিক্ষক'),
-                  roleTitleEn: m.role || 'Teacher',
-                  subjects: fixtureTch.subjects,
-                  classesAssigned: fixtureTch.classesAssigned,
-                  status: m.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
-                  joinDate: m.joined_at ? m.joined_at.slice(0, 10) : '২০২৬-১১-০১',
-                };
-              }),
-            );
-          }
-        }
-      } catch {
-        // Fallback
-      }
-    }
-
-    void initialize();
-    return () => {
-      isMounted = false;
-    };
-  }, [institutionId]);
+    // Defer the initial fetch outside the effect body so the directory load does
+    // not trigger cascading synchronous renders.
+    const timer = setTimeout(() => {
+      void fetchTeachers();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchTeachers]);
 
   const filteredTeachers = useMemo(() => {
     return teachers.filter((t) => {
+      const query = searchQuery.trim().toLowerCase();
       const matchesSearch =
-        searchQuery.trim() === '' ||
-        t.nameBn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        t.nameEn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        t.phone.includes(searchQuery) ||
-        t.subjects.some((s) => s.toLowerCase().includes(searchQuery.toLowerCase()));
+        query === '' ||
+        t.nameBn.toLowerCase().includes(query) ||
+        t.nameEn.toLowerCase().includes(query) ||
+        t.phone.includes(query) ||
+        t.employeeCode.toLowerCase().includes(query) ||
+        t.subjects.some((s) => s.toLowerCase().includes(query));
 
-      const matchesRole = selectedRole === 'ALL' || t.role === selectedRole;
+      const matchesRole =
+        selectedRole === 'ALL' ||
+        (selectedRole === 'ASSISTANT_HEAD_TEACHER'
+          ? t.designation.toLowerCase().includes('assistant head') ||
+            t.designation.includes('সহকারী প্রধান')
+          : t.role === selectedRole);
 
       return matchesSearch && matchesRole;
     });
@@ -207,7 +176,21 @@ export function TeachersWorkflow() {
     }
   };
 
-  const handleAddTeacher = (e: React.FormEvent) => {
+  const resetForm = () => {
+    setFormData({
+      nameBn: '',
+      nameEn: '',
+      phone: '',
+      role: 'TEACHER',
+      designation: '',
+      employeeCode: '',
+      subjects: '',
+    });
+    setFormErrors({});
+    setSubmitError(null);
+  };
+
+  const handleAddTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: Record<string, string> = {};
 
@@ -217,7 +200,7 @@ export function TeachersWorkflow() {
     if (!formData.nameEn.trim()) {
       errors.nameEn = isBn ? 'শিক্ষক/স্টাফের ইংরেজি নাম আবশ্যক' : 'English name is required';
     }
-    if (!formData.phone.trim() || !/^01[3-9]\d{8}$/.test(formData.phone.trim())) {
+    if (!formData.phone.trim() || !/^(?:\+?880|0)1[3-9]\d{8}$/.test(formData.phone.trim())) {
       errors.phone = isBn
         ? 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন'
         : 'Valid 11-digit mobile number required';
@@ -228,50 +211,49 @@ export function TeachersWorkflow() {
       return;
     }
 
-    const newTeacher: TeacherRecord = {
-      id: `tch-${Date.now()}`,
-      nameBn: formData.nameBn.trim(),
-      nameEn: formData.nameEn.trim(),
-      phone: formData.phone.trim(),
-      role: formData.role,
-      roleTitleBn: formData.roleTitleBn.trim() || 'সহকারী শিক্ষক',
-      roleTitleEn: formData.roleTitleEn.trim() || 'Assistant Teacher',
-      subjects: formData.subjects
-        ? formData.subjects.split(',').map((s) => s.trim())
-        : ['সাধারণ পাঠদান'],
-      classesAssigned: formData.classesAssigned
-        ? formData.classesAssigned.split(',').map((c) => c.trim())
-        : ['সকল শ্রেণি'],
-      status: 'ACTIVE',
-      joinDate: '২০২৬-১১-০১',
-    };
+    setIsSubmitting(true);
+    setSubmitError(null);
 
-    setTeachers((prev) => [newTeacher, ...prev]);
-    setIsAddModalOpen(false);
-    setAddSuccessMessage(
-      isBn
-        ? `${newTeacher.nameBn} সফলভাবে শিক্ষক/স্টাফ তালিকায় যুক্ত হয়েছেন।`
-        : `${newTeacher.nameEn} added successfully to staff directory.`,
-    );
+    try {
+      const profile = await teacherService.createTeacher({
+        name_bn: formData.nameBn.trim(),
+        name_en: formData.nameEn.trim(),
+        phone_number: formData.phone.trim(),
+        role: formData.role,
+        employee_code: formData.employeeCode.trim(),
+        designation: formData.designation.trim(),
+      });
 
-    setFormData({
-      nameBn: '',
-      nameEn: '',
-      phone: '',
-      role: 'TEACHER',
-      roleTitleBn: 'সহকারী শিক্ষক',
-      roleTitleEn: 'Assistant Teacher',
-      subjects: '',
-      classesAssigned: '',
-    });
-    setFormErrors({});
+      const subjectNames = formData.subjects
+        .split(',')
+        .map((subject) => subject.trim())
+        .filter(Boolean);
 
-    setTimeout(() => setAddSuccessMessage(null), 5000);
+      if (subjectNames.length > 0) {
+        const subjects = await teacherService.ensureSubjects(subjectNames);
+        for (const subject of subjects) {
+          await teacherService.assignSubject(profile.id, subject.id);
+        }
+      }
+
+      setIsAddModalOpen(false);
+      setAddSuccessMessage(
+        isBn
+          ? `${profile.name_bn} সফলভাবে শিক্ষক তালিকায় যুক্ত হয়েছেন।`
+          : `${profile.name_en} added successfully to the staff directory.`,
+      );
+      resetForm();
+      await fetchTeachers();
+      setTimeout(() => setAddSuccessMessage(null), 5000);
+    } catch (error) {
+      setSubmitError(errorMessage(error, isBn));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Success notification */}
       {addSuccessMessage && (
         <div
           role="status"
@@ -283,7 +265,6 @@ export function TeachersWorkflow() {
         </div>
       )}
 
-      {/* Controls */}
       <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <CardContent className="space-y-4 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -295,8 +276,8 @@ export function TeachersWorkflow() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={
                   isBn
-                    ? 'নাম, মোবাইল নম্বর বা বিষয় দিয়ে খুঁজুন...'
-                    : 'Search by teacher name, phone or subject...'
+                    ? 'নাম, মোবাইল নম্বর, বিষয় বা কর্মী কোড দিয়ে খুঁজুন...'
+                    : 'Search by name, phone, subject or employee code...'
                 }
                 className="h-10 pl-9 text-sm"
                 aria-label={isBn ? 'শিক্ষক খুঁজুন' : 'Search teachers'}
@@ -322,6 +303,15 @@ export function TeachersWorkflow() {
                 />
               </div>
 
+              <Button
+                variant="outline"
+                className="h-10 gap-1.5"
+                onClick={() => void fetchTeachers()}
+                aria-label={isBn ? 'তালিকা রিফ্রেশ করুন' : 'Refresh directory'}
+              >
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+
               {canManageTeachers && (
                 <Button
                   variant="primary"
@@ -342,13 +332,27 @@ export function TeachersWorkflow() {
                 : `Total Teachers & Staff: ${teachers.length} (Showing: ${filteredTeachers.length})`}
             </span>
             <span className="font-medium text-emerald-700 dark:text-emerald-400">
-              {isBn ? 'অনুমোদিত শিক্ষক কাঠামো ও পদবণ্টন' : 'Approved Academic Faculty Matrix'}
+              {isBn ? 'সক্রিয় শিক্ষক ও স্টাফ তালিকা' : 'Live Faculty Directory'}
             </span>
           </div>
         </CardContent>
       </Card>
 
-      {/* Teachers Directory Grid */}
+      {loadError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {loadError}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => void fetchTeachers()}>
+            {isBn ? 'আবার চেষ্টা করুন' : 'Retry'}
+          </Button>
+        </div>
+      )}
+
       {isLoading && teachers.length === 0 ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
@@ -384,11 +388,11 @@ export function TeachersWorkflow() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      {teacher.nameBn.charAt(0)}
+                      {(teacher.nameBn || teacher.nameEn).charAt(0)}
                     </div>
                     <div>
                       <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {isBn ? teacher.nameBn : teacher.nameEn}
+                        {isBn ? teacher.nameBn || teacher.nameEn : teacher.nameEn || teacher.nameBn}
                       </h3>
                       <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                         {isBn ? teacher.roleTitleBn : teacher.roleTitleEn}
@@ -403,8 +407,8 @@ export function TeachersWorkflow() {
                           ? 'কর্মরত'
                           : 'Active'
                         : isBn
-                          ? 'ছুটিতে'
-                          : 'On Leave'
+                          ? 'নিষ্ক্রিয়'
+                          : 'Inactive'
                     }
                   />
                 </div>
@@ -421,26 +425,22 @@ export function TeachersWorkflow() {
                       {teacher.subjects.length > 0
                         ? teacher.subjects.join(', ')
                         : isBn
-                          ? 'সাধারণ প্রশাসনিক দায়িত্ব'
-                          : 'Administrative Duties'}
+                          ? 'কোনো বিষয় বরাদ্দ নেই'
+                          : 'No subject assigned'}
                     </span>
                   </div>
 
                   <div className="flex items-start gap-2 text-slate-600 dark:text-slate-300">
-                    <GraduationCap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    <span className="line-clamp-1">
-                      {teacher.classesAssigned.length > 0
-                        ? teacher.classesAssigned.join(', ')
-                        : isBn
-                          ? 'কোনো শ্রেণি বরাদ্দ নেই'
-                          : 'No class assigned'}
+                    <Briefcase className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <span className="line-clamp-1 font-mono">
+                      {teacher.employeeCode || (isBn ? 'কর্মী কোড নেই' : 'No employee code')}
                     </span>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                   <span className="text-[11px] text-slate-400">
-                    {isBn ? 'যোগদান:' : 'Joined:'} {teacher.joinDate}
+                    {isBn ? 'যোগদান:' : 'Joined:'} {teacher.joinDate || '—'}
                   </span>
                   <Button
                     variant="outline"
@@ -458,19 +458,18 @@ export function TeachersWorkflow() {
         </div>
       )}
 
-      {/* Teacher Profile Drawer */}
       <Drawer open={!!selectedTeacher} onOpenChange={(open) => !open && setSelectedTeacher(null)}>
         <DrawerContent onClose={() => setSelectedTeacher(null)}>
           <DrawerHeader>
             <DrawerTitle>
               {selectedTeacher
                 ? isBn
-                  ? `${selectedTeacher.nameBn}-এর শিক্ষক প্রোফাইল`
-                  : `${selectedTeacher.nameEn} Faculty Profile`
+                  ? `${selectedTeacher.nameBn || selectedTeacher.nameEn}-এর প্রোফাইল`
+                  : `${selectedTeacher.nameEn || selectedTeacher.nameBn} Faculty Profile`
                 : ''}
             </DrawerTitle>
             <DrawerDescription>
-              {isBn ? 'শিক্ষক ও স্টাফ বিস্তারিত তথ্যাবলি' : 'Teacher Assignments & Contact'}
+              {isBn ? 'শিক্ষক ও স্টাফ বিস্তারিত তথ্যাবলি' : 'Teacher profile and specialisations'}
             </DrawerDescription>
           </DrawerHeader>
 
@@ -478,11 +477,13 @@ export function TeachersWorkflow() {
             <div className="space-y-6 pt-2">
               <div className="flex items-center gap-4 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
                 <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-xl font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                  {selectedTeacher.nameBn.charAt(0)}
+                  {(selectedTeacher.nameBn || selectedTeacher.nameEn).charAt(0)}
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    {isBn ? selectedTeacher.nameBn : selectedTeacher.nameEn}
+                    {isBn
+                      ? selectedTeacher.nameBn || selectedTeacher.nameEn
+                      : selectedTeacher.nameEn || selectedTeacher.nameBn}
                   </h3>
                   <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     {isBn ? selectedTeacher.roleTitleBn : selectedTeacher.roleTitleEn}
@@ -491,54 +492,91 @@ export function TeachersWorkflow() {
                 </div>
               </div>
 
-              {/* Subjects & Assignments (Fixture-backed per OCE-39 boundary) */}
-              <div className="space-y-4">
+              <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                 <div>
-                  <h4 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                    {isBn ? 'পাঠদানের বিষয়সমূহ (Subjects Taught)' : 'Subjects Taught'}
-                  </h4>
-                  <div className="flex flex-wrap gap-2">
-                    {selectedTeacher.subjects.map((subj, idx) => (
-                      <Badge key={idx} variant="outline" className="text-xs">
-                        {subj}
-                      </Badge>
-                    ))}
-                  </div>
+                  <dt className="font-semibold text-slate-500 dark:text-slate-400">
+                    {isBn ? 'কর্মী কোড' : 'Employee Code'}
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-slate-800 dark:text-slate-200">
+                    {selectedTeacher.employeeCode || '—'}
+                  </dd>
                 </div>
+                <div>
+                  <dt className="font-semibold text-slate-500 dark:text-slate-400">
+                    {isBn ? 'সিস্টেম ভূমিকা' : 'System Role'}
+                  </dt>
+                  <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
+                    {selectedTeacher.role}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-500 dark:text-slate-400">
+                    {isBn ? 'যোগদান' : 'Joined'}
+                  </dt>
+                  <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
+                    {selectedTeacher.joinDate || '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-slate-500 dark:text-slate-400">
+                    {isBn ? 'অবস্থা' : 'Status'}
+                  </dt>
+                  <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
+                    {selectedTeacher.status === 'ACTIVE'
+                      ? isBn
+                        ? 'কর্মরত'
+                        : 'Active'
+                      : isBn
+                        ? 'নিষ্ক্রিয়'
+                        : 'Inactive'}
+                  </dd>
+                </div>
+              </dl>
 
-                <div>
-                  <h4 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                    {isBn ? 'দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (Assigned Classes)' : 'Assigned Classes'}
-                  </h4>
+              <div>
+                <h4 className="mb-2 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                  {isBn ? 'পাঠদানের বিষয়সমূহ (Subjects Taught)' : 'Subjects Taught'}
+                </h4>
+                {selectedTeacher.subjects.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
-                    {selectedTeacher.classesAssigned.map((cls, idx) => (
-                      <Badge key={idx} variant="outline" className="text-xs">
-                        {cls}
+                    {selectedTeacher.subjects.map((subject) => (
+                      <Badge key={subject} variant="outline" className="text-xs">
+                        {subject}
                       </Badge>
                     ))}
                   </div>
-                </div>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {isBn ? 'কোনো বিষয় বরাদ্দ নেই।' : 'No subject assigned.'}
+                  </p>
+                )}
               </div>
             </div>
           )}
         </DrawerContent>
       </Drawer>
 
-      {/* Add Teacher Modal */}
       <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
         <DialogContent onClose={() => setIsAddModalOpen(false)}>
           <DialogHeader>
-            <DialogTitle>
-              {isBn ? 'নতুন শিক্ষক বা স্টাফ যুক্ত করুন' : 'Add New Teacher / Staff'}
-            </DialogTitle>
+            <DialogTitle>{isBn ? 'নতুন শিক্ষক যুক্ত করুন' : 'Add New Teacher'}</DialogTitle>
             <DialogDescription>
               {isBn
-                ? 'অনুমোদিত শিক্ষকের প্রাথমিক তথ্য এবং পাঠদানের দায়িত্ব বরাদ্দ করুন।'
-                : 'Enter faculty details and subject assignments.'}
+                ? 'শিক্ষকের প্রাথমিক তথ্য ও পাঠদানের বিষয় বরাদ্দ করুন। শ্রেণি বরাদ্দ OCE-57-এ যুক্ত হবে।'
+                : 'Enter teacher details and subject specialisations. Class assignment arrives with OCE-57.'}
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleAddTeacher} className="space-y-4 pt-2">
+            {submitError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                {submitError}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label
@@ -605,21 +643,48 @@ export function TeachersWorkflow() {
                   htmlFor="add-teacher-role"
                   className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  {isBn ? 'পদবি ও ভূমিকা *' : 'Designation / Role *'}
+                  {isBn ? 'সিস্টেম ভূমিকা *' : 'System Role *'}
                 </label>
                 <Select
                   id="add-teacher-role"
                   value={formData.role}
                   onChange={(e) => handleInputChange('role', e.target.value)}
                   options={[
-                    { value: 'TEACHER', label: isBn ? 'সহকারী শিক্ষক' : 'Teacher' },
-                    {
-                      value: 'ASSISTANT_HEAD_TEACHER',
-                      label: isBn ? 'সহকারী প্রধান শিক্ষক' : 'Assistant Head Teacher',
-                    },
+                    { value: 'TEACHER', label: isBn ? 'শিক্ষক' : 'Teacher' },
                     { value: 'HEAD_TEACHER', label: isBn ? 'প্রধান শিক্ষক' : 'Head Teacher' },
-                    { value: 'AUTHORIZED_STAFF', label: isBn ? 'অনুমোদিত স্টাফ' : 'Staff' },
                   ]}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="add-teacher-designation"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {isBn ? 'পদবি' : 'Designation'}
+                </label>
+                <Input
+                  id="add-teacher-designation"
+                  value={formData.designation}
+                  onChange={(e) => handleInputChange('designation', e.target.value)}
+                  placeholder={isBn ? 'যেমন: সহকারী প্রধান শিক্ষক' : 'e.g. Assistant Head Teacher'}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="add-teacher-employee-code"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {isBn ? 'কর্মী কোড' : 'Employee Code'}
+                </label>
+                <Input
+                  id="add-teacher-employee-code"
+                  value={formData.employeeCode}
+                  onChange={(e) => handleInputChange('employeeCode', e.target.value)}
+                  placeholder="EMP-011"
                 />
               </div>
             </div>
@@ -635,31 +700,32 @@ export function TeachersWorkflow() {
                 id="add-teacher-subjects"
                 value={formData.subjects}
                 onChange={(e) => handleInputChange('subjects', e.target.value)}
-                placeholder="যেমন: জীববিজ্ঞান, উচ্চতর গণিত"
+                placeholder={isBn ? 'যেমন: জীববিজ্ঞান, উচ্চতর গণিত' : 'e.g. Biology, Higher Math'}
               />
-            </div>
-
-            <div>
-              <label
-                htmlFor="add-teacher-classes"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {isBn ? 'দায়িত্বপ্রাপ্ত শ্রেণিসমূহ (কমা দিয়ে আলাদা করুন)' : 'Classes Assigned'}
-              </label>
-              <Input
-                id="add-teacher-classes"
-                value={formData.classesAssigned}
-                onChange={(e) => handleInputChange('classesAssigned', e.target.value)}
-                placeholder="যেমন: ৯ম শ্রেণি, ১০ম শ্রেণি"
-              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                {isBn
+                  ? 'নতুন বিষয়ের নাম লিখলে তা প্রতিষ্ঠানের বিষয় তালিকায় যুক্ত হবে।'
+                  : 'New subject names are added to the institution subject catalogue.'}
+              </p>
             </div>
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Button type="button" variant="outline" onClick={() => setIsAddModalOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsAddModalOpen(false)}
+                disabled={isSubmitting}
+              >
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
-              <Button type="submit" variant="primary">
-                {isBn ? 'তালিকাভুক্ত করুন' : 'Confirm & Add Faculty'}
+              <Button type="submit" variant="primary" disabled={isSubmitting}>
+                {isSubmitting
+                  ? isBn
+                    ? 'সংরক্ষণ হচ্ছে...'
+                    : 'Saving...'
+                  : isBn
+                    ? 'তালিকাভুক্ত করুন'
+                    : 'Confirm & Add Faculty'}
               </Button>
             </div>
           </form>

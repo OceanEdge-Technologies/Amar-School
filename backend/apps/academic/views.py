@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError as DRFValidationError
@@ -12,6 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.api.logging import get_current_request_id
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution
 from apps.users.models import UserRole
@@ -24,7 +26,7 @@ from apps.users.permissions import (
 from .constants import (
     HolidayType,
 )
-from .models import AcademicClass, AcademicYear, Enrollment, Holiday
+from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Subject
 from .serializers import (
     AcademicClassSerializer,
     AcademicYearSerializer,
@@ -32,13 +34,30 @@ from .serializers import (
     EnrollmentSerializer,
     HolidaySerializer,
     PromotionSerializer,
+    SubjectSerializer,
+    SubjectWriteSerializer,
 )
 from .services import (
     AcademicClassService,
     AcademicYearService,
     EnrollmentService,
     HolidayService,
+    SubjectService,
 )
+
+MAX_PAGE_SIZE = 100
+
+
+def _parse_limit(request, default: int = 50) -> int:
+    raw = request.query_params.get("limit")
+    if raw and str(raw).isdigit():
+        return min(int(raw), MAX_PAGE_SIZE)
+    return default
+
+
+def _parse_offset(request) -> int:
+    raw = request.query_params.get("offset")
+    return int(raw) if raw and str(raw).isdigit() else 0
 
 
 class BaseAcademicView(APIView):
@@ -665,3 +684,128 @@ class EnrollmentWithdrawView(BaseAcademicView):
                     {"error": exc.message_dict if hasattr(exc, "message_dict") else exc.messages},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
+
+# =============================================================================
+# Subject Views (OCE-39 / D53, D54)
+# =============================================================================
+
+
+class BaseSubjectView(BaseAcademicView):
+    """Shared tenant resolution for subject endpoints."""
+
+    permission_classes = [IsAuthenticated, HasInstitutionPermission]
+
+    def get_subject(self, request, id) -> Subject:
+        tenant = self.get_tenant(request)
+        with tenant_context(tenant.id):
+            subject = get_object_or_404(Subject, id=id, institution=tenant)
+            self.check_object_permissions(request, subject)
+            return subject
+
+
+class SubjectListCreateView(BaseSubjectView):
+    """List or create institution-scoped subjects."""
+
+    method_permissions = {
+        "GET": PermissionKey.SUBJECT_VIEW,
+        "POST": PermissionKey.SUBJECT_MANAGE,
+    }
+
+    def get(self, request, *args, **kwargs):
+        tenant = self.get_tenant(request)
+        with tenant_context(tenant.id):
+            qs = Subject.objects.filter(institution=tenant).order_by("name")
+
+            search_query = request.query_params.get("search", "").strip()
+            if search_query:
+                qs = qs.filter(Q(name__icontains=search_query) | Q(code__icontains=search_query))
+
+            is_active_param = request.query_params.get("is_active")
+            if is_active_param is not None:
+                qs = qs.filter(is_active=is_active_param.lower() in ("true", "1"))
+
+            total_count = qs.count()
+            limit = _parse_limit(request, default=100)
+            offset = _parse_offset(request)
+            qs = qs[offset : offset + limit]
+
+            return Response(
+                {"count": total_count, "results": SubjectSerializer(qs, many=True).data},
+                status=status.HTTP_200_OK,
+            )
+
+    def post(self, request, *args, **kwargs):
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+        serializer = SubjectWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        subject = SubjectService.create_subject(
+            institution=tenant,
+            name=serializer.validated_data["name"],
+            code=serializer.validated_data.get("code", ""),
+            is_active=serializer.validated_data.get("is_active", True),
+            actor_user=request.user,
+            actor_membership=membership,
+            request_id=get_current_request_id(),
+            ip_address=request.META.get("REMOTE_ADDR"),
+        )
+        return Response(SubjectSerializer(subject).data, status=status.HTTP_201_CREATED)
+
+
+class SubjectDetailView(BaseSubjectView):
+    """Retrieve or update a single subject."""
+
+    method_permissions = {
+        "GET": PermissionKey.SUBJECT_VIEW,
+        "PUT": PermissionKey.SUBJECT_MANAGE,
+        "PATCH": PermissionKey.SUBJECT_MANAGE,
+    }
+
+    def get(self, request, id, *args, **kwargs):
+        subject = self.get_subject(request, id)
+        return Response(SubjectSerializer(subject).data, status=status.HTTP_200_OK)
+
+    def patch(self, request, id, *args, **kwargs):
+        subject = self.get_subject(request, id)
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+
+        serializer = SubjectWriteSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+
+        with tenant_context(tenant.id):
+            updated = SubjectService.update_subject(
+                subject,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id(),
+                ip_address=request.META.get("REMOTE_ADDR"),
+                **serializer.validated_data,
+            )
+        return Response(SubjectSerializer(updated).data, status=status.HTTP_200_OK)
+
+    def put(self, request, id, *args, **kwargs):
+        return self.patch(request, id, *args, **kwargs)
+
+
+class SubjectDeactivateView(BaseSubjectView):
+    """Soft deactivate a subject."""
+
+    required_permission = PermissionKey.SUBJECT_MANAGE
+
+    def post(self, request, id, *args, **kwargs):
+        subject = self.get_subject(request, id)
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+
+        with tenant_context(tenant.id):
+            deactivated = SubjectService.deactivate_subject(
+                subject,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id(),
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        return Response(SubjectSerializer(deactivated).data, status=status.HTTP_200_OK)

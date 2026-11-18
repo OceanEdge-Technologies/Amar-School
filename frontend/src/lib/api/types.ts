@@ -696,3 +696,89 @@ export interface UpdateStudentPayload {
 export interface ArchiveStudentPayload {
   reason?: string;
 }
+
+// ============================================================================
+// M5.3 Teachers, Subjects and Assignments (OCE-39 / D54)
+// ============================================================================
+
+export interface ListResponse<T> {
+  count: number;
+  results: T[];
+}
+
+export interface TeacherSubjectBrief {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface TeacherDirectoryRecord {
+  membership_id: number;
+  profile_id: string | null;
+  user_id: number;
+  name_bn: string;
+  name_en: string;
+  phone_number: string;
+  role: string;
+  designation: string;
+  employee_code: string;
+  status: 'ACTIVE' | 'PENDING' | 'SUSPENDED' | 'INACTIVE';
+  joined_at: string;
+  subjects: TeacherSubjectBrief[];
+}
+
+export interface TeacherProfileRecord {
+  id: string;
+  institution_id: number;
+  membership_id: number;
+  user_id: number;
+  name_bn: string;
+  name_en: string;
+  phone_number: string;
+  role: 'TEACHER' | 'HEAD_TEACHER';
+  designation: string;
+  employee_code: string;
+  status: 'ACTIVE' | 'PENDING' | 'SUSPENDED' | 'INACTIVE';
+  joined_at: string;
+  subjects: TeacherSubjectBrief[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTeacherPayload {
+  name_bn: string;
+  name_en: string;
+  phone_number: string;
+  role?: 'TEACHER' | 'HEAD_TEACHER';
+  employee_code?: string;
+  designation?: string;
+}
+
+export interface UpdateTeacherPayload {
+  name_bn?: string;
+  name_en?: string;
+  employee_code?: string;
+  designation?: string;
+}
+
+export interface SubjectRecord {
+  id: string;
+  institution_id: number;
+  name: string;
+  code: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateSubjectPayload {
+  name: string;
+  code?: string;
+  is_active?: boolean;
+}
+
+export interface UpdateSubjectPayload {
+  name?: string;
+  code?: string;
+  is_active?: boolean;
+}

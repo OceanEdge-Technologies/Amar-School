@@ -17,6 +17,9 @@ from .views import (
     EnrollmentWithdrawView,
     HolidayDetailView,
     HolidayListCreateView,
+    SubjectDeactivateView,
+    SubjectDetailView,
+    SubjectListCreateView,
 )
 
 app_name = "academic"
@@ -129,5 +132,28 @@ urlpatterns = [
         "institutions/<str:institution_id>/enrollments/<uuid:id>/withdraw/",
         EnrollmentWithdrawView.as_view(),
         name="inst-enrollment-withdraw",
+    ),
+    # Subjects (OCE-39 / D53)
+    path("subjects/", SubjectListCreateView.as_view(), name="subject-list-create"),
+    path("subjects/<uuid:id>/", SubjectDetailView.as_view(), name="subject-detail"),
+    path(
+        "subjects/<uuid:id>/deactivate/",
+        SubjectDeactivateView.as_view(),
+        name="subject-deactivate",
+    ),
+    path(
+        "institutions/<str:institution_id>/subjects/",
+        SubjectListCreateView.as_view(),
+        name="inst-subject-list-create",
+    ),
+    path(
+        "institutions/<str:institution_id>/subjects/<uuid:id>/",
+        SubjectDetailView.as_view(),
+        name="inst-subject-detail",
+    ),
+    path(
+        "institutions/<str:institution_id>/subjects/<uuid:id>/deactivate/",
+        SubjectDeactivateView.as_view(),
+        name="inst-subject-deactivate",
     ),
 ]
