@@ -1,8 +1,8 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 2 Finalization (M2.9 / OCE-95) & Milestone 3 Preparation  
-**Last Updated:** 2026-11-14
+**Current Milestone:** Milestone 5 — Core Features (M5.3 / OCE-39)  
+**Last Updated:** 2026-11-19
 
 ---
 
@@ -71,6 +71,12 @@
 | **D44**     | OCE-82       | Notes, Documents, and Private File Storage Integration Architecture                                           | Approved               | 2026-11-17    |
 | **D45**     | OCE-81       | Attendance, Leave, Exams, and Results Fixture-Driven Workflow Boundaries & D04 Governance                     | Approved               | 2026-11-17    |
 | **D48**     | OCE-38       | Student Profiles, Demographic CRUD, Multi-Tenant Enrollment Isolation, and Frontend Integration               | Approved               | 2026-11-17    |
+| **D49**     | OCE-39       | Teacher Profile Domain, Identity Linkage, and Membership-Authoritative Lifecycle                              | Approved               | 2026-11-19    |
+| **D50**     | OCE-39       | Teacher-Record Permission Matrix, Subject Permissions, and Deny-by-Default Scope                              | Approved               | 2026-11-19    |
+| **D51**     | OCE-39       | Assistant Head Teacher Representation via HEAD_TEACHER Membership and Designation                             | Approved               | 2026-11-19    |
+| **D52**     | OCE-39       | Teacher, Subject, and Assignment Audit Event Catalogue                                                        | Approved               | 2026-11-19    |
+| **D53**     | OCE-39       | Tenant-Scoped Subject Ownership and Teacher-Subject Assignment Rules                                          | Approved               | 2026-11-19    |
+| **D54**     | OCE-39       | OCE-39 Teacher and Subject API Contract and Deferred Boundaries                                               | Approved               | 2026-11-19    |
 
 ---
 
@@ -689,3 +695,107 @@
     - Wired `StudentsWorkflow` (`students-workflow.tsx`) to `studentService` with automatic data mapping, optimistic UI resilience, and error fallback.
   - **Quality Gates:** 37 backend pytest tests passing across models, services, API, D04 permissions, and tenant isolation; zero Django migration drift; 0 Ruff check/format errors; 371 frontend Vitest tests passing across 30 test suites (100% pass rate); 51 axe-core accessibility suites passing (0 violations, WCAG 2.2 AA); strict TypeScript (`tsc --noEmit`); ESLint passing with 0 warnings/errors; Prettier 100% formatted; and Next.js 15 production build generating 22/22 static pages without errors.
 - **Consequences:** Successfully recovers and delivers Milestone 5.2 (OCE-38), establishing the core student identity, demographic management, and enrollment subsystem of Amar School with airtight tenant isolation and DEC-05 compliance.
+
+### D49 & OCE-39: Teacher Profile Domain, Identity Linkage, and Membership-Authoritative Lifecycle
+
+- **Context:** OCE-39 and Milestone 5.3 require institution-specific teacher domain records that remain separate from authentication identity. D06 §4.5 specifies only `teacher_profiles(employee_code, designation)` linked to a membership and states "do not add unverified personal fields". The canonical frontend teacher directory (`frontend/src/components/features/teachers-workflow.tsx`, `TeacherRecord`) displays bilingual name, phone, role title, subjects, classes, status and join date, while `users.User` stores a single `name` and `phone_number`. DB-OQ-001 leaves the exact profile field set open. D48 established the approved pattern of storing bilingual names on the domain profile while identity, phone and membership lifecycle stay in M3.
+- **Decision:**
+  - **New tenant-scoped app `apps.teachers`** registered in `LOCAL_APPS`, containing `TeacherProfile(TenantScopedModel)` with:
+    - UUID primary key and `institution` FK (tenant boundary).
+    - `membership` FK to `users.InstitutionMembership` with `unique(institution, membership)` per D06 §4.5.
+    - `name_bn` and `name_en` (both required; verified by the canonical frontend and consistent with `StudentProfile`).
+    - `employee_code` (CharField 50, optional, unique per institution only when non-blank via conditional constraint).
+    - `designation` (CharField 100, optional) — the D06 field rendered by the UI as role title.
+    - `created_at` / `updated_at`.
+  - **No duplication of M3 identity or lifecycle data:** phone stays on `user.phone_number`; join date stays on `membership.joined_at`; active/inactive stays on `membership.status`. The profile has no `is_active`, `is_archived` or `ON_LEAVE` field. Deactivation and reactivation are explicit membership status transitions, never deletion.
+  - **Role constraint:** a profile may only reference a membership whose role is `TEACHER` or `HEAD_TEACHER`; `clean()` rejects cross-institution memberships and role mismatches.
+  - **Identity provisioning:** creating a teacher resolves an existing `User` by normalised phone or creates one with no credentials, then creates or reuses an active role-specific membership. PIN, OTP and session lifecycle remain entirely in M3. A phone that already holds a teaching membership in the same institution returns `409 Conflict`.
+  - **Non-teaching staff:** `COACHING_DIRECTOR` and `AUTHORIZED_STAFF` memberships do not receive a `TeacherProfile`. The teacher directory endpoint returns a union view of staff memberships with `profile_id = null` where no profile exists.
+- **Consequences:** Teacher domain data is decoupled from authentication with one authority per concern. Employee code remains optional until OCE-52 defines CSV conventions. Leave-derived status is deferred to OCE-46. Frontend teacher contracts must drop the unbacked `ON_LEAVE` value.
+
+### D50 & OCE-39: Teacher-Record Permission Matrix, Subject Permissions, and Deny-by-Default Scope
+
+- **Context:** D04 §5 marks *Manage student/teacher records* as **OPEN** for Teacher, Head Teacher, Coaching Director and Authorized Staff, and §4 requires explicit action permissions rather than role-name checks. OCE-39's acceptance criterion states that authorized staff can manage teacher records. D48 established leadership and staff write access for student profiles with teacher read-only access. The central permission registry (`apps/users/permissions.py`) already enforces D04 grants server-side through `PermissionKey`, `ROLE_PERMISSIONS` and `HasInstitutionPermission`, with `AUTHZ-001` deny-by-default semantics.
+- **Decision:**
+  - Add explicit permission keys: `teacher.record.view`, `teacher.record.manage`, `subject.view`, `subject.manage`.
+  - Grant them as follows:
+    | Capability | Student | Teacher | Head Teacher | Coaching Director | Authorized Staff |
+    | -- | -- | -- | -- | -- | -- |
+    | `teacher.record.view` | NO | YES | YES | YES | YES |
+    | `teacher.record.manage` | NO | NO | YES | YES | YES |
+    | `subject.view` | NO | YES | YES | YES | YES |
+    | `subject.manage` | NO | NO | YES | YES | YES |
+  - Teacher-subject assignment operations require `teacher.record.manage` and `subject.view`.
+  - Teachers receive read-only directory access so that attendance, leave, exams and future timetable workflows can resolve colleagues; they receive no mutation rights.
+  - Teacher self-editing of name, phone or profile is **not** granted in OCE-39. Phone change is an identity operation governed by D08/SEC-008 and requires its own approved workflow.
+  - All checks are enforced server-side through `HasInstitutionPermission` with `method_permissions`; client-side role checks are presentation only. Object-level access is restricted to the active tenant.
+- **Consequences:** The OPEN D04 row is resolved narrowly for this module without granting a global capability. Negative tests must prove 403 for teacher mutations, student access and cross-tenant reads. Assistant Head Teacher inherits these grants only through its `HEAD_TEACHER` membership (D51).
+
+### D51 & OCE-39: Assistant Head Teacher Representation via HEAD_TEACHER Membership and Designation
+
+- **Context:** D04 §3.1 explicitly lists Assistant Head Teacher among roles excluded from Release One and instructs that it must not be created as an active role. `users.UserRole` contains only `STUDENT`, `TEACHER`, `HEAD_TEACHER`, `COACHING_DIRECTOR` and `AUTHORIZED_STAFF`. The canonical frontend nevertheless presents `ASSISTANT_HEAD_TEACHER` as a sixth role with its own dashboard, navigation and "Add Teacher" option, and merges fixture data with live memberships. Submitting that role to the live membership API would be rejected.
+- **Decision:**
+  - Do not add a new authentication or membership role. Represent an Assistant Head Teacher as a `HEAD_TEACHER` membership whose `TeacherProfile.designation` is "Assistant Head Teacher" (Bangla label supplied by the frontend).
+  - The API exposes `role` (authoritative D04 role) and `designation` (display value) as separate fields. Filtering by Assistant Head Teacher is a designation filter, not a role filter.
+  - The Add Teacher form stops offering `ASSISTANT_HEAD_TEACHER` as a membership role and offers it as a designation instead.
+  - Existing Assistant Head Teacher dashboards and labelled screens remain presentational; every backend authorization decision uses the D04 role. Any future privilege differentiation requires a separate owner-approved decision.
+- **Consequences:** No migration or permission-model change. The frontend role selector and teacher directory must distinguish role from designation. Assistant Head Teacher access equals Head Teacher access until a future decision states otherwise.
+
+### D52 & OCE-39: Teacher, Subject, and Assignment Audit Event Catalogue
+
+- **Context:** OCE-39 requires relevant audit events; M3.7 provides the append-only audit foundation (`apps/common/audit/services.py`, `record_audit_event`) and D48 established `student.create|update|archive`. OCE-56 owns the cross-module event catalogue and must register OCE-39's codes.
+- **Decision:**
+  - Emit the following action codes with `institution`, `actor_user`, `actor_membership`, `request_id`, IP and user agent:
+    | Action code | Entity type | Payload |
+    | -- | -- | -- |
+    | `teacher.create` | `teacher_profile` | after: membership_id, role, name_bn, name_en, employee_code, designation |
+    | `teacher.update` | `teacher_profile` | before/after: name_bn, name_en, employee_code, designation |
+    | `teacher.deactivate` | `teacher_profile` | before/after: membership status |
+    | `teacher.reactivate` | `teacher_profile` | before/after: membership status |
+    | `teacher.subject.assign` | `teacher_subject_assignment` | after: teacher_membership_id, subject_id, assignment_id |
+    | `teacher.subject.unassign` | `teacher_subject_assignment` | before: teacher_membership_id, subject_id, assignment_id |
+    | `subject.create` | `subject` | after: name, code, is_active |
+    | `subject.update` | `subject` | before/after: name, code, is_active |
+    | `subject.deactivate` | `subject` | before/after: is_active |
+  - Audit payloads never contain PINs, OTPs, tokens, password hashes or phone numbers. Identity is referenced by `user_id` / `membership_id` only. Free-text values are sanitised by the central audit service.
+  - Events are emitted inside the domain transaction so an audit failure rolls back the mutation.
+- **Consequences:** Tests must assert each code and that no phone or credential value appears in payloads. OCE-56 must include these codes in the consolidated catalogue.
+
+### D53 & OCE-39: Tenant-Scoped Subject Ownership and Teacher-Subject Assignment Rules
+
+- **Context:** D06 §4.4 defines `subjects` and `class_subjects` but deliberately leaves their uniqueness policy open, and defines no teacher-subject table. DB-OQ-004 leaves academic-year variance unresolved. D06 §5.2 references `teacher_membership_id` for timetable assignments, owned by OCE-57. The owner approved implementing `TeacherProfile`, institution-scoped `Subject`, and `TeacherSubjectAssignment` for specialisations only, deferring class/batch assignment.
+- **Decision:**
+  - **`Subject` lives in `apps.academic`** (academic structure domain), tenant-scoped, with `name` (120), `code` (40, optional), `is_active` and timestamps.
+    - Unique per institution on case-insensitive `name`.
+    - `code` unique per institution only when non-blank (conditional constraint).
+    - Deactivation sets `is_active = False`; no destructive delete. Reactivation is permitted for an authorised manager.
+    - No global or cross-institution subject catalogue in Release One.
+  - **`TeacherSubjectAssignment` lives in `apps.teachers`**, tenant-scoped, keyed on `teacher_membership` (compatible with D06 §5.2) with `subject`, `is_active`, `deactivated_at` and timestamps.
+    - `unique(institution, teacher_membership, subject)`.
+    - Strict tenant consistency is validated on every assignment: the membership must belong to the same institution and hold an active `TEACHER` or `HEAD_TEACHER` role; the subject must belong to the same institution and be active. Cross-tenant or cross-role references are rejected with validation errors, never silently coerced.
+    - Unassigning sets `is_active = False` and records an audit event; reassigning reactivates the same row.
+    - Assignments grant no permissions and no scheduling authority.
+  - **No academic-year dimension** in OCE-39. Assignments describe current specialisation only; historical, year-scoped data is deferred until a decision resolves DB-OQ-004.
+  - **`class_subjects` and class/batch assignment are not implemented** in OCE-39 and remain with OCE-57.
+- **Consequences:** One `academic` migration for `Subject` and one `teachers` migration for profile and assignment. Tests must cover case-insensitive name uniqueness, conditional code uniqueness, cross-tenant membership and subject rejection, inactive subject rejection, soft unassign, and reactivation.
+
+### D54 & OCE-39: OCE-39 Teacher and Subject API Contract and Deferred Boundaries
+
+- **Context:** D07 §4.3–4.5 lists teacher and subject endpoints but marks them **TO BE VERIFIED** and does not define paths, payloads, filters or error behaviour. `frontend/src/lib/api/endpoints.ts` currently registers `TEACHERS_MANAGEMENT` as `PENDING_BACKEND_M5` with `GET /teachers/`. D12 requires an agreed data and API contract before implementation.
+- **Decision:** Adopt the following as the authoritative OCE-39 contract, implemented under `/api/v1` with UUID identifiers and institution-scoped mirrors identical to `apps/students/urls.py`:
+  | Method | Path | Purpose |
+  | -- | -- | -- |
+  | GET / POST | `/api/v1/teachers/` | Union staff directory with filters / create teacher |
+  | GET / PATCH | `/api/v1/teachers/{id}/` | Profile detail / update name, designation, employee code |
+  | POST | `/api/v1/teachers/{id}/deactivate/` | Membership status transition to `INACTIVE` |
+  | POST | `/api/v1/teachers/{id}/reactivate/` | Membership status transition to `ACTIVE` |
+  | GET / POST | `/api/v1/teachers/{id}/subjects/` | List / assign a subject |
+  | DELETE | `/api/v1/teachers/{id}/subjects/{subject_id}/` | Soft unassign |
+  | GET / POST | `/api/v1/subjects/` | List / create subject |
+  | GET / PATCH | `/api/v1/subjects/{id}/` | Detail / update subject |
+  | POST | `/api/v1/subjects/{id}/deactivate/` | Soft deactivate subject |
+  - List filters: `search` (Bangla/English name, phone, employee code), `role`, `designation`, `status`, `subject`, `is_active` where applicable; bounded `limit` / `offset` pagination returning `{count, results}` consistent with existing modules.
+  - Error semantics: 400 validation, 401 unauthenticated, 403 role or tenant denial, 404 unknown or cross-tenant resource, 409 duplicate membership/employee code/subject name, 429 throttled.
+  - `TEACHERS_MANAGEMENT` and new subject entries move to `VERIFIED_AVAILABLE` only after merge.
+  - Explicitly **deferred**: `class_subjects` and `/class-subjects` (OCE-57), teacher CSV import and its columns (OCE-52), teacher feedback (OCE-53), leave-derived status (OCE-46), and any timetable model.
+- **Consequences:** D07 remains a draft and is not rewritten by this decision; OCE-39's contract is the verified subset for this module. Frontend typed contracts and the endpoint registry must match it exactly.
