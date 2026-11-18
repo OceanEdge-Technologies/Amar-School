@@ -106,6 +106,12 @@ class PermissionKey(StrEnum):
     ENROLLMENT_MANAGE = "enrollment.manage"
     ENROLLMENT_PROMOTE = "enrollment.promote"
 
+    # Teachers & Subjects (M5.3, OCE-39 / D50)
+    TEACHER_RECORD_VIEW = "teacher.record.view"
+    TEACHER_RECORD_MANAGE = "teacher.record.manage"
+    SUBJECT_VIEW = "subject.view"
+    SUBJECT_MANAGE = "subject.manage"
+
 
 class PlanEntitlement(StrEnum):
     """Subscription entitlements independent of role permissions (D04 Section 9)."""
@@ -185,6 +191,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.CLASS_VIEW,  # View school classes / batches
         PermissionKey.HOLIDAY_VIEW,  # View institution holiday calendar
         PermissionKey.ENROLLMENT_VIEW,  # View institution student enrollments
+        PermissionKey.TEACHER_RECORD_VIEW,  # Read-only faculty directory (OCE-39 / D50)
+        PermissionKey.SUBJECT_VIEW,  # View institution subject catalogue
     },
     UserRole.HEAD_TEACHER: {
         PermissionKey.STUDENT_RECORD_VIEW,  # School-wide view
@@ -215,6 +223,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.ENROLLMENT_VIEW,  # School student enrollments view
         PermissionKey.ENROLLMENT_MANAGE,  # School student enrollments management
         PermissionKey.ENROLLMENT_PROMOTE,  # School student promotions
+        PermissionKey.TEACHER_RECORD_VIEW,  # School-wide faculty directory (OCE-39 / D50)
+        PermissionKey.TEACHER_RECORD_MANAGE,  # Manage teacher profiles and assignments
+        PermissionKey.SUBJECT_VIEW,  # School subject catalogue view
+        PermissionKey.SUBJECT_MANAGE,  # School subject catalogue management
     },
     UserRole.COACHING_DIRECTOR: {
         PermissionKey.STUDENT_RECORD_VIEW,  # Coaching-center scope
@@ -241,6 +253,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.ENROLLMENT_VIEW,  # Coaching student enrollments view
         PermissionKey.ENROLLMENT_MANAGE,  # Coaching student enrollments management
         PermissionKey.ENROLLMENT_PROMOTE,  # Coaching student promotions
+        PermissionKey.TEACHER_RECORD_VIEW,  # Coaching faculty directory (OCE-39 / D50)
+        PermissionKey.TEACHER_RECORD_MANAGE,  # Manage coaching teacher profiles
+        PermissionKey.SUBJECT_VIEW,  # Coaching subject catalogue view
+        PermissionKey.SUBJECT_MANAGE,  # Coaching subject catalogue management
     },
     UserRole.AUTHORIZED_STAFF: {
         PermissionKey.STUDENT_DOCUMENT_VIEW,  # Confirmed: view restricted documents
@@ -253,6 +269,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.CLASS_VIEW,  # View school classes
         PermissionKey.HOLIDAY_VIEW,  # View holiday calendar
         PermissionKey.ENROLLMENT_VIEW,  # View student enrollments
+        PermissionKey.TEACHER_RECORD_VIEW,  # View faculty directory (OCE-39 / D50)
+        PermissionKey.TEACHER_RECORD_MANAGE,  # Manage teacher records (OCE-39 AC)
+        PermissionKey.SUBJECT_VIEW,  # View subject catalogue
+        PermissionKey.SUBJECT_MANAGE,  # Manage subject catalogue
         # Note: Delete restricted documents is strictly NO for Authorized Staff (PERM-T012)
         # All other capabilities remain OPEN -> Denied by default (AUTHZ-001)
     },

@@ -7,15 +7,18 @@ import { UserRole } from './roles';
 
 export interface TeacherRecord {
   id: string;
+  profileId: string | null;
+  membershipId: number;
   nameBn: string;
   nameEn: string;
   phone: string;
   role: UserRole;
   roleTitleBn: string;
   roleTitleEn: string;
+  designation: string;
+  employeeCode: string;
   subjects: string[];
-  classesAssigned: string[];
-  status: 'ACTIVE' | 'ON_LEAVE' | 'INACTIVE';
+  status: 'ACTIVE' | 'INACTIVE';
   joinDate: string;
 }
 

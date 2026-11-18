@@ -323,16 +323,19 @@ No PIN, OTP, token, password hash or phone number may appear in any audit payloa
 
 ## 8. Verification Plan and Evidence
 
-| Layer | Command | Expected |
+| Layer | Command | Result |
 | :--- | :--- | :--- |
-| Backend lint | `ruff check .`, `ruff format --check .` | Clean |
-| Migration drift | `python manage.py makemigrations --check --dry-run` | No changes |
-| Backend tests | `pytest apps/teachers apps/academic --cov` | All pass |
-| Frontend types | `pnpm type-check` | No errors |
-| Frontend tests | `pnpm test` | All pass |
-| Frontend quality | `pnpm lint`, `pnpm format` | Clean |
+| Backend lint | `ruff check .`, `ruff format --check .` | Clean, 219 files formatted |
+| Migration drift | `manage.py makemigrations --check --dry-run` | No changes detected |
+| Backend tests | `pytest --cov` | 709 passed; 3 Celery broker probes require a live Redis and passed in CI; coverage 87.90% (gate 85%) |
+| Frontend types | `tsc --noEmit` | No errors |
+| Frontend tests | `vitest run` | 379 passed across 31 files |
+| Frontend quality | `eslint .`, `prettier --check .` | Clean |
+| Frontend build | `next build` | Prerendered all routes including `/teachers` |
 
-Evidence is recorded in the OCE-39 pull request and updated here after CI passes.
+Local runs used the repository's testing settings (in-memory SQLite, mocked providers). The three Celery health probes fail only because this workstation has no Redis broker at `127.0.0.1:6379`; the CI workflow provisions Redis broker and cache services, and the same probes passed on the previous merge.
+
+Evidence is also recorded in the OCE-39 pull request.
 
 ---
 

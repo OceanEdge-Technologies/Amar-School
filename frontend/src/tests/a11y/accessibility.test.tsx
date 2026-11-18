@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import React from 'react';
 import axe from 'axe-core';
@@ -95,6 +95,43 @@ import {
 } from '@/components/features';
 import { I18nProvider } from '@/lib/i18n/context';
 import { ToastProvider } from '@/components/ui/toast';
+
+vi.mock('@/lib/api/teacher-service', () => ({
+  teacherService: {
+    getTeachers: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          membership_id: 1,
+          profile_id: 'teacher-profile-1',
+          user_id: 11,
+          name_bn: 'মাওলানা রফিকুল ইসলাম',
+          name_en: 'Maulana Rafiqul Islam',
+          phone_number: '+8801711100001',
+          role: 'HEAD_TEACHER',
+          designation: 'Assistant Head Teacher',
+          employee_code: 'EMP-000',
+          status: 'ACTIVE',
+          joined_at: '2018-01-01T00:00:00Z',
+          subjects: [{ id: 'subject-1', name: 'ইসলাম ও নৈতিক শিক্ষা', code: 'ISL' }],
+        },
+      ],
+    }),
+    createTeacher: vi.fn(),
+    getTeacher: vi.fn(),
+    updateTeacher: vi.fn(),
+    deactivateTeacher: vi.fn(),
+    reactivateTeacher: vi.fn(),
+    getTeacherSubjects: vi.fn(),
+    assignSubject: vi.fn(),
+    unassignSubject: vi.fn(),
+    getSubjects: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+    createSubject: vi.fn(),
+    updateSubject: vi.fn(),
+    deactivateSubject: vi.fn(),
+    ensureSubjects: vi.fn().mockResolvedValue([]),
+  },
+}));
 
 describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
   it('Button primitive has no accessibility violations', async () => {
