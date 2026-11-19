@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
-import { SAMPLE_LEAVE_APPLICATIONS } from '@/fixtures/sample-features';
-import { LeaveApplicationRecord } from '@/types/features';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { leaveService } from '@/lib/api/leave-service';
+import { LeaveApplicationRecord, LeaveStatusValue } from '@/lib/api/types';
+import { formatNumber } from '@/lib/i18n/formatters';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -19,533 +20,552 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/feedback/empty-state';
 import {
-  FileText,
+  CalendarDays,
   CheckCircle2,
-  XCircle,
+  AlertCircle,
+  Loader2,
   Plus,
-  Clock,
-  Calendar,
-  User,
   ShieldCheck,
-  ShieldAlert,
-  Check,
-  X,
+  XCircle,
+  Undo2,
+  Search,
 } from 'lucide-react';
+
+const APPLY_ROLES = ['STUDENT', 'TEACHER'];
+const LEADERSHIP_ROLES = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER', 'COACHING_DIRECTOR'];
+
+function statusBadge(status: LeaveStatusValue, isBn: boolean) {
+  if (status === 'APPROVED') {
+    return (
+      <Badge variant="success" className="text-[11px]">
+        {isBn ? 'অনুমোদিত' : 'Approved'}
+      </Badge>
+    );
+  }
+  if (status === 'REJECTED') {
+    return (
+      <Badge variant="outline" className="border-rose-300 text-[11px] text-rose-700">
+        {isBn ? 'প্রত্যাখ্যাত' : 'Rejected'}
+      </Badge>
+    );
+  }
+  if (status === 'WITHDRAWN') {
+    return (
+      <Badge variant="outline" className="text-[11px] text-slate-500">
+        {isBn ? 'প্রত্যাহৃত' : 'Withdrawn'}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="border-amber-300 text-[11px] text-amber-700">
+      {isBn ? 'অপেক্ষমাণ' : 'Pending'}
+    </Badge>
+  );
+}
+
+function todayPlus(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 export function LeavesWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
   const { currentRole, user } = useSession();
-  const isHeadTeacherOrDirector =
-    currentRole === 'HEAD_TEACHER' || currentRole === 'COACHING_DIRECTOR';
 
-  const [applications, setApplications] =
-    useState<LeaveApplicationRecord[]>(SAMPLE_LEAVE_APPLICATIONS);
-  const [activeTab, setActiveTab] = useState<'PENDING' | 'HISTORY'>('PENDING');
-  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-  const [formErrors, setFormErrors] = useState<{ applicantName?: string; reason?: string }>({});
+  const canApply = APPLY_ROLES.includes(currentRole);
+  const isLeadership = LEADERSHIP_ROLES.includes(currentRole);
+  const isTeacher = currentRole === 'TEACHER';
 
-  // Form state
-  const [formData, setFormData] = useState({
-    applicantType: 'STUDENT' as 'STUDENT' | 'TEACHER',
-    applicantNameBn: '',
-    roleLabelBn: '১০ম শ্রেণি (বিজ্ঞান শাখা)',
-    startDate: '2026-11-20',
-    endDate: '2026-11-22',
-    reasonBn: '',
+  const [leaves, setLeaves] = useState<LeaveApplicationRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isApplyOpen, setIsApplyOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [form, setForm] = useState({
+    startDate: todayPlus(1),
+    endDate: todayPlus(2),
+    reason: '',
   });
+  const [decisionTarget, setDecisionTarget] = useState<LeaveApplicationRecord | null>(null);
+  const [decisionType, setDecisionType] = useState<'approve' | 'reject'>('approve');
+  const [decisionComment, setDecisionComment] = useState('');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const pendingList = applications.filter((a) => a.status === 'PENDING');
-  const historyList = applications.filter((a) => a.status !== 'PENDING');
+  const showFeedback = useCallback((success: string | null, error: string | null) => {
+    setToastMessage(success);
+    setErrorMessage(error);
+    if (success || error) {
+      setTimeout(() => {
+        setToastMessage(null);
+        setErrorMessage(null);
+      }, 5000);
+    }
+  }, []);
 
-  const handleDecision = (id: string, decision: 'APPROVED' | 'REJECTED') => {
-    const app = applications.find((a) => a.id === id);
-    if (!app) return;
+  const loadLeaves = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const response = await leaveService.getLeaveApplications({ limit: 100 });
+      setLeaves(response.results);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Load failed';
+      showFeedback(
+        null,
+        isBn ? `ছুটির আবেদন লোড করা যায়নি: ${message}` : `Failed to load leave requests: ${message}`,
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isBn, showFeedback]);
 
-    // Check anti-self-approval PERM-T008
-    const isSelf = Boolean(
-      user &&
-      (app.applicantId === user.id ||
-        (user.name &&
-          (app.applicantNameBn?.includes(user.name) ||
-            app.applicantNameEn?.includes(user.name) ||
-            user.name?.includes(app.applicantNameBn)))),
-    );
-    if (isSelf) return;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadLeaves();
+  }, [loadLeaves]);
 
-    // D04 Section 6.2: Only Head Teacher or Coaching Director can decide Teacher leave
-    if (app.applicantType === 'TEACHER' && !isHeadTeacherOrDirector) return;
+  const filtered = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return leaves.filter((leave) => {
+      const matchesStatus = statusFilter === 'ALL' || leave.status === statusFilter;
+      const matchesType = typeFilter === 'ALL' || leave.applicant_type === typeFilter;
+      const matchesSearch =
+        !query ||
+        leave.applicant_name.toLowerCase().includes(query) ||
+        leave.student_name.toLowerCase().includes(query) ||
+        leave.student_code.toLowerCase().includes(query) ||
+        leave.reason.toLowerCase().includes(query);
+      return matchesStatus && matchesType && matchesSearch;
+    });
+  }, [leaves, searchQuery, statusFilter, typeFilter]);
 
-    setApplications((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              status: decision,
-              decisionBy: isHeadTeacherOrDirector
-                ? isBn
-                  ? 'প্রধান শিক্ষক'
-                  : 'Head Teacher'
-                : isBn
-                  ? 'শ্রেণি শিক্ষক'
-                  : 'Class Teacher',
-            }
-          : item,
-      ),
-    );
+  const pendingCount = leaves.filter((leave) => leave.status === 'PENDING').length;
+  const approvedCount = leaves.filter((leave) => leave.status === 'APPROVED').length;
 
-    setFeedbackMessage(
-      isBn
-        ? `আবেদনকারী ${app.applicantNameBn}-এর ছুটির আবেদন ${
-            decision === 'APPROVED' ? 'অনুমোদিত' : 'প্রত্যাখ্যাত'
-          } হয়েছে।`
-        : `Leave application for ${app.applicantNameEn || app.applicantNameBn} was ${
-            decision === 'APPROVED' ? 'approved' : 'rejected'
-          }.`,
-    );
-    setTimeout(() => setFeedbackMessage(null), 5000);
+  const canDecide = (leave: LeaveApplicationRecord): boolean => {
+    if (leave.status !== 'PENDING') return false;
+    if (leave.applicant_type === 'TEACHER') return isLeadership;
+    return isTeacher || isLeadership;
   };
 
-  const handleApply = (e: React.FormEvent) => {
-    e.preventDefault();
-    const errors: { applicantName?: string; reason?: string } = {};
-    if (!formData.applicantNameBn.trim()) {
-      errors.applicantName = isBn ? 'আবেদনকারীর নাম আবশ্যক।' : 'Applicant name is required.';
-    }
-    if (!formData.reasonBn.trim()) {
-      errors.reason = isBn ? 'ছুটির সুস্পষ্ট কারণ উল্লেখ করা আবশ্যক।' : 'Reason for leave is required.';
-    }
-    if (Object.keys(errors).length > 0) {
-      setFormErrors(errors);
+  const handleApply = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!form.reason.trim()) {
+      showFeedback(null, isBn ? 'ছুটির কারণ আবশ্যক।' : 'A leave reason is required.');
       return;
     }
-    setFormErrors({});
-
-    const newApp: LeaveApplicationRecord = {
-      id: `la-${Date.now()}`,
-      applicantType: formData.applicantType,
-      applicantId: user?.id || `app-${Date.now()}`,
-      applicantNameBn: formData.applicantNameBn.trim(),
-      applicantNameEn: formData.applicantNameBn.trim(),
-      roleLabelBn: formData.roleLabelBn,
-      targetClassOrSubject: formData.applicantType === 'STUDENT' ? '১০ম শ্রেণি' : 'বিজ্ঞান বিভাগ',
-      startDate: formData.startDate,
-      endDate: formData.endDate,
-      daysCount: 3,
-      reasonBn: formData.reasonBn.trim(),
-      reasonEn: formData.reasonBn.trim(),
-      status: 'PENDING',
-      appliedAt: '২০২৬-১১-১৬',
-    };
-
-    setApplications((prev) => [newApp, ...prev]);
-    setIsApplyModalOpen(false);
-    setFeedbackMessage(
-      isBn
-        ? `ছুটির আবেদন সফলভাবে জমা হয়েছে। কর্তৃপক্ষের অনুমোদনের জন্য অপেক্ষমাণ।`
-        : 'Leave application submitted successfully, pending approval.',
-    );
-    setFormData({
-      applicantType: 'STUDENT',
-      applicantNameBn: '',
-      roleLabelBn: '১০ম শ্রেণি (বিজ্ঞান শাখা)',
-      startDate: '2026-11-20',
-      endDate: '2026-11-22',
-      reasonBn: '',
-    });
-    setTimeout(() => setFeedbackMessage(null), 5000);
+    setIsSaving(true);
+    try {
+      const created = await leaveService.createLeave({
+        start_date: form.startDate,
+        end_date: form.endDate,
+        reason: form.reason.trim(),
+      });
+      setLeaves((prev) => [created, ...prev]);
+      setIsApplyOpen(false);
+      setForm({ startDate: todayPlus(1), endDate: todayPlus(2), reason: '' });
+      showFeedback(
+        isBn ? 'ছুটির আবেদন সফলভাবে জমা হয়েছে।' : 'Leave request submitted successfully.',
+        null,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Submit failed';
+      showFeedback(
+        null,
+        isBn ? `ছুটির আবেদন জমা ব্যর্থ: ${message}` : `Failed to submit leave: ${message}`,
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const displayedList = activeTab === 'PENDING' ? pendingList : historyList;
+  const handleDecision = async () => {
+    if (!decisionTarget) return;
+    try {
+      const updated =
+        decisionType === 'approve'
+          ? await leaveService.approveLeave(decisionTarget.id, decisionComment)
+          : await leaveService.rejectLeave(decisionTarget.id, decisionComment);
+      setLeaves((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setDecisionTarget(null);
+      setDecisionComment('');
+      showFeedback(
+        decisionType === 'approve'
+          ? isBn
+            ? 'ছুটির আবেদন অনুমোদিত হয়েছে।'
+            : 'Leave approved.'
+          : isBn
+            ? 'ছুটির আবেদন প্রত্যাখ্যাত হয়েছে।'
+            : 'Leave rejected.',
+        null,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Decision failed';
+      showFeedback(null, isBn ? `সিদ্ধান্ত ব্যর্থ: ${message}` : `Decision failed: ${message}`);
+    }
+  };
+
+  const handleWithdraw = async (leave: LeaveApplicationRecord) => {
+    try {
+      const updated = await leaveService.withdrawLeave(leave.id);
+      setLeaves((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      showFeedback(isBn ? 'আবেদন প্রত্যাহার করা হয়েছে।' : 'Leave request withdrawn.', null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Withdraw failed';
+      showFeedback(null, isBn ? `প্রত্যাহার ব্যর্থ: ${message}` : `Withdraw failed: ${message}`);
+    }
+  };
+
+  if (!canApply && !isLeadership) {
+    return (
+      <Card className="border-rose-200 bg-rose-50/70 p-6 dark:border-rose-900/60 dark:bg-rose-950/30">
+        <div className="flex items-start gap-4">
+          <AlertCircle className="h-6 w-6 text-rose-600" />
+          <p className="text-sm text-rose-800 dark:text-rose-300">
+            {isBn
+              ? 'ছুটি ব্যবস্থাপনায় আপনার প্রবেশাধিকার নেই।'
+              : 'You do not have access to leave management.'}
+          </p>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {feedbackMessage && (
+      {toastMessage && (
         <div
           role="status"
           aria-live="polite"
           className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
         >
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span>{feedbackMessage}</span>
+          <CheckCircle2 className="h-5 w-5" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+      {errorMessage && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <AlertCircle className="h-5 w-5" />
+          <span>{errorMessage}</span>
         </div>
       )}
 
-      {/* Header with Apply Button */}
-      <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-              <Calendar className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {isBn ? 'ছুটি ব্যবস্থাপনা ও আবেদন অনুমোদন' : 'Leave Management & Approvals'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isBn
-                  ? `মোট অপেক্ষমাণ আবেদন: ${pendingList.length}টি • মোট অনুমোদিত/নিষ্পন্ন: ${historyList.length}টি`
-                  : `${pendingList.length} Pending • ${historyList.length} Processed History`}
-              </p>
-            </div>
-          </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-500">{isBn ? 'মোট আবেদন' : 'Total requests'}</p>
+            <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {formatNumber(leaves.length, isBn ? 'bn' : 'en')}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-500">{isBn ? 'অপেক্ষমাণ' : 'Pending'}</p>
+            <p className="text-lg font-bold text-amber-700 dark:text-amber-400">
+              {formatNumber(pendingCount, isBn ? 'bn' : 'en')}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-500">{isBn ? 'অনুমোদিত' : 'Approved'}</p>
+            <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
+              {formatNumber(approvedCount, isBn ? 'bn' : 'en')}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
 
-          <Button
-            variant="primary"
-            className="gap-1.5 self-start sm:self-auto"
-            onClick={() => setIsApplyModalOpen(true)}
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isBn ? 'ছুটির আবেদন জমা দিন' : 'Apply for Leave'}</span>
-          </Button>
+      <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                type="search"
+                aria-label={isBn ? 'ছুটির আবেদন খুঁজুন' : 'Search leave requests'}
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={isBn ? 'নাম, আইডি বা কারণ খুঁজুন...' : 'Search by name, ID or reason...'}
+                className="h-10 pl-9"
+              />
+            </div>
+            <Select
+              aria-label={isBn ? 'স্ট্যাটাস ফিল্টার' : 'Status filter'}
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              options={[
+                { value: 'ALL', label: isBn ? 'সকল স্ট্যাটাস' : 'All statuses' },
+                { value: 'PENDING', label: isBn ? 'অপেক্ষমাণ' : 'Pending' },
+                { value: 'APPROVED', label: isBn ? 'অনুমোদিত' : 'Approved' },
+                { value: 'REJECTED', label: isBn ? 'প্রত্যাখ্যাত' : 'Rejected' },
+                { value: 'WITHDRAWN', label: isBn ? 'প্রত্যাহৃত' : 'Withdrawn' },
+              ]}
+            />
+            <Select
+              aria-label={isBn ? 'ধরন ফিল্টার' : 'Type filter'}
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              options={[
+                { value: 'ALL', label: isBn ? 'সকল ধরন' : 'All types' },
+                { value: 'STUDENT', label: isBn ? 'শিক্ষার্থী' : 'Student' },
+                { value: 'TEACHER', label: isBn ? 'শিক্ষক' : 'Teacher' },
+              ]}
+            />
+          </div>
+          {canApply && (
+            <Button variant="primary" className="h-10 gap-1.5" onClick={() => setIsApplyOpen(true)}>
+              <Plus className="h-4 w-4" />
+              <span>{isBn ? 'ছুটির আবেদন জমা দিন' : 'Apply for leave'}</span>
+            </Button>
+          )}
         </CardContent>
       </Card>
 
-      {/* Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800">
-        <button
-          onClick={() => setActiveTab('PENDING')}
-          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
-            activeTab === 'PENDING'
-              ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-          }`}
-        >
-          <Clock className="h-4 w-4" />
-          <span>
-            {isBn ? 'অপেক্ষমাণ আবেদন' : 'Pending Applications'} ({pendingList.length})
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('HISTORY')}
-          className={`flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-semibold transition-colors ${
-            activeTab === 'HISTORY'
-              ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-          }`}
-        >
-          <FileText className="h-4 w-4" />
-          <span>
-            {isBn ? 'নিষ্পন্ন ও পূর্ববর্তী রেকর্ড' : 'History & Archive'} ({historyList.length})
-          </span>
-        </button>
-      </div>
-
-      {/* Applications List */}
-      {displayedList.length === 0 ? (
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{isBn ? 'ছুটির আবেদন লোড হচ্ছে...' : 'Loading leave requests...'}</span>
+        </div>
+      ) : filtered.length === 0 ? (
         <EmptyState
-          title={
-            activeTab === 'PENDING'
-              ? isBn
-                ? 'কোনো অপেক্ষমাণ ছুটির আবেদন নেই'
-                : 'No pending leave applications'
-              : isBn
-                ? 'কোনো পূর্ববর্তী ছুটির রেকর্ড নেই'
-                : 'No historical records found'
-          }
+          title={isBn ? 'কোনো ছুটির আবেদন নেই' : 'No leave requests'}
           description={
             isBn
-              ? 'নতুন আবেদন জমা হলে এখানে তালিকাভুক্ত হবে।'
-              : 'New leave requests will appear here for review.'
+              ? 'নতুন আবেদন জমা দিলে বা অনুমোদনের জন্য এলে এখানে দেখা যাবে।'
+              : 'Submitted or assignable leave requests will appear here.'
           }
-          icon={<Calendar className="h-6 w-6" />}
+          icon={<CalendarDays className="h-6 w-6" />}
         />
       ) : (
-        <div className="space-y-4">
-          {displayedList.map((app) => (
-            <Card
-              key={app.id}
-              className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
-            >
-              <CardContent className="p-5">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                        {isBn ? app.applicantNameBn : app.applicantNameEn}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {filtered.map((leave) => {
+            const isOwn = leave.applicant_name === user?.name;
+            return (
+              <Card
+                key={leave.id}
+                className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
+              >
+                <CardContent className="space-y-3 p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {leave.applicant_type === 'STUDENT'
+                          ? isBn
+                            ? leave.student_name || leave.applicant_name
+                            : leave.student_name || leave.applicant_name
+                          : leave.applicant_name}
                       </h4>
-                      <Badge variant="outline" className="text-xs">
-                        {app.applicantType === 'TEACHER'
-                          ? isBn
-                            ? 'শিক্ষক'
-                            : 'Teacher'
-                          : isBn
-                            ? 'শিক্ষার্থী'
-                            : 'Student'}
-                      </Badge>
-                      <Badge
-                        variant={
-                          app.status === 'APPROVED'
-                            ? 'success'
-                            : app.status === 'REJECTED'
-                              ? 'destructive'
-                              : 'warning'
-                        }
-                        className="text-xs"
-                      >
-                        {app.status === 'APPROVED'
-                          ? isBn
-                            ? 'অনুমোদিত'
-                            : 'Approved'
-                          : app.status === 'REJECTED'
-                            ? isBn
-                              ? 'প্রত্যাখ্যাত'
-                              : 'Rejected'
-                            : isBn
-                              ? 'অপেক্ষমাণ'
-                              : 'Pending'}
-                      </Badge>
+                      <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        {leave.start_date} → {leave.end_date} •{' '}
+                        {isBn
+                          ? `${formatNumber(leave.days_count, 'bn')} দিন`
+                          : `${leave.days_count} day(s)`}
+                      </p>
                     </div>
-
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {app.roleLabelBn} • {isBn ? 'আবেদনের তারিখ:' : 'Applied on:'} {app.appliedAt}
-                    </p>
-
-                    <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-                      <span className="mb-0.5 block font-semibold">
-                        {isBn ? 'ছুটির কারণ:' : 'Reason for Leave:'}
-                      </span>
-                      <p>{isBn ? app.reasonBn : app.reasonEn}</p>
-                    </div>
-
-                    <div className="flex items-center gap-4 pt-1 text-xs text-slate-600 dark:text-slate-300">
-                      <span className="flex items-center gap-1.5 font-medium">
-                        <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                        <span>
-                          {app.startDate} থেকে {app.endDate} ({app.daysCount}{' '}
-                          {isBn ? 'দিন' : 'days'})
-                        </span>
-                      </span>
-
-                      {app.decisionBy && (
-                        <span className="text-slate-500">
-                          {isBn ? 'সিদ্ধান্ত প্রদানকারী:' : 'Decision by:'} {app.decisionBy}
-                        </span>
-                      )}
-                    </div>
+                    {statusBadge(leave.status, isBn)}
                   </div>
 
-                  {/* Actions for Approver */}
-                  {(() => {
-                    if (app.status !== 'PENDING') return null;
+                  <p className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+                    {leave.reason}
+                  </p>
 
-                    const isTeacherLeave = app.applicantType === 'TEACHER';
-                    const isStudentRole = currentRole === 'STUDENT';
-                    const isAuthorizedRole = isTeacherLeave
-                      ? isHeadTeacherOrDirector
-                      : [
-                          'HEAD_TEACHER',
-                          'COACHING_DIRECTOR',
-                          'ASSISTANT_HEAD_TEACHER',
-                          'TEACHER',
-                        ].includes(currentRole);
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span>
+                      {leave.applicant_type === 'STUDENT'
+                        ? isBn
+                          ? 'শিক্ষার্থী ছুটি'
+                          : 'Student leave'
+                        : isBn
+                          ? 'শিক্ষক ছুটি'
+                          : 'Teacher leave'}
+                    </span>
+                    <span>{leave.submitted_at.slice(0, 10)}</span>
+                  </div>
 
-                    const isSelf = Boolean(
-                      user &&
-                      (app.applicantId === user.id ||
-                        (user.name &&
-                          (app.applicantNameBn?.includes(user.name) ||
-                            app.applicantNameEn?.includes(user.name) ||
-                            user.name?.includes(app.applicantNameBn)))),
-                    );
+                  {leave.decisions && leave.decisions.length > 0 && (
+                    <div className="rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
+                      {leave.decisions.map((decision) => (
+                        <p key={decision.id}>
+                          <span className="font-semibold">{decision.decision}</span> •{' '}
+                          {decision.decided_by_name}
+                          {decision.comment ? ` — ${decision.comment}` : ''}
+                        </p>
+                      ))}
+                    </div>
+                  )}
 
-                    if (isSelf) {
-                      return (
-                        <div className="flex flex-col items-end gap-1.5 pt-2 sm:pt-0">
-                          <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
-                            <ShieldAlert className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-                            <span>
-                              {isBn
-                                ? 'নিজের ছুটির আবেদন নিজে অনুমোদন করা যাবে না (PERM-T008)'
-                                : 'Cannot approve own leave application (PERM-T008)'}
-                            </span>
-                          </span>
-                          <div className="flex gap-2 opacity-50">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              disabled
-                              className="h-8 gap-1 bg-emerald-600 text-xs text-white"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              <span>{isBn ? 'অনুমোদন দিন' : 'Approve'}</span>
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled
-                              className="h-8 gap-1 border-rose-200 text-xs text-rose-600 dark:border-rose-900"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              <span>{isBn ? 'প্রত্যাখ্যান' : 'Reject'}</span>
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    if (isTeacherLeave && !isHeadTeacherOrDirector) {
-                      return (
-                        <div className="pt-2 sm:pt-0">
-                          <Badge
-                            variant="outline"
-                            className="border-slate-300 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400"
-                          >
-                            {isBn
-                              ? 'শুধুমাত্র প্রধান শিক্ষক শিক্ষকগণের ছুটি অনুমোদন করতে পারেন (D04)'
-                              : 'Only Head Teacher can decide teacher leaves (D04)'}
-                          </Badge>
-                        </div>
-                      );
-                    }
-
-                    if (isAuthorizedRole && !isStudentRole) {
-                      return (
-                        <div className="flex shrink-0 items-center gap-2 self-end pt-2 sm:self-start sm:pt-0">
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => handleDecision(app.id, 'APPROVED')}
-                            className="h-9 gap-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
-                          >
-                            <Check className="h-4 w-4" />
-                            <span>{isBn ? 'অনুমোদন দিন' : 'Approve'}</span>
-                          </Button>
-
+                  {(canDecide(leave) || (isOwn && leave.status === 'PENDING')) && (
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                      {isOwn && leave.status === 'PENDING' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs"
+                          onClick={() => handleWithdraw(leave)}
+                        >
+                          <Undo2 className="mr-1 h-3.5 w-3.5" />
+                          {isBn ? 'প্রত্যাহার' : 'Withdraw'}
+                        </Button>
+                      )}
+                      {canDecide(leave) && (
+                        <>
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => handleDecision(app.id, 'REJECTED')}
-                            className="h-9 gap-1 border-rose-200 text-xs text-rose-600 hover:bg-rose-50 dark:border-rose-900"
+                            className="h-8 text-xs text-emerald-700"
+                            onClick={() => {
+                              setDecisionTarget(leave);
+                              setDecisionType('approve');
+                              setDecisionComment('');
+                            }}
                           >
-                            <X className="h-4 w-4" />
-                            <span>{isBn ? 'প্রত্যাখ্যান' : 'Reject'}</span>
+                            <ShieldCheck className="mr-1 h-3.5 w-3.5" />
+                            {isBn ? 'অনুমোদন দিন' : 'Approve'}
                           </Button>
-                        </div>
-                      );
-                    }
-
-                    return null;
-                  })()}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs text-rose-700"
+                            onClick={() => {
+                              setDecisionTarget(leave);
+                              setDecisionType('reject');
+                              setDecisionComment('');
+                            }}
+                          >
+                            <XCircle className="mr-1 h-3.5 w-3.5" />
+                            {isBn ? 'প্রত্যাখ্যান' : 'Reject'}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
 
-      {/* Apply Leave Modal */}
-      <Dialog open={isApplyModalOpen} onOpenChange={setIsApplyModalOpen}>
-        <DialogContent onClose={() => setIsApplyModalOpen(false)}>
+      <Dialog open={isApplyOpen} onOpenChange={setIsApplyOpen}>
+        <DialogContent onClose={() => setIsApplyOpen(false)}>
           <DialogHeader>
-            <DialogTitle>{isBn ? 'ছুটির আবেদনপত্র জমা দিন' : 'Apply for Leave'}</DialogTitle>
+            <DialogTitle>{isBn ? 'ছুটির আবেদন জমা দিন' : 'Apply for Leave'}</DialogTitle>
             <DialogDescription>
-              {isBn ? 'আবেদনের সময়কাল ও সুস্পষ্ট কারণ উল্লেখ করুন।' : 'Specify leave dates and reason.'}
+              {isBn
+                ? 'আবেদনের সময়কাল ও সুস্পষ্ট কারণ উল্লেখ করুন।'
+                : 'Specify leave dates and a clear reason.'}
             </DialogDescription>
           </DialogHeader>
-
-          <form onSubmit={handleApply} className="space-y-4 pt-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'আবেদনকারীর ধরন *' : 'Applicant Type *'}
-              </label>
-              <Select
-                value={formData.applicantType}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    applicantType: e.target.value as 'STUDENT' | 'TEACHER',
-                    roleLabelBn:
-                      e.target.value === 'STUDENT'
-                        ? '১০ম শ্রেণি (বিজ্ঞান শাখা)'
-                        : 'সহকারী শিক্ষক (পদার্থবিজ্ঞান)',
-                  }))
-                }
-                options={[
-                  { value: 'STUDENT', label: isBn ? 'শিক্ষার্থী' : 'Student' },
-                  { value: 'TEACHER', label: isBn ? 'শিক্ষক' : 'Teacher' },
-                ]}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'আবেদনকারীর নাম *' : 'Applicant Full Name *'}
-              </label>
-              <Input
-                value={formData.applicantNameBn}
-                onChange={(e) => {
-                  setFormData((prev) => ({ ...prev, applicantNameBn: e.target.value }));
-                  if (formErrors.applicantName) {
-                    setFormErrors((prev) => ({ ...prev, applicantName: undefined }));
+          <form onSubmit={handleApply} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {isBn ? 'শুরুর তারিখ' : 'Start date'}
+                </label>
+                <Input
+                  type="date"
+                  aria-label={isBn ? 'শুরুর তারিখ' : 'Start date'}
+                  value={form.startDate}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, startDate: event.target.value }))
                   }
-                }}
-                placeholder="যেমন: সাকিব হাসান (রোল: ০১)"
-              />
-              {formErrors.applicantName && (
-                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                  {formErrors.applicantName}
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'ছুটি শুরুর তারিখ *' : 'Start Date *'}
-                </label>
-                <Input
-                  type="date"
-                  value={formData.startDate}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, startDate: e.target.value }))}
+                  required
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'ছুটি শেষের তারিখ *' : 'End Date *'}
+                  {isBn ? 'শেষ তারিখ' : 'End date'}
                 </label>
                 <Input
                   type="date"
-                  value={formData.endDate}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, endDate: e.target.value }))}
+                  aria-label={isBn ? 'শেষ তারিখ' : 'End date'}
+                  value={form.endDate}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, endDate: event.target.value }))
+                  }
+                  required
                 />
               </div>
             </div>
-
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'ছুটির সুস্পষ্ট কারণ *' : 'Reason for Leave *'}
+                {isBn ? 'কারণ *' : 'Reason *'}
               </label>
               <textarea
-                value={formData.reasonBn}
-                onChange={(e) => {
-                  setFormData((prev) => ({ ...prev, reasonBn: e.target.value }));
-                  if (formErrors.reason) {
-                    setFormErrors((prev) => ({ ...prev, reason: undefined }));
-                  }
-                }}
-                rows={3}
-                className="w-full rounded-lg border border-slate-300 p-2 text-xs focus:border-emerald-500 focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                placeholder="অসুস্থতাজনিত বা পারিবারিক কারণ লিখুন..."
+                aria-label={isBn ? 'ছুটির কারণ' : 'Leave reason'}
+                value={form.reason}
+                onChange={(event) => setForm((prev) => ({ ...prev, reason: event.target.value }))}
+                rows={4}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                required
               />
-              {formErrors.reason && (
-                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                  {formErrors.reason}
-                </p>
-              )}
             </div>
-
-            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Button type="button" variant="outline" onClick={() => setIsApplyModalOpen(false)}>
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={() => setIsApplyOpen(false)}>
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
-              <Button type="submit" variant="primary">
-                {isBn ? 'আবেদন জমা দিন' : 'Submit Application'}
+              <Button type="submit" variant="primary" disabled={isSaving}>
+                {isSaving
+                  ? isBn
+                    ? 'জমা হচ্ছে...'
+                    : 'Submitting...'
+                  : isBn
+                    ? 'আবেদন জমা দিন'
+                    : 'Submit'}
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!decisionTarget} onOpenChange={(open) => !open && setDecisionTarget(null)}>
+        <DialogContent onClose={() => setDecisionTarget(null)}>
+          <DialogHeader>
+            <DialogTitle>
+              {decisionType === 'approve'
+                ? isBn
+                  ? 'ছুটি অনুমোদন'
+                  : 'Approve Leave'
+                : isBn
+                  ? 'ছুটি প্রত্যাখ্যান'
+                  : 'Reject Leave'}
+            </DialogTitle>
+            <DialogDescription>
+              {decisionTarget?.applicant_type === 'STUDENT'
+                ? decisionTarget?.student_name
+                : decisionTarget?.applicant_name}
+            </DialogDescription>
+          </DialogHeader>
+          <textarea
+            aria-label={isBn ? 'মন্তব্য' : 'Comment'}
+            value={decisionComment}
+            onChange={(event) => setDecisionComment(event.target.value)}
+            rows={3}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDecisionTarget(null)}>
+              {isBn ? 'বাতিল' : 'Cancel'}
+            </Button>
+            <Button variant="primary" onClick={handleDecision}>
+              {decisionType === 'approve'
+                ? isBn
+                  ? 'অনুমোদন দিন'
+                  : 'Approve'
+                : isBn
+                  ? 'প্রত্যাখ্যান করুন'
+                  : 'Reject'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

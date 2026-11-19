@@ -243,6 +243,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.NOTE_CREATE,  # Create coaching notes
         PermissionKey.NOTE_VIEW,  # View coaching notes
         PermissionKey.EXAM_CONFIG,  # Configure coaching exam types (D70)
+        PermissionKey.LEAVE_STUDENT_DECIDE,  # Decide student leave (D72)
+        PermissionKey.LEAVE_TEACHER_DECIDE,  # Decide teacher leave (D72)
         PermissionKey.AI_TOOLS_USE,  # Premium plan entitlement required
         PermissionKey.MEMBERSHIP_MANAGE,  # Manage coaching center memberships
         PermissionKey.GUARDIAN_VIEW,  # Coaching-wide guardian contacts view

@@ -1036,3 +1036,49 @@ export interface SaveExamMarksPayload {
     marks_obtained?: string | null;
   }>;
 }
+
+export type LeaveApplicantType = 'STUDENT' | 'TEACHER';
+export type LeaveStatusValue = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+
+export interface LeaveDecisionRecord {
+  id: string;
+  decision: 'APPROVED' | 'REJECTED';
+  decided_by_name: string;
+  comment: string;
+  is_override: boolean;
+  supersedes_decision: string | null;
+  created_at: string;
+}
+
+export interface LeaveRecipientRecord {
+  id: string;
+  teacher_membership: number;
+  teacher_name: string;
+}
+
+export interface LeaveApplicationRecord {
+  id: string;
+  applicant_type: LeaveApplicantType;
+  applicant_name: string;
+  applicant_role: string;
+  student_profile: string | null;
+  student_name: string;
+  student_code: string;
+  start_date: string;
+  end_date: string;
+  days_count: number;
+  reason: string;
+  status: LeaveStatusValue;
+  submitted_at: string;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+  recipients?: LeaveRecipientRecord[];
+  decisions?: LeaveDecisionRecord[];
+}
+
+export interface CreateLeavePayload {
+  start_date: string;
+  end_date: string;
+  reason: string;
+}
