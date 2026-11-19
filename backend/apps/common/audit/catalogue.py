@@ -224,6 +224,21 @@ AUDIT_EVENT_CATALOGUE: tuple[AuditEventDefinition, ...] = (
             ("notification.fan_out_dispatched", "notification_batch", "Notification fan-out", True),
             ("task.dead_letter", "task", "Task moved to dead letter"),
             ("task.retried", "task", "Task retried"),
+            (
+                "communication.absence.batch_completed",
+                "communication_dispatch",
+                "Absence SMS batch completed",
+            ),
+            (
+                "communication.monthly_report.batch_completed",
+                "communication_dispatch",
+                "Monthly report batch completed",
+            ),
+            (
+                "communication.result.batch_completed",
+                "communication_dispatch",
+                "Result SMS batch completed",
+            ),
         ),
     ),
 )
