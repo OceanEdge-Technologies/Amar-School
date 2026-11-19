@@ -3,14 +3,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
-import { examService } from '@/lib/api/exam-service';
+import { examMarksService, examService } from '@/lib/api/exam-service';
 import { academicService } from '@/lib/api/academic-service';
 import { teacherService } from '@/lib/api/teacher-service';
 import {
   AcademicClassRecord,
   AcademicYearRecord,
+  ExamMarkRow,
+  ExamResultRow,
   ExamSetupRecord,
   ExamTypeRecord,
+  MyResultRecord,
   SubjectRecord,
 } from '@/lib/api/types';
 import { formatNumber } from '@/lib/i18n/formatters';
@@ -26,6 +29,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
+import { ConfirmationDialog } from '@/components/feedback/confirmation-dialog';
 import { EmptyState } from '@/components/feedback/empty-state';
 import {
   Award,
@@ -88,6 +92,22 @@ export function ExamsWorkflow() {
   const [typeForm, setTypeForm] = useState({ name: '', approval: false });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [marksExam, setMarksExam] = useState<ExamSetupRecord | null>(null);
+  const [marksRows, setMarksRows] = useState<ExamMarkRow[]>([]);
+  const [isMarksOpen, setIsMarksOpen] = useState(false);
+  const [isSavingMarks, setIsSavingMarks] = useState(false);
+  const [resultsExam, setResultsExam] = useState<ExamSetupRecord | null>(null);
+  const [resultRows, setResultRows] = useState<ExamResultRow[]>([]);
+  const [isResultsOpen, setIsResultsOpen] = useState(false);
+  const [decisionExam, setDecisionExam] = useState<ExamSetupRecord | null>(null);
+  const [decisionType, setDecisionType] = useState<'approve' | 'reject'>('approve');
+  const [decisionComment, setDecisionComment] = useState('');
+  const [publishExamTarget, setPublishExamTarget] = useState<ExamSetupRecord | null>(null);
+  const [myResults, setMyResults] = useState<MyResultRecord[]>([]);
+  const canDecide = CONFIG_ROLES.includes(currentRole);
+  const requiresApproval = (exam: ExamSetupRecord) =>
+    examTypes.find((type) => type.id === exam.exam_type_id)?.requires_head_teacher_approval ??
+    false;
 
   const showFeedback = useCallback((success: string | null, error: string | null) => {
     setToastMessage(success);
@@ -243,23 +263,186 @@ export function ExamsWorkflow() {
     }
   };
 
+  useEffect(() => {
+    if (!isStudent) return;
+    let ignore = false;
+    async function loadStudentResults() {
+      try {
+        const response = await examMarksService.getMyResults();
+        if (!ignore) setMyResults(response.results);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Load failed';
+        if (!ignore) {
+          showFeedback(
+            null,
+            isBn ? `ফলাফল লোড করা যায়নি: ${message}` : `Failed to load results: ${message}`,
+          );
+        }
+      }
+    }
+    loadStudentResults();
+    return () => {
+      ignore = true;
+    };
+  }, [isBn, isStudent, showFeedback]);
+
+  const openMarks = async (exam: ExamSetupRecord) => {
+    setMarksExam(exam);
+    setIsMarksOpen(true);
+    setIsSavingMarks(true);
+    try {
+      const response = await examMarksService.getMarks(exam.id);
+      setMarksRows(response.results);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Load failed';
+      showFeedback(
+        null,
+        isBn ? `নম্বর লোড করা যায়নি: ${message}` : `Failed to load marks: ${message}`,
+      );
+      setIsMarksOpen(false);
+    } finally {
+      setIsSavingMarks(false);
+    }
+  };
+
+  const saveMarks = async () => {
+    if (!marksExam) return;
+    setIsSavingMarks(true);
+    try {
+      await examMarksService.saveMarks(marksExam.id, {
+        records: marksRows.map((row) => ({
+          enrollment_id: row.enrollment_id,
+          entry_status: row.entry_status,
+          marks_obtained: row.entry_status === 'ENTERED' ? row.marks_obtained : null,
+        })),
+      });
+      setIsMarksOpen(false);
+      showFeedback(isBn ? 'নম্বর সফলভাবে সংরক্ষিত হয়েছে।' : 'Marks saved successfully.', null);
+      const refreshed = await examService.getExams({ limit: 100 });
+      setExams(refreshed.results);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Save failed';
+      showFeedback(
+        null,
+        isBn ? `নম্বর সংরক্ষণ ব্যর্থ: ${message}` : `Failed to save marks: ${message}`,
+      );
+    } finally {
+      setIsSavingMarks(false);
+    }
+  };
+
+  const submitForApproval = async (exam: ExamSetupRecord) => {
+    try {
+      const updated = await examMarksService.submitExam(exam.id);
+      setExams((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      showFeedback(isBn ? 'অনুমোদনের জন্য পাঠানো হয়েছে।' : 'Submitted for approval.', null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Submit failed';
+      showFeedback(null, isBn ? `জমা ব্যর্থ: ${message}` : `Submit failed: ${message}`);
+    }
+  };
+
+  const openResults = async (exam: ExamSetupRecord) => {
+    try {
+      const response = await examMarksService.getResults(exam.id);
+      setResultRows(response.results);
+      setResultsExam(exam);
+      setIsResultsOpen(true);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Load failed';
+      showFeedback(
+        null,
+        isBn ? `ফলাফল লোড ব্যর্থ: ${message}` : `Failed to load results: ${message}`,
+      );
+    }
+  };
+
+  const handleDecision = async () => {
+    if (!decisionExam) return;
+    try {
+      const updated =
+        decisionType === 'approve'
+          ? await examMarksService.approveExam(decisionExam.id, decisionComment)
+          : await examMarksService.rejectExam(decisionExam.id, decisionComment);
+      setExams((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setDecisionExam(null);
+      setDecisionComment('');
+      showFeedback(
+        decisionType === 'approve'
+          ? isBn
+            ? 'ফলাফল অনুমোদিত হয়েছে।'
+            : 'Results approved.'
+          : isBn
+            ? 'ফলাফল প্রত্যাখ্যাত হয়েছে।'
+            : 'Results rejected.',
+        null,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Decision failed';
+      showFeedback(null, isBn ? `সিদ্ধান্ত ব্যর্থ: ${message}` : `Decision failed: ${message}`);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (!publishExamTarget) return;
+    try {
+      const updated = await examMarksService.publishExam(publishExamTarget.id);
+      setExams((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setPublishExamTarget(null);
+      showFeedback(isBn ? 'ফলাফল সফলভাবে প্রকাশিত হয়েছে।' : 'Results published successfully.', null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Publish failed';
+      showFeedback(null, isBn ? `প্রকাশ ব্যর্থ: ${message}` : `Publish failed: ${message}`);
+    }
+  };
+
   if (isStudent) {
     return (
-      <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <CardContent className="flex items-start gap-4 p-6">
-          <Award className="h-6 w-6 text-slate-400" />
-          <div className="space-y-1">
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {isBn ? 'ফলাফল শীঘ্রই আসছে' : 'Results coming soon'}
-            </h3>
-            <p className="text-sm text-slate-500">
-              {isBn
-                ? 'নম্বর এন্ট্রি ও ফলাফল প্রকাশ OCE-42 মডিউলে যুক্ত হবে।'
-                : 'Marks entry and result publication arrive with OCE-42.'}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="space-y-4">
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardHeader>
+            <CardTitle>{isBn ? 'আমার প্রকাশিত ফলাফল' : 'My Published Results'}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {myResults.length === 0 ? (
+              <EmptyState
+                title={isBn ? 'কোনো প্রকাশিত ফলাফল নেই' : 'No published results'}
+                description={
+                  isBn
+                    ? 'ফলাফল প্রকাশ হলে এখানে নম্বর ও শতাংশ দেখা যাবে।'
+                    : 'Marks and percentages appear here once results are published.'
+                }
+                icon={<Award className="h-6 w-6" />}
+              />
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {myResults.map((result) => (
+                  <li key={result.exam_id} className="flex items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {result.title}
+                      </p>
+                      <p className="text-xs text-slate-500">{result.class_name}</p>
+                    </div>
+                    <div className="text-right text-xs">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {result.entry_status === 'ABSENT'
+                          ? isBn
+                            ? 'অনুপস্থিত'
+                            : 'Absent'
+                          : `${result.marks_obtained ?? '—'} / ${result.maximum_marks ?? '—'}`}
+                      </p>
+                      <p className="text-slate-500">
+                        {result.percentage ? `${result.percentage}%` : '—'}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
@@ -442,8 +625,8 @@ export function ExamsWorkflow() {
                   <span className="truncate">{exam.created_by_name}</span>
                 </div>
 
-                {exam.status === 'DRAFT' && (
-                  <div className="flex justify-end border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  {exam.status === 'DRAFT' && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -452,8 +635,78 @@ export function ExamsWorkflow() {
                     >
                       {isBn ? 'সম্পাদনা' : 'Edit'}
                     </Button>
-                  </div>
-                )}
+                  )}
+                  {['DRAFT', 'REJECTED'].includes(exam.status) && canManage && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => openMarks(exam)}
+                    >
+                      {isBn ? 'নম্বর এন্ট্রি' : 'Marks'}
+                    </Button>
+                  )}
+                  {requiresApproval(exam) && ['DRAFT', 'REJECTED'].includes(exam.status) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => submitForApproval(exam)}
+                    >
+                      {isBn ? 'অনুমোদনের জন্য পাঠান' : 'Submit for approval'}
+                    </Button>
+                  )}
+                  {exam.status === 'SUBMITTED' && canDecide && (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs text-emerald-700"
+                        onClick={() => {
+                          setDecisionExam(exam);
+                          setDecisionType('approve');
+                          setDecisionComment('');
+                        }}
+                      >
+                        {isBn ? 'অনুমোদন' : 'Approve'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs text-rose-700"
+                        onClick={() => {
+                          setDecisionExam(exam);
+                          setDecisionType('reject');
+                          setDecisionComment('');
+                        }}
+                      >
+                        {isBn ? 'প্রত্যাখ্যান' : 'Reject'}
+                      </Button>
+                    </>
+                  )}
+                  {(exam.status === 'APPROVED' ||
+                    (exam.status === 'DRAFT' && !requiresApproval(exam))) &&
+                    canManage && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={() => setPublishExamTarget(exam)}
+                      >
+                        {isBn ? 'প্রকাশ করুন' : 'Publish'}
+                      </Button>
+                    )}
+                  {exam.status === 'PUBLISHED' && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => openResults(exam)}
+                    >
+                      {isBn ? 'ফলাফল' : 'Results'}
+                    </Button>
+                  )}
+                </div>
               </CardContent>
             </Card>
           ))}
@@ -621,6 +874,198 @@ export function ExamsWorkflow() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={isMarksOpen} onOpenChange={setIsMarksOpen}>
+        <DialogContent onClose={() => setIsMarksOpen(false)}>
+          <DialogHeader>
+            <DialogTitle>{isBn ? 'নম্বর এন্ট্রি' : 'Marks Entry'}</DialogTitle>
+            <DialogDescription>
+              {marksExam?.title}
+              {marksExam?.maximum_marks
+                ? ` • ${isBn ? 'সর্বোচ্চ' : 'Max'} ${marksExam.maximum_marks}`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          {isSavingMarks ? (
+            <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {isBn ? 'নম্বর লোড হচ্ছে...' : 'Loading marks...'}
+            </div>
+          ) : (
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto">
+              {marksRows.map((row) => {
+                const preview =
+                  row.entry_status === 'ENTERED' && row.marks_obtained && marksExam?.maximum_marks
+                    ? (
+                        (Number(row.marks_obtained) / Number(marksExam.maximum_marks)) *
+                        100
+                      ).toFixed(2)
+                    : null;
+                return (
+                  <div
+                    key={row.enrollment_id}
+                    className="grid grid-cols-[1fr_120px_90px_60px] items-center gap-2 rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-700"
+                  >
+                    <div>
+                      <p className="font-medium text-slate-900 dark:text-slate-100">
+                        {row.student_name}
+                      </p>
+                      <p className="text-slate-400">#{row.roll_number || '—'}</p>
+                    </div>
+                    <Select
+                      aria-label={`${row.student_name} status`}
+                      value={row.entry_status}
+                      onChange={(event) =>
+                        setMarksRows((prev) =>
+                          prev.map((item) =>
+                            item.enrollment_id === row.enrollment_id
+                              ? {
+                                  ...item,
+                                  entry_status: event.target.value as ExamMarkRow['entry_status'],
+                                }
+                              : item,
+                          ),
+                        )
+                      }
+                      options={[
+                        { value: 'ENTERED', label: isBn ? 'প্রাপ্ত' : 'Entered' },
+                        { value: 'ABSENT', label: isBn ? 'অনুপস্থিত' : 'Absent' },
+                        { value: 'NOT_ENTERED', label: isBn ? 'অপ্রবেশিত' : 'Not entered' },
+                      ]}
+                    />
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      aria-label={`${row.student_name} marks`}
+                      value={row.marks_obtained ?? ''}
+                      disabled={row.entry_status !== 'ENTERED'}
+                      onChange={(event) =>
+                        setMarksRows((prev) =>
+                          prev.map((item) =>
+                            item.enrollment_id === row.enrollment_id
+                              ? { ...item, marks_obtained: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                    <span className="text-right text-slate-500">
+                      {preview ? `${preview}%` : '—'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <Button variant="outline" onClick={() => setIsMarksOpen(false)}>
+              {isBn ? 'বাতিল' : 'Cancel'}
+            </Button>
+            <Button variant="primary" disabled={isSavingMarks} onClick={saveMarks}>
+              {isBn ? 'নম্বর সংরক্ষণ করুন' : 'Save marks'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isResultsOpen} onOpenChange={setIsResultsOpen}>
+        <DialogContent onClose={() => setIsResultsOpen(false)}>
+          <DialogHeader>
+            <DialogTitle>{isBn ? 'ফলাফল' : 'Results'}</DialogTitle>
+            <DialogDescription>{resultsExam?.title}</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[55vh] overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-500">
+                <tr>
+                  <th className="py-1">{isBn ? 'শিক্ষার্থী' : 'Student'}</th>
+                  <th className="py-1">{isBn ? 'নম্বর' : 'Marks'}</th>
+                  <th className="py-1">{isBn ? 'শতাংশ' : 'Percentage'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {resultRows.map((row) => (
+                  <tr key={row.enrollment_id}>
+                    <td className="py-1.5 text-slate-700 dark:text-slate-200">
+                      {row.student_name}
+                    </td>
+                    <td className="py-1.5">
+                      {row.entry_status === 'ABSENT'
+                        ? isBn
+                          ? 'অনুপস্থিত'
+                          : 'Absent'
+                        : `${row.marks_obtained ?? '—'} / ${row.maximum_marks ?? '—'}`}
+                    </td>
+                    <td className="py-1.5">{row.percentage ? `${row.percentage}%` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-end pt-2">
+            <Button variant="outline" onClick={() => setIsResultsOpen(false)}>
+              {isBn ? 'বন্ধ করুন' : 'Close'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!decisionExam} onOpenChange={(open) => !open && setDecisionExam(null)}>
+        <DialogContent onClose={() => setDecisionExam(null)}>
+          <DialogHeader>
+            <DialogTitle>
+              {decisionType === 'approve'
+                ? isBn
+                  ? 'ফলাফল অনুমোদন'
+                  : 'Approve Results'
+                : isBn
+                  ? 'ফলাফল প্রত্যাখ্যান'
+                  : 'Reject Results'}
+            </DialogTitle>
+            <DialogDescription>{decisionExam?.title}</DialogDescription>
+          </DialogHeader>
+          <textarea
+            aria-label={isBn ? 'মন্তব্য' : 'Comment'}
+            value={decisionComment}
+            onChange={(event) => setDecisionComment(event.target.value)}
+            rows={3}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDecisionExam(null)}>
+              {isBn ? 'বাতিল' : 'Cancel'}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={decisionType === 'reject' && !decisionComment.trim()}
+              onClick={handleDecision}
+            >
+              {decisionType === 'approve'
+                ? isBn
+                  ? 'অনুমোদন দিন'
+                  : 'Approve'
+                : isBn
+                  ? 'প্রত্যাখ্যান করুন'
+                  : 'Reject'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmationDialog
+        open={!!publishExamTarget}
+        onOpenChange={(open) => !open && setPublishExamTarget(null)}
+        onConfirm={handlePublish}
+        title={isBn ? 'ফলাফল প্রকাশ নিশ্চিতকরণ' : 'Confirm Result Publication'}
+        description={
+          isBn
+            ? 'প্রকাশের পর নম্বর ও পরীক্ষার তথ্য পরিবর্তন করা যাবে না।'
+            : 'After publication, marks and exam metadata cannot be changed.'
+        }
+        confirmLabel={isBn ? 'প্রকাশ করুন' : 'Publish'}
+        cancelLabel={isBn ? 'বাতিল' : 'Cancel'}
+      />
     </div>
   );
 }

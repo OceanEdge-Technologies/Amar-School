@@ -62,6 +62,23 @@ vi.mock('@/lib/api/exam-service', () => ({
     updateExam: vi.fn(),
     createExamType: vi.fn(),
   },
+  examMarksService: {
+    getMarks: vi.fn().mockResolvedValue({ exam_id: 'exam-1', results: [] }),
+    saveMarks: vi.fn().mockResolvedValue({ created: 0, updated: 0 }),
+    submitExam: vi.fn(),
+    approveExam: vi.fn(),
+    rejectExam: vi.fn(),
+    publishExam: vi.fn(),
+    getResults: vi.fn().mockResolvedValue({
+      exam_id: 'exam-1',
+      title: 'অর্ধবার্ষিক গণিত পরীক্ষা',
+      status: 'PUBLISHED',
+      published_at: '2026-06-20T00:00:00Z',
+      maximum_marks: '100.00',
+      results: [],
+    }),
+    getMyResults: vi.fn().mockResolvedValue({ results: [] }),
+  },
 }));
 
 vi.mock('@/lib/api/attendance-service', () => ({

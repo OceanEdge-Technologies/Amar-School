@@ -78,3 +78,67 @@ export const examService = {
     return apiClient.patch<ExamSetupRecord>(path, payload, options);
   },
 };
+
+export const examMarksService = {
+  async getMarks(
+    examId: string,
+    options?: RequestOptions,
+  ): Promise<{ exam_id: string; results: import('./types').ExamMarkRow[] }> {
+    const path = resolveEndpointPath(API_ENDPOINTS.EXAM_MARKS.path, { id: examId });
+    return apiClient.get(path, options);
+  },
+
+  async saveMarks(
+    examId: string,
+    payload: import('./types').SaveExamMarksPayload,
+    options?: RequestOptions,
+  ): Promise<{ created: number; updated: number }> {
+    const path = resolveEndpointPath(API_ENDPOINTS.EXAM_MARKS.path, { id: examId });
+    return apiClient.put(path, payload, options);
+  },
+
+  async submitExam(examId: string, options?: RequestOptions): Promise<ExamSetupRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.EXAM_SUBMIT.path, { id: examId });
+    return apiClient.post(path, {}, options);
+  },
+
+  async approveExam(
+    examId: string,
+    comment: string,
+    options?: RequestOptions,
+  ): Promise<ExamSetupRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.EXAM_APPROVE.path, { id: examId });
+    return apiClient.post(path, { comment }, options);
+  },
+
+  async rejectExam(
+    examId: string,
+    comment: string,
+    options?: RequestOptions,
+  ): Promise<ExamSetupRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.EXAM_REJECT.path, { id: examId });
+    return apiClient.post(path, { comment }, options);
+  },
+
+  async publishExam(
+    examId: string,
+    options?: RequestOptions,
+  ): Promise<ExamSetupRecord & { published_now: boolean }> {
+    const path = resolveEndpointPath(API_ENDPOINTS.EXAM_PUBLISH.path, { id: examId });
+    return apiClient.post(path, {}, options);
+  },
+
+  async getResults(
+    examId: string,
+    options?: RequestOptions,
+  ): Promise<import('./types').ExamResultsResponse> {
+    const path = resolveEndpointPath(API_ENDPOINTS.EXAM_RESULTS.path, { id: examId });
+    return apiClient.get(path, options);
+  },
+
+  async getMyResults(
+    options?: RequestOptions,
+  ): Promise<{ results: import('./types').MyResultRecord[] }> {
+    return apiClient.get(API_ENDPOINTS.MY_RESULTS.path, options);
+  },
+};

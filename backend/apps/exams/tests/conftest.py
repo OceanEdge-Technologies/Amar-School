@@ -7,9 +7,11 @@ import datetime
 import pytest
 from rest_framework.test import APIClient
 
-from apps.academic.models import AcademicClass, AcademicYear, Subject
+from apps.academic.constants import EnrollmentStatus
+from apps.academic.models import AcademicClass, AcademicYear, Enrollment, Subject
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution, InstitutionType
+from apps.students.models import StudentProfile
 from apps.users.models import MembershipStatus, User, UserRole, UserStatus
 from apps.users.services import add_institution_membership
 from apps.users.tokens import create_access_token
@@ -197,3 +199,63 @@ def other_client(other_teacher_user, institution_other):
 @pytest.fixture
 def coaching_client(coaching_director, institution_coaching):
     return auth_client(APIClient(), coaching_director, institution_coaching)
+
+
+def _profile(institution, user, student_id, name):
+    return StudentProfile.all_objects.create(
+        institution=institution,
+        user=user,
+        student_id=student_id,
+        name_bn=name,
+        name_en=name,
+        status="ACTIVE",
+    )
+
+
+@pytest.fixture
+def student_profile(db, institution_school, student_user):
+    return _profile(institution_school, student_user, "ST-2026-1001", "তানভীর")
+
+
+@pytest.fixture
+def other_student(db, institution_school):
+    user = User.objects.create_user(
+        phone_number="+8801744400010",
+        pin="1357",
+        name="Student Farhana",
+        status=UserStatus.ACTIVE,
+    )
+    add_institution_membership(
+        user=user,
+        institution=institution_school,
+        role=UserRole.STUDENT,
+        status=MembershipStatus.ACTIVE,
+    )
+    return _profile(institution_school, user, "ST-2026-1002", "ফারহানা")
+
+
+@pytest.fixture
+def enrollment_one(db, institution_school, student_user, class_ten, academic_year):
+    with tenant_context(institution_school.id):
+        return Enrollment.objects.create(
+            institution=institution_school,
+            student=student_user,
+            academic_year=academic_year,
+            class_grade=class_ten,
+            status=EnrollmentStatus.ACTIVE,
+            start_date=academic_year.start_date,
+        )
+
+
+@pytest.fixture
+def enrollment_two(db, institution_school, other_student, class_ten, academic_year):
+    with tenant_context(institution_school.id):
+        return Enrollment.objects.create(
+            institution=institution_school,
+            student=other_student.user,
+            academic_year=academic_year,
+            class_grade=class_ten,
+            status=EnrollmentStatus.ACTIVE,
+            start_date=academic_year.start_date,
+            roll_number="02",
+        )
