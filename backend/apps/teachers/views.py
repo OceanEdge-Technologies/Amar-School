@@ -372,11 +372,18 @@ class TeacherImportPreviewView(BaseTeacherView):
         tenant = getattr(request, "tenant", None)
         if tenant is None:
             raise DRFValidationError({"institution": "Active institution context is required."})
+        membership = get_active_membership(request.user, tenant)
         uploaded = request.FILES.get("file")
         if uploaded is None:
             raise DRFValidationError({"file": "CSV file is required."})
         try:
-            return Response(TeacherImportService.preview(tenant, uploaded))
+            return Response(
+                TeacherImportService.preview(
+                    tenant,
+                    uploaded,
+                    actor_membership=membership,
+                )
+            )
         except DjangoValidationError as exc:
             raise DRFValidationError(
                 exc.message_dict if hasattr(exc, "message_dict") else exc.messages

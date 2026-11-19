@@ -12,10 +12,11 @@ from django.utils.translation import gettext_lazy as _
 from apps.common.audit.services import record_audit_event
 from apps.institutions.models import Institution
 from apps.users.models import InstitutionMembership, MembershipStatus, User, UserRole
+from apps.users.permissions import ALLOWED_INSTITUTION_ROLES
 from apps.users.validators import normalize_phone_number
 
 from .models import TeacherProfile
-from .services import TeacherService
+from .services import TEACHER_LEADERSHIP_ROLES, TEACHING_ROLES, TeacherService
 
 REQUIRED_COLUMNS = ("name_bn", "name_en", "phone_number")
 OPTIONAL_COLUMNS = ("role", "employee_code", "designation")
@@ -54,12 +55,22 @@ def _read_rows(uploaded_file) -> list[dict]:
     return rows
 
 
-def _validate_rows(institution: Institution, rows: list[dict]):
+def _validate_rows(
+    institution: Institution,
+    rows: list[dict],
+    actor_membership: InstitutionMembership | None = None,
+):
     preview: list[dict] = []
     errors: list[dict] = []
     seen_phones: set[str] = set()
     seen_codes: set[str] = set()
-    allowed_roles = {UserRole.TEACHER, UserRole.HEAD_TEACHER}
+    allowed_roles = set(TEACHING_ROLES)
+    permitted_roles = allowed_roles & set(
+        ALLOWED_INSTITUTION_ROLES.get(institution.institution_type, set())
+    )
+    actor_can_add_leadership = (
+        actor_membership is None or actor_membership.role in TEACHER_LEADERSHIP_ROLES
+    )
 
     for index, row in enumerate(rows, start=2):
         row_errors: list[str] = []
@@ -95,6 +106,10 @@ def _validate_rows(institution: Institution, rows: list[dict]):
 
         if role not in allowed_roles:
             row_errors.append("role must be TEACHER or HEAD_TEACHER")
+        elif role not in permitted_roles:
+            row_errors.append(f"{role} is not permitted for this institution type")
+        elif role == UserRole.HEAD_TEACHER and not actor_can_add_leadership:
+            row_errors.append("only institution leadership can create a HEAD_TEACHER")
 
         if employee_code:
             if employee_code in seen_codes:
@@ -125,9 +140,14 @@ def _validate_rows(institution: Institution, rows: list[dict]):
 
 class TeacherImportService:
     @classmethod
-    def preview(cls, institution: Institution, uploaded_file):
+    def preview(
+        cls,
+        institution: Institution,
+        uploaded_file,
+        actor_membership: InstitutionMembership | None = None,
+    ):
         rows = _read_rows(uploaded_file)
-        preview, errors = _validate_rows(institution, rows)
+        preview, errors = _validate_rows(institution, rows, actor_membership=actor_membership)
         return {
             "total": len(rows),
             "valid": len(preview),
@@ -149,7 +169,7 @@ class TeacherImportService:
         ip_address: str | None = None,
     ):
         rows = _read_rows(uploaded_file)
-        preview, errors = _validate_rows(institution, rows)
+        preview, errors = _validate_rows(institution, rows, actor_membership=actor_membership)
         if errors:
             return {"created": 0, "errors": errors}
 
