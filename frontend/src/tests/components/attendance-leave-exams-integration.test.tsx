@@ -1,9 +1,107 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/context';
 import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
+import { academicService } from '@/lib/api/academic-service';
+import { attendanceService } from '@/lib/api/attendance-service';
+
+vi.mock('@/lib/api/attendance-service', () => ({
+  attendanceService: {
+    getPeriods: vi.fn().mockResolvedValue([
+      {
+        id: 'period-1',
+        name: 'Period 1',
+        period_number: 1,
+        start_time: '08:00:00',
+        end_time: '08:45:00',
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+    getRecords: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'att-1',
+          enrollment_id: 'enr-1',
+          student_id: 11,
+          student_name: 'আব্দুর রহমান',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          attendance_date: '2026-11-16',
+          period: 'period-1',
+          period_name: 'Period 1',
+          status: 'PRESENT',
+          recorded_at: '2026-11-16T08:10:00Z',
+          updated_at: '2026-11-16T08:10:00Z',
+          correction_reason: '',
+        },
+      ],
+    }),
+    bulkRecord: vi.fn().mockResolvedValue({ created: 2, updated: 0, unchanged: 0, rejected: 0 }),
+    getSummary: vi.fn().mockResolvedValue({
+      count: 1,
+      from: null,
+      to: null,
+      results: [
+        {
+          enrollment_id: 'enr-1',
+          student_id: 11,
+          student_name: 'আব্দুর রহমান',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          present: 4,
+          absent: 1,
+          approved_leave: 0,
+          total: 5,
+          attendance_percentage: 80,
+        },
+      ],
+    }),
+    createPeriod: vi.fn(),
+  },
+}));
+
+vi.mock('@/lib/api/academic-service', () => ({
+  academicService: {
+    getClasses: vi.fn().mockResolvedValue([
+      {
+        id: 'class-1',
+        name: '১০ম শ্রেণি (ক শাখা)',
+        academic_year: 'year-1',
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+    getEnrollments: vi.fn().mockResolvedValue([
+      {
+        id: 'enr-1',
+        student: 11,
+        student_name: 'আব্দুর রহমান',
+        academic_year: 'year-1',
+        class_grade: 'class-1',
+        class_name: '১০ম শ্রেণি (ক শাখা)',
+        roll_number: '01',
+        status: 'ACTIVE',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'enr-2',
+        student: 12,
+        student_name: 'ফাতেমা আক্তার',
+        academic_year: 'year-1',
+        class_grade: 'class-1',
+        class_name: '১০ম শ্রেণি (ক শাখা)',
+        roll_number: '02',
+        status: 'ACTIVE',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+  },
+}));
+
 import { AttendanceWorkflow, LeavesWorkflow, ExamsWorkflow } from '@/components/features';
 
 function renderWithProviders(
@@ -22,80 +120,46 @@ function renderWithProviders(
 
 describe('OCE-81: Attendance, Leave, Exams, and Results Workflow Integration', () => {
   describe('AttendanceWorkflow', () => {
-    it('renders fixture roster with metric cards and approved-leave SMS suppression indicator', () => {
+    it('renders the live roster with metric cards and approved-leave control', async () => {
       renderWithProviders(<AttendanceWorkflow />);
 
-      expect(screen.getByText('১০ম শ্রেণি (ক শাখা)')).toBeInTheDocument();
-      expect(screen.getByText('দৈনিক উপস্থিতি স্ট্যাটাস')).toBeInTheDocument();
-      expect(screen.getByText('আব্দুর রহমান')).toBeInTheDocument();
+      expect(await screen.findByText('আব্দুর রহমান')).toBeInTheDocument();
       expect(screen.getByText('ফাতেমা আক্তার')).toBeInTheDocument();
-
-      // D04 / DEC-09 Leave suppression note
-      expect(
-        screen.getByText(
-          /অনুমোদিত ছুটির \(LEAVE\) ক্ষেত্রে অভিভাবক অনুপস্থিতি এসএমএস স্বয়ংক্রিয়ভাবে স্থগিত থাকে/,
-        ),
-      ).toBeInTheDocument();
+      expect(screen.getByText('দৈনিক উপস্থিতি স্ট্যাটাস')).toBeInTheDocument();
+      expect(screen.getAllByRole('radio', { name: 'অনুমোদিত ছুটি' }).length).toBeGreaterThan(0);
     });
 
-    it('tracks unsaved changes when status is altered and displays unsaved badge', () => {
+    it('updates selected status when a teacher changes attendance', async () => {
       renderWithProviders(<AttendanceWorkflow />);
 
-      expect(screen.queryByText('অসংরক্ষিত পরিবর্তন বিদ্যমান')).not.toBeInTheDocument();
-
-      // Change status of first student to ABSENT
-      const absentButtons = screen.getAllByRole('radio', { name: 'অনুপস্থিত' });
+      const absentButtons = await screen.findAllByRole('radio', { name: 'অনুপস্থিত' });
       fireEvent.click(absentButtons[0]);
-
-      expect(screen.getByText('অসংরক্ষিত পরিবর্তন বিদ্যমান')).toBeInTheDocument();
+      expect(absentButtons[0]).toHaveAttribute('aria-checked', 'true');
     });
 
-    it('allows marking all present and confirms submission with guardian SMS alert dialog', () => {
+    it('marks all present, confirms, and submits through the bulk API', async () => {
       renderWithProviders(<AttendanceWorkflow />);
 
-      // Mark all present
-      const markAllBtn = screen.getByText('সকলকে উপস্থিত চিহ্নিত করুন');
-      fireEvent.click(markAllBtn);
+      await screen.findByText('আব্দুর রহমান');
+      fireEvent.click(screen.getByText('সকলকে উপস্থিত চিহ্নিত করুন'));
+      fireEvent.click(screen.getByText('উপস্থিতি জমা দিন'));
 
-      // Submit attendance
-      const submitBtn = screen.getByText('উপস্থিতি জমা দিন');
-      fireEvent.click(submitBtn);
-
-      // Verify confirmation dialog text details
       expect(screen.getByText('উপস্থিতি রেকর্ড নিশ্চিতকরণ')).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          /অনুপস্থিত 0 জন শিক্ষার্থীর অভিভাবকদের স্বয়ংক্রিয় এসএমএস অ্যালার্ট কিউতে পাঠানো হবে/,
-        ),
-      ).toBeInTheDocument();
+      fireEvent.click(screen.getByText('জমা দিন'));
 
-      // Confirm submit
-      const confirmDialogBtn = screen.getByText('জমা দিন');
-      fireEvent.click(confirmDialogBtn);
-
-      // Verified submission banner
-      expect(screen.getByText('উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে!')).toBeInTheDocument();
-      expect(screen.queryByText('অসংরক্ষিত পরিবর্তন বিদ্যমান')).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText(/উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে/)).toBeInTheDocument();
+      });
+      expect(attendanceService.bulkRecord).toHaveBeenCalled();
     });
 
-    it('enforces view-only read mode for STUDENT role', () => {
+    it('enforces view-only read mode for STUDENT role', async () => {
       renderWithProviders(<AttendanceWorkflow />, { initialRole: 'STUDENT' });
 
-      // Student read-only notice
-      expect(screen.getByText('শিক্ষার্থী উপস্থিতি ভিউ (শুধুমাত্র পাঠযোগ্য)')).toBeInTheDocument();
-      expect(
-        screen.getByText(/শিক্ষার্থীদের উপস্থিতি রেকর্ড পরিবর্তন বা জমা দেওয়ার অনুমতি নেই/),
-      ).toBeInTheDocument();
-
-      // Action buttons are not rendered for students
+      expect(await screen.findByText('আমার উপস্থিতি রেকর্ড')).toBeInTheDocument();
       expect(screen.queryByText('সকলকে উপস্থিত চিহ্নিত করুন')).not.toBeInTheDocument();
       expect(screen.queryByText('উপস্থিতি জমা দিন')).not.toBeInTheDocument();
-
-      // Status radio buttons are disabled
-      const radioButtons = screen.getAllByRole('radio');
-      radioButtons.forEach((btn) => {
-        expect(btn).toBeDisabled();
-      });
+      expect(screen.queryAllByRole('radio')).toHaveLength(0);
     });
   });
 

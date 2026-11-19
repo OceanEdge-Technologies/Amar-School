@@ -869,3 +869,74 @@ export interface UpdateStudentDocumentPayload {
   document_type?: StudentDocumentType;
   description?: string;
 }
+
+export interface AttendancePeriodRecord {
+  id: string;
+  name: string;
+  period_number: number | null;
+  start_time: string;
+  end_time: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AttendanceStatusValue = 'PRESENT' | 'ABSENT' | 'APPROVED_LEAVE';
+
+export interface AttendanceRecordItem {
+  id: string;
+  enrollment_id: string;
+  student_id: number;
+  student_name: string;
+  class_id: string;
+  class_name: string;
+  attendance_date: string;
+  period: string;
+  period_name: string;
+  status: AttendanceStatusValue;
+  recorded_at: string;
+  updated_at: string;
+  correction_reason: string;
+}
+
+export interface BulkAttendancePayload {
+  attendance_date: string;
+  class_id: string;
+  period_id: string;
+  records: Array<{ enrollment_id: string; status: AttendanceStatusValue }>;
+  correction_reason?: string;
+}
+
+export interface AttendanceBulkResult {
+  created: number;
+  updated: number;
+  unchanged: number;
+  rejected: number;
+}
+
+export interface AttendanceSummaryRow {
+  enrollment_id: string;
+  student_id: number;
+  student_name: string;
+  class_name: string;
+  present: number;
+  absent: number;
+  approved_leave: number;
+  total: number;
+  attendance_percentage: number;
+}
+
+export interface AttendanceSummaryResponse {
+  count: number;
+  from: string | null;
+  to: string | null;
+  results: AttendanceSummaryRow[];
+}
+
+export interface CreateAttendancePeriodPayload {
+  name: string;
+  start_time: string;
+  end_time: string;
+  period_number?: number | null;
+  is_active?: boolean;
+}

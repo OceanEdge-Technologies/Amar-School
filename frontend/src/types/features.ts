@@ -22,20 +22,6 @@ export interface TeacherRecord {
   joinDate: string;
 }
 
-export interface AttendanceRecord {
-  id: string;
-  studentId: string;
-  studentNameBn: string;
-  studentNameEn: string;
-  rollNumber: number;
-  classId: string;
-  classNameBn: string;
-  date: string;
-  status: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE';
-  guardianPhone: string;
-  remarks?: string;
-}
-
 export interface ExamRecord {
   id: string;
   titleBn: string;

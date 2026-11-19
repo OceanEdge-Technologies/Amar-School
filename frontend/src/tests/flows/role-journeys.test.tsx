@@ -16,6 +16,8 @@ import {
 } from '@/components/features';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
 import type { UserRole } from '@/types/roles';
+import { academicService } from '@/lib/api/academic-service';
+import { attendanceService } from '@/lib/api/attendance-service';
 
 vi.mock('@/lib/api/student-document-service', () => ({
   studentDocumentService: {
@@ -199,18 +201,52 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
   });
 
   describe('Journey 5: Teacher', () => {
-    it('takes daily attendance and uses Mark All Present bulk action', () => {
+    it('takes daily attendance and uses Mark All Present bulk action', async () => {
+      vi.spyOn(academicService, 'getClasses').mockResolvedValue([
+        {
+          id: 'class-1',
+          name: '১০ম শ্রেণি (ক শাখা)',
+          academic_year: 'year-1',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+      vi.spyOn(academicService, 'getEnrollments').mockResolvedValue([
+        {
+          id: 'enr-1',
+          student: 11,
+          student_name: 'আব্দুর রহমান',
+          academic_year: 'year-1',
+          class_grade: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          roll_number: '01',
+          status: 'ACTIVE',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+      vi.spyOn(attendanceService, 'getPeriods').mockResolvedValue([
+        {
+          id: 'period-1',
+          name: 'Period 1',
+          period_number: 1,
+          start_time: '08:00:00',
+          end_time: '08:45:00',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+      vi.spyOn(attendanceService, 'getRecords').mockResolvedValue({ count: 0, results: [] });
+
       renderWithContext(<AttendanceWorkflow />, 'TEACHER');
 
-      const markAllPresentBtn = screen.getByRole('button', {
+      const markAllPresentBtn = await screen.findByRole('button', {
         name: /সকলকে উপস্থিত চিহ্নিত করুন/,
       });
+      const radios = await screen.findAllByRole('radio', { name: 'উপস্থিত' });
+      expect(radios.length).toBeGreaterThan(0);
       fireEvent.click(markAllPresentBtn);
 
-      // Verify status buttons updated
-      expect(screen.getAllByRole('radio', { name: 'উপস্থিত' }).length).toBeGreaterThan(0);
-
-      // Submit attendance
       const submitBtn = screen.getByRole('button', { name: /উপস্থিতি জমা দিন/ });
       fireEvent.click(submitBtn);
 

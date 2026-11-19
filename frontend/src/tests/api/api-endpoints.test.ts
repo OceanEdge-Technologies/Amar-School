@@ -66,13 +66,18 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     expect(availablePaths).toContain('/documents/');
     expect(availablePaths).toContain('/documents/:id/');
     expect(availablePaths).toContain('/documents/:id/download/');
+
+    // M5 attendance (OCE-40)
+    expect(availablePaths).toContain('/attendance/');
+    expect(availablePaths).toContain('/attendance/bulk/');
+    expect(availablePaths).toContain('/attendance/periods/');
+    expect(availablePaths).toContain('/attendance/summary/');
   });
 
   it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
     const pending = Object.values(API_ENDPOINTS).filter((e) => e.status === 'PENDING_BACKEND_M5');
 
     const expectedDependencies: Record<string, string> = {
-      ATTENDANCE_ROSTER: 'OCE-40',
       EXAMS_SETUP: 'OCE-41',
       MARKS_RESULTS_APPROVAL: 'OCE-42',
       LEAVE_APPLICATIONS: 'OCE-46',

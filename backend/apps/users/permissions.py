@@ -198,6 +198,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.STUDENT_RECORD_VIEW,  # School-wide view
         PermissionKey.STUDENT_ACADEMIC_INFO_VIEW,  # School-wide view
         PermissionKey.ATTENDANCE_VIEW,  # School-wide attendance
+        PermissionKey.ATTENDANCE_RECORD,  # Record/correct attendance with oversight (D69)
         PermissionKey.LEAVE_STUDENT_DECIDE,  # Head Teacher override / decision
         PermissionKey.LEAVE_TEACHER_DECIDE,  # Teacher leave decision (excluding own)
         PermissionKey.EXAM_CONFIG,  # Configure exam types & approval rules

@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.11 / OCE-47)  
+**Current Milestone:** Milestone 5 — Core Features (M5.4 / OCE-40)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -91,6 +91,7 @@
 | **D66**     | OCE-50       | Server-Side Enforcement of Mandatory Plan Entitlements                                                       | Approved               | 2026-11-19    |
 | **D67**     | OCE-47       | Class Note Domain, Academic Scope, and Author/Leadership Permissions                                          | Approved               | 2026-11-19    |
 | **D68**     | OCE-48       | Restricted Student Document Metadata, School Scope and Access Matrix                                         | Approved               | 2026-11-19    |
+| **D69**     | OCE-40       | Period-Wise Attendance Model, Correction History and Permission Boundary                                     | Approved               | 2026-11-19    |
 
 ---
 
@@ -968,3 +969,19 @@
   - **Uploads** reuse `FileStorageService` with category `restricted_document`, existing 5 MB limit, magic-byte validation and no storage-key exposure.
   - **Audit:** `student_document.create`, `student_document.update`, `student_document.delete`.
 - **Consequences:** Document metadata now has a real domain layer without duplicating M4 storage. If the owner confirms literal Head-Teacher-only access, only the role tuples and tests change. Verification workflows require a new approved field/decision.
+
+### D69 & OCE-40: Period-Wise Attendance Model, Correction History and Permission Boundary
+
+- **Context:** OCE-40 requires period-wise attendance with corrections, holidays, approved leave and downstream events. D06 §5 defines `attendance_records` and `attendance_events`; D02/D05 require configurable periods, history preservation and approved-leave distinction. D04 leaves Head Teacher attendance recording as OPEN, and the teacher class/period scope depends on the timetable model owned by OCE-57, which is not implemented yet. The leave module (OCE-46) is also not implemented.
+- **Decision:**
+  - **New tenant-scoped `apps.attendance`** with `AttendancePeriod`, `AttendanceRecord` and append-only `AttendanceEvent` per D06 §5.1, §5.3 and §5.4. No section management.
+  - **Statuses:** `PRESENT`, `ABSENT`, `APPROVED_LEAVE`. Approved leave is a distinct state so M5.19 can suppress Premium absence SMS; no messages are sent by this module.
+  - **Unique** `(institution, enrollment, date, period)`; bulk submissions are atomic and idempotent. Corrections update the current row and append an `AttendanceEvent` with actor and reason.
+  - **Holidays** reject attendance entry; dates must fall inside the class and enrollment academic years; only active enrollments can receive new attendance.
+  - **Permissions:** Teachers, Coaching Directors and Head Teachers record/correct (`ATTENDANCE_RECORD`). Head Teacher gains the permission to resolve the D04 OPEN for oversight/correction. Authorized Staff and Students cannot record; Students see only their own records and summary.
+  - **Periods:** institution-configurable through `/attendance/periods/`; only Head Teacher/Coaching Director can create or edit.
+  - **Scope deferral:** teacher class/period assignment enforcement (BR-AT-003) is deferred until OCE-57 provides timetable assignments. Until then, an authorized teacher may record any class in their institution; this is documented, not silently ignored.
+  - **Approved leave linkage:** `source_leave_application_id` is reserved as a nullable identifier until OCE-46 adds the leave model/foreign key.
+  - **APIs:** `/attendance/`, `/attendance/bulk/`, `/attendance/{id}/`, `/attendance/periods/`, `/attendance/summary/`, `/students/{id}/attendance-summary/` plus institution mirrors.
+  - **Audit/events:** `attendance.bulk_recorded`, `attendance.corrected`, `attendance.period.created|updated`, plus `attendance_events` history.
+- **Consequences:** Attendance is usable before OCE-46/OCE-57 without inventing SMS or timetable behaviour. Teacher assignment scoping and approved-leave source linkage are explicit follow-ups. M5.19 can consume attendance states/events without provider logic here.
