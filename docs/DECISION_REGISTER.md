@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.15 / OCE-51)  
+**Current Milestone:** Milestone 5 — Core Features (M5.16 / OCE-52)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -98,6 +98,7 @@
 | **D73**     | OCE-57       | Timetable Assignments, Scoping and Leave-Routing Replacement                                                | Approved               | 2026-11-19    |
 | **D74**     | OCE-53       | Student Teacher-Feedback Policy and Class-Quality Observation Workflow                                      | Approved               | 2026-11-19    |
 | **D75**     | OCE-51       | Student CSV Import Columns, Validation and Atomic Commit Policy                                              | Approved               | 2026-11-19    |
+| **D76**     | OCE-52       | Teacher CSV Import Columns, Account Linking and Atomic Commit Policy                                        | Approved               | 2026-11-19    |
 
 ---
 
@@ -1077,3 +1078,16 @@
   - **Permissions:** existing student management rules (Head Teacher, Coaching Director, Authorized Staff); teachers/students denied.
   - **Frontend:** Students workspace adds CSV selection, validation preview with row errors, and explicit commit; no silent fixture fallback.
 - **Consequences:** Imports are safe and reversible by validation first. Large asynchronous imports and partial-success semantics remain future work if needed. Duplicate matching uses existing student/admission identifiers; phone matching is left to existing account resolution.
+
+### D76 & OCE-52: Teacher CSV Import Columns, Account Linking and Atomic Commit Policy
+
+- **Context:** OCE-52 requires teacher CSV import and D49 explicitly deferred employee-code CSV conventions to this issue. Teacher identity/linking already exists in `TeacherService` (resolve/create User by normalized phone, create active TEACHER/HEAD_TEACHER membership, create profile, optional employee code/designation). No canonical frontend import screen existed.
+- **Decision:**
+  - **Template columns:** `name_bn`, `name_en`, `phone_number` required; `role`, `employee_code`, `designation` optional (`role` defaults to TEACHER and must be TEACHER/HEAD_TEACHER).
+  - **Account linking:** reuse `TeacherService.create_teacher`; resolve an existing User by normalized phone or create a credential-less identity, create/reuse the active membership, and create the profile. No authentication or PIN/OTP creation.
+  - **Validation:** required bilingual names and phone, valid Bangladeshi phone, role allowlist, duplicate phone within file, existing active teacher phone, duplicate employee code within file and per institution, UTF-8, 2 MB/2,000-row limits.
+  - **Atomic commit:** any invalid row blocks all writes; no partial import. Audit `teacher.imported`.
+  - **Permissions:** existing `TEACHER_RECORD_MANAGE` (Head Teacher/Coaching Director); teachers and staff denied.
+  - **No subject column:** teacher-subject specialisations remain managed by the existing teacher/subject APIs; CSV import does not invent a subject assignment syntax.
+  - **Frontend:** teacher directory adds CSV selection, validation preview with row errors, explicit commit and refresh.
+- **Consequences:** Teacher import follows M3 identity contracts and is tenant-safe. Partial/async imports and subject-list import remain future work.

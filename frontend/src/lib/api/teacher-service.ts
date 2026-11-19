@@ -10,6 +10,7 @@ import {
   CreateSubjectPayload,
   CreateTeacherPayload,
   ListResponse,
+  RequestOptions,
   SubjectRecord,
   TeacherDirectoryRecord,
   TeacherProfileRecord,
@@ -158,5 +159,25 @@ export const teacherService = {
     }
 
     return resolved;
+  },
+};
+
+export const teacherImportService = {
+  async preview(
+    file: File,
+    options?: RequestOptions,
+  ): Promise<import('./types').TeacherImportPreview> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return apiClient.post(API_ENDPOINTS.TEACHER_IMPORT_PREVIEW.path, formData, options);
+  },
+
+  async commit(
+    file: File,
+    options?: RequestOptions,
+  ): Promise<{ created: number; errors: import('./types').TeacherImportError[] }> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return apiClient.post(API_ENDPOINTS.TEACHER_IMPORT_COMMIT.path, formData, options);
   },
 };

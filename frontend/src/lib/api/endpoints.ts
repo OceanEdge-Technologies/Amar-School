@@ -409,6 +409,22 @@ export const API_ENDPOINTS = {
     description:
       'Safely archive student profile while strictly preserving historical academic records',
   },
+  TEACHER_IMPORT_PREVIEW: {
+    path: '/teachers/import/preview/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-52',
+    description: 'Teacher CSV preview and row-level validation',
+  },
+  TEACHER_IMPORT_COMMIT: {
+    path: '/teachers/import/commit/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-52',
+    description: 'Atomic teacher CSV import commit',
+  },
   TEACHERS_MANAGEMENT: {
     path: '/teachers/',
     method: 'GET',
