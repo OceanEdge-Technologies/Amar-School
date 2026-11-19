@@ -6,6 +6,7 @@ export * from './academic-workflow';
 export * from './attendance-workflow';
 export * from './leaves-workflow';
 export * from './timetable-workflow';
+export * from './feedback-workflow';
 export * from './exams-workflow';
 export * from './notes-workflow';
 export * from './documents-workflow';

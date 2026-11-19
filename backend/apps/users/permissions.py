@@ -78,6 +78,7 @@ class PermissionKey(StrEnum):
     # Feedback & Quality Reviews
     FEEDBACK_TEACHER_SUBMIT = "feedback.teacher.submit"
     CLASS_QUALITY_REVIEW_CREATE = "class_quality_review.create"
+    FEEDBACK_MODERATE = "feedback.moderate"
 
     # AI Tools
     AI_TOOLS_USE = "ai.tools.use"
@@ -212,6 +213,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.STUDENT_DOCUMENT_UPLOAD,  # Upload restricted documents
         PermissionKey.STUDENT_DOCUMENT_DELETE,  # Delete restricted documents
         PermissionKey.CLASS_QUALITY_REVIEW_CREATE,  # Class-quality review
+        PermissionKey.FEEDBACK_MODERATE,  # Moderate student feedback (D74)
         PermissionKey.AI_TOOLS_USE,  # Premium plan entitlement required
         PermissionKey.MEMBERSHIP_MANAGE,  # Approve/reject memberships (DEC-07)
         PermissionKey.GUARDIAN_VIEW,  # School-wide guardian contacts view

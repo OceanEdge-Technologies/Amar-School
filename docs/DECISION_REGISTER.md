@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.21 / OCE-57)  
+**Current Milestone:** Milestone 5 — Core Features (M5.17 / OCE-53)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -96,6 +96,7 @@
 | **D71**     | OCE-42       | Marks Calculation, Approval Gate and Result Publication Policy                                               | Approved               | 2026-11-19    |
 | **D72**     | OCE-46       | Leave Workflow, Interim Recipient Routing and Attendance Linkage Boundary                                    | Approved               | 2026-11-19    |
 | **D73**     | OCE-57       | Timetable Assignments, Scoping and Leave-Routing Replacement                                                | Approved               | 2026-11-19    |
+| **D74**     | OCE-53       | Student Teacher-Feedback Policy and Class-Quality Observation Workflow                                      | Approved               | 2026-11-19    |
 
 ---
 
@@ -1048,3 +1049,18 @@
   - **Audit:** `timetable.created|updated|deleted`.
   - **Frontend:** new `/timetable` workspace for management and read-only teacher/student views; dashboard schedule tables now read live timetable data instead of fixtures.
 - **Consequences:** Timetable management and visibility are live without inventing unresolved scheduling policies. Leave routing upgrades automatically for classes with assignments while preserving OCE-46 behavior otherwise. Attendance enforcement, rooms, substitutes and date-expiry automation require future decisions.
+
+### D74 & OCE-53: Student Teacher-Feedback Policy and Class-Quality Observation Workflow
+
+- **Context:** OCE-53 covers teacher feedback and observations. No canonical frontend screen existed; D02 Flow A names clarity, helpfulness, pace, conduct and effectiveness, but D05/D06/D04 leave rating scale, anonymity, visibility, moderation, cadence and observation visibility open. The owner approved an explicit Release One policy.
+- **Decision:**
+  - **Student feedback:** five integer ratings (1–5) for clarity, helpfulness, pace, conduct and effectiveness plus an optional comment.
+  - **Cadence:** one submission per student per teacher per subject per academic year; no edits after submission.
+  - **Privacy/moderation:** students see their own submissions; leadership sees identity for moderation; teachers see only APPROVED feedback with the student identity hidden, plus approved aggregates. Feedback requires leadership moderation before teacher visibility.
+  - **Class-quality observations:** Head Teacher/Coaching Director create observations with the D02 Flow B fields (regularity, punctuality, syllabus progress, observations, improvement plan). No numeric teacher scores, rankings or HR processes are introduced.
+  - **Observation visibility:** leadership and the observed teacher only; the observed teacher may add one written response, preserved and audited. Students never see observations.
+  - **Permissions:** students use `FEEDBACK_TEACHER_SUBMIT`; Head Teacher uses `FEEDBACK_MODERATE` and `CLASS_QUALITY_REVIEW_CREATE`. Coaching Director moderation/observations remain denied per existing PERM-T020; enabling them requires a separate D04 decision.
+  - **APIs:** `/feedback/teacher/`, `/feedback/teacher/summary/`, `/feedback/teacher/{id}/moderate/`, `/feedback/observations/`, `/feedback/observations/{id}/`, `/feedback/observations/{id}/respond/` plus institution mirrors.
+  - **Audit:** `feedback.submitted`, `feedback.moderated`, `observation.created`, `observation.responded`.
+  - **Frontend:** new `/feedback` workspace with student submission, teacher anonymized summary/observation responses, and leadership moderation/observation creation.
+- **Consequences:** Feedback is usable without inventing HR scoring or public rankings. Anonymity is enforced at serialization and by role-scoped queries. Student-feedback edits, appeals, exports and moderation reversal remain future decisions. Coaching Director access to moderation/observations is explicitly deferred rather than changing PERM-T020.
