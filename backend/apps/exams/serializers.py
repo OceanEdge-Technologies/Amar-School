@@ -86,3 +86,48 @@ class ExamUpdateSerializer(serializers.Serializer):
     )
     exam_type_id = serializers.UUIDField(required=False)
     subject_id = serializers.UUIDField(required=False)
+
+
+class ExamMarkInputSerializer(serializers.Serializer):
+    enrollment_id = serializers.UUIDField()
+    entry_status = serializers.ChoiceField(choices=["ENTERED", "ABSENT", "NOT_ENTERED"])
+    marks_obtained = serializers.DecimalField(
+        max_digits=8, decimal_places=2, required=False, allow_null=True
+    )
+
+
+class ExamMarksSaveSerializer(serializers.Serializer):
+    records = ExamMarkInputSerializer(many=True)
+
+
+class ExamMarkRowSerializer(serializers.Serializer):
+    enrollment_id = serializers.UUIDField()
+    student_id = serializers.IntegerField()
+    student_name = serializers.CharField()
+    roll_number = serializers.CharField(allow_blank=True)
+    entry_status = serializers.CharField()
+    marks_obtained = serializers.DecimalField(max_digits=8, decimal_places=2, allow_null=True)
+    percentage = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+
+
+class ExamDecisionSerializer(serializers.Serializer):
+    comment = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ExamResultRowSerializer(serializers.Serializer):
+    enrollment_id = serializers.UUIDField()
+    student_id = serializers.IntegerField()
+    student_name = serializers.CharField()
+    marks_obtained = serializers.DecimalField(max_digits=8, decimal_places=2, allow_null=True)
+    maximum_marks = serializers.DecimalField(max_digits=8, decimal_places=2, allow_null=True)
+    percentage = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
+    entry_status = serializers.CharField()
+
+
+class ExamResultsSerializer(serializers.Serializer):
+    exam_id = serializers.UUIDField()
+    title = serializers.CharField()
+    status = serializers.CharField()
+    published_at = serializers.DateTimeField(allow_null=True)
+    maximum_marks = serializers.DecimalField(max_digits=8, decimal_places=2, allow_null=True)
+    results = ExamResultRowSerializer(many=True)

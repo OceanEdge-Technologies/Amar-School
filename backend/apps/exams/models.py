@@ -6,6 +6,7 @@ import uuid
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.institutions.models import TenantScopedModel
@@ -131,3 +132,91 @@ class Exam(TenantScopedModel):
             raise ValidationError(
                 {"created_by_membership": _("Membership belongs to a different institution.")}
             )
+
+
+class ExamMarkEntryStatus(models.TextChoices):
+    ENTERED = "ENTERED", _("Entered")
+    ABSENT = "ABSENT", _("Absent")
+    NOT_ENTERED = "NOT_ENTERED", _("Not Entered")
+
+
+class ExamMark(TenantScopedModel):
+    """Marks for one enrollment in one exam (D06 7.3, DEC-06)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    exam = models.ForeignKey(Exam, on_delete=models.PROTECT, related_name="marks")
+    enrollment = models.ForeignKey(
+        "academic.Enrollment",
+        on_delete=models.PROTECT,
+        related_name="exam_marks",
+    )
+    marks_obtained = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    percentage = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    entry_status = models.CharField(
+        max_length=20,
+        choices=ExamMarkEntryStatus.choices,
+        default=ExamMarkEntryStatus.NOT_ENTERED,
+    )
+    entered_by_membership = models.ForeignKey(
+        "users.InstitutionMembership",
+        on_delete=models.PROTECT,
+        related_name="entered_exam_marks",
+    )
+    entered_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "exam_marks"
+        ordering = ["enrollment__roll_number", "enrollment__student__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "exam", "enrollment"],
+                name="unique_exam_mark_per_enrollment",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(entry_status="ENTERED", marks_obtained__isnull=False)
+                    | models.Q(
+                        entry_status__in=["ABSENT", "NOT_ENTERED"],
+                        marks_obtained__isnull=True,
+                    )
+                ),
+                name="exam_mark_entry_consistency",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(marks_obtained__isnull=True) | models.Q(marks_obtained__gte=0),
+                name="exam_mark_non_negative",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.exam_id}:{self.enrollment_id} {self.entry_status}"
+
+    def clean(self) -> None:
+        super().clean()
+        if self.exam_id and self.exam.institution_id != self.institution_id:
+            raise ValidationError({"exam": _("Exam belongs to a different institution.")})
+        if self.enrollment_id and self.enrollment.institution_id != self.institution_id:
+            raise ValidationError(
+                {"enrollment": _("Enrollment belongs to a different institution.")}
+            )
+
+
+class ExamApproval(TenantScopedModel):
+    """Append-only exam approval decision history (D06 7.4)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    exam = models.ForeignKey(Exam, on_delete=models.PROTECT, related_name="approvals")
+    decision = models.CharField(
+        max_length=20,
+        choices=[("APPROVED", _("Approved")), ("REJECTED", _("Rejected"))],
+    )
+    decided_by_membership = models.ForeignKey(
+        "users.InstitutionMembership",
+        on_delete=models.PROTECT,
+        related_name="exam_approval_decisions",
+    )
+    comment = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "exam_approvals"
+        ordering = ["created_at"]

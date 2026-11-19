@@ -986,3 +986,53 @@ export interface CreateExamTypePayload {
   requires_head_teacher_approval?: boolean;
   is_active?: boolean;
 }
+
+export type ExamMarkEntryStatus = 'ENTERED' | 'ABSENT' | 'NOT_ENTERED';
+
+export interface ExamMarkRow {
+  enrollment_id: string;
+  student_id: number;
+  student_name: string;
+  roll_number: string;
+  entry_status: ExamMarkEntryStatus;
+  marks_obtained: string | null;
+  percentage: string | null;
+}
+
+export interface ExamResultRow {
+  enrollment_id: string;
+  student_id: number;
+  student_name: string;
+  marks_obtained: string | null;
+  maximum_marks: string | null;
+  percentage: string | null;
+  entry_status: ExamMarkEntryStatus;
+}
+
+export interface ExamResultsResponse {
+  exam_id: string;
+  title: string;
+  status: string;
+  published_at: string | null;
+  maximum_marks: string | null;
+  results: ExamResultRow[];
+}
+
+export interface MyResultRecord {
+  exam_id: string;
+  title: string;
+  class_name: string;
+  published_at: string | null;
+  marks_obtained: string | null;
+  maximum_marks: string | null;
+  percentage: string | null;
+  entry_status: ExamMarkEntryStatus;
+}
+
+export interface SaveExamMarksPayload {
+  records: Array<{
+    enrollment_id: string;
+    entry_status: ExamMarkEntryStatus;
+    marks_obtained?: string | null;
+  }>;
+}

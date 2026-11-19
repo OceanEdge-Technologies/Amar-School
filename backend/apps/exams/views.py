@@ -18,12 +18,15 @@ from apps.users.permissions import HasInstitutionPermission, PermissionKey, get_
 from .models import Exam, ExamType
 from .serializers import (
     ExamCreateSerializer,
+    ExamDecisionSerializer,
+    ExamMarksSaveSerializer,
+    ExamResultsSerializer,
     ExamSerializer,
     ExamTypeSerializer,
     ExamTypeWriteSerializer,
     ExamUpdateSerializer,
 )
-from .services import ExamService
+from .services import ExamService, MarksService
 
 MAX_PAGE_SIZE = 100
 
@@ -255,3 +258,182 @@ class ExamDetailView(BaseExamView):
                 exc.message_dict if hasattr(exc, "message_dict") else exc.messages
             ) from exc
         return Response(ExamSerializer(exam).data)
+
+
+class ExamMarksView(BaseExamView):
+    required_permission = PermissionKey.EXAM_MARKS_ENTER
+
+    def _exam(self, request, exam_id) -> Exam:
+        membership = self.get_membership(request)
+        queryset = Exam.all_objects.filter(
+            institution=self.get_tenant(request), id=exam_id
+        ).select_related("exam_type", "academic_class")
+        if membership.role == "TEACHER":
+            queryset = queryset.filter(created_by_membership__user=request.user)
+        exam = queryset.first()
+        if exam is None:
+            raise NotFound("Exam not found.")
+        return exam
+
+    def get(self, request, id, *args, **kwargs):
+        exam = self._exam(request, id)
+        return Response({"exam_id": str(exam.id), "results": MarksService.roster(exam)})
+
+    def put(self, request, id, *args, **kwargs):
+        exam = self._exam(request, id)
+        membership = self.get_membership(request)
+        serializer = ExamMarksSaveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            counts = MarksService.save_marks(
+                exam,
+                records=[dict(row) for row in serializer.validated_data["records"]],
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+        return Response(counts)
+
+
+class ExamSubmitView(BaseExamView):
+    required_permission = PermissionKey.EXAM_MARKS_ENTER
+
+    def post(self, request, id, *args, **kwargs):
+        membership = self.get_membership(request)
+        exam = (
+            Exam.all_objects.filter(institution=self.get_tenant(request), id=id)
+            .select_related("exam_type")
+            .first()
+        )
+        if exam is None:
+            raise NotFound("Exam not found.")
+        try:
+            exam = MarksService.submit_exam(
+                exam,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+        return Response(ExamSerializer(exam).data)
+
+
+class ExamDecisionView(BaseExamView):
+    required_permission = PermissionKey.EXAM_APPROVAL_DECIDE
+    decision = "APPROVED"
+
+    def post(self, request, id, *args, **kwargs):
+        membership = self.get_membership(request)
+        exam = Exam.all_objects.filter(institution=self.get_tenant(request), id=id).first()
+        if exam is None:
+            raise NotFound("Exam not found.")
+        serializer = ExamDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            exam = MarksService.decide_exam(
+                exam,
+                decision=self.decision,
+                comment=serializer.validated_data.get("comment", ""),
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+        return Response(ExamSerializer(exam).data)
+
+
+class ExamApproveView(ExamDecisionView):
+    decision = "APPROVED"
+
+
+class ExamRejectView(ExamDecisionView):
+    decision = "REJECTED"
+
+
+class ExamPublishView(BaseExamView):
+    required_permission = PermissionKey.RESULT_PUBLISH
+
+    def post(self, request, id, *args, **kwargs):
+        membership = self.get_membership(request)
+        exam = (
+            Exam.all_objects.filter(institution=self.get_tenant(request), id=id)
+            .select_related("exam_type")
+            .first()
+        )
+        if exam is None:
+            raise NotFound("Exam not found.")
+        try:
+            exam, published_now = MarksService.publish_exam(
+                exam,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+        payload = ExamSerializer(exam).data
+        payload["published_now"] = published_now
+        return Response(payload)
+
+
+class ExamResultsView(BaseExamView):
+    required_permission = PermissionKey.RESULT_VIEW_PUBLISHED
+
+    def get(self, request, id, *args, **kwargs):
+        membership = self.get_membership(request)
+        exam = (
+            Exam.all_objects.filter(institution=self.get_tenant(request), id=id)
+            .select_related("exam_type", "academic_class")
+            .first()
+        )
+        if exam is None:
+            raise NotFound("Exam not found.")
+        payload = MarksService.results(exam, user=request.user, membership=membership)
+        return Response(ExamResultsSerializer(payload).data)
+
+
+class StudentResultsView(BaseExamView):
+    required_permission = PermissionKey.RESULT_VIEW_PUBLISHED
+
+    def get(self, request, student_id, *args, **kwargs):
+        from apps.students.models import StudentProfile
+
+        membership = self.get_membership(request)
+        student = StudentProfile.all_objects.filter(
+            institution=self.get_tenant(request), id=student_id
+        ).first()
+        if student is None:
+            raise NotFound("Student not found.")
+        if membership.role == "STUDENT" and student.user_id != request.user.id:
+            raise PermissionDenied("Students can only view their own results.")
+        return Response(
+            {"results": MarksService.student_results(self.get_tenant(request), student.user)}
+        )
+
+
+class MyResultsView(BaseExamView):
+    required_permission = PermissionKey.RESULT_VIEW_PUBLISHED
+
+    def get(self, request, *args, **kwargs):
+        membership = self.get_membership(request)
+        if membership.role != "STUDENT":
+            raise PermissionDenied("This endpoint is for student result views.")
+        return Response(
+            {"results": MarksService.student_results(self.get_tenant(request), request.user)}
+        )

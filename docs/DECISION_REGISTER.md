@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.5 / OCE-41)  
+**Current Milestone:** Milestone 5 — Core Features (M5.6 / OCE-42)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -93,6 +93,7 @@
 | **D68**     | OCE-48       | Restricted Student Document Metadata, School Scope and Access Matrix                                         | Approved               | 2026-11-19    |
 | **D69**     | OCE-40       | Period-Wise Attendance Model, Correction History and Permission Boundary                                     | Approved               | 2026-11-19    |
 | **D70**     | OCE-41       | Exam Setup Scope, Draft Lifecycle and Exam Permission Boundary                                               | Approved               | 2026-11-19    |
+| **D71**     | OCE-42       | Marks Calculation, Approval Gate and Result Publication Policy                                               | Approved               | 2026-11-19    |
 
 ---
 
@@ -999,3 +1000,18 @@
   - **Audit:** `exam_type.created|updated`, `exam.created|updated`.
   - **Frontend:** exam setup workspace only; fixture marks/grades/publication removed. Students see a results-coming-soon notice until OCE-42.
 - **Consequences:** OCE-42 can reference stable exam IDs, exam types and approval flags without schema rework. Grading, GPA, marks ranges and publication policy remain explicitly unresolved for OCE-42. Teacher scope is creator-based until class/period assignment data (OCE-57) exists.
+
+### D71 & OCE-42: Marks Calculation, Approval Gate and Result Publication Policy
+
+- **Context:** DEC-06 approves marks and percentage only — no GPA, letter grades, report cards or ranking. D05/D06 leave percentage rounding, absent semantics, incomplete marks and post-publication edits open. D07 requires publication to be a workflow action with server-side state, approval and completeness checks. The owner approved explicit rules so OCE-42 does not invent academic policy.
+- **Decision:**
+  - **Marks model:** `ExamMark` keyed by exam/enrollment with `entry_status` `ENTERED`, `ABSENT`, `NOT_ENTERED`, `marks_obtained`, and a stored `percentage` snapshot. Unique per exam/enrollment.
+  - **Percentage:** `marks_obtained / maximum_marks × 100`, rounded half-up to **2 decimal places**, stored at entry time. If `maximum_marks` is missing, percentage stays null and publication is blocked.
+  - **Absent:** `ABSENT` stores null marks and null percentage and is excluded from averages. `NOT_ENTERED` blocks submission/publication.
+  - **Completeness gate:** every ACTIVE enrollment in the exam class must have `ENTERED` or `ABSENT` marks before submission or publication; an exam with maximum marks missing cannot publish entered marks.
+  - **Approval:** exam types with `requires_head_teacher_approval` follow `DRAFT/REJECTED → SUBMITTED → APPROVED or REJECTED`. Approval/rejection is per exam, by Head Teacher/Coaching Director; rejection requires a comment. Rejected exams return to `DRAFT` when marks are corrected.
+  - **Publication:** direct publication is allowed only for exam types without approval; otherwise the exam must be `APPROVED`. Publication is idempotent, sets `published_at`, audits `result.published` exactly once, and emits no SMS/provider call. M5.19 consumes the event/state.
+  - **Immutability:** marks and exam metadata are read-only after publication. No reopening or republication workflow in Release One.
+  - **Result visibility:** students see only published results for their own enrollments; staff see results for exams within their scope. No grades/GPA.
+  - **Permissions:** marks entry uses `EXAM_MARKS_ENTER` (teacher own exams, leadership all); approval uses `EXAM_APPROVAL_DECIDE`; publication uses `RESULT_PUBLISH`; student result views use `RESULT_VIEW_PUBLISHED`.
+- **Consequences:** Results are reproducible and policy-explicit. Percentage snapshots remain stable if calculations change later. Reopening, corrections after publication, GPA/grades, report cards and result SMS require new owner decisions. M5.19 owns notification delivery.
