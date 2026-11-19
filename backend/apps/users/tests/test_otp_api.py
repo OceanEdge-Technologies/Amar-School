@@ -183,7 +183,7 @@ class OTPAndRegistrationAPITests(APITestCase):
             ),
             format="json",
         )
-        self.assertEqual(unauth_resp.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(unauth_resp.status_code, status.HTTP_401_UNAUTHORIZED)
 
         # 4. Attempting to approve an already ACTIVE membership returns 400
         self.client.force_authenticate(user=self.head_teacher)

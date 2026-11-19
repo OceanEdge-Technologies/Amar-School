@@ -102,7 +102,7 @@ class TestMembershipServices:
         m2 = add_institution_membership(
             user=self.user,
             institution=self.school2,
-            role=UserRole.COACHING_DIRECTOR,
+            role=UserRole.TEACHER,
             is_primary=False,
         )
         assert m1.institution_id != m2.institution_id
