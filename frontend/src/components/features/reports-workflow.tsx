@@ -1,38 +1,154 @@
 'use client';
 
-import React, { useState } from 'react';
-import { SAMPLE_REPORTS_DATA } from '@/fixtures/sample-features';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
+import { reportService } from '@/lib/api/report-service';
+import { academicService } from '@/lib/api/academic-service';
+import {
+  AcademicClassRecord,
+  AcademicYearRecord,
+  MonthlyAttendanceReportResponse,
+  ReportSummaryResponse,
+} from '@/lib/api/types';
+import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/feedback/empty-state';
 import {
   BarChart2,
-  TrendingUp,
-  Download,
   Calendar,
   CheckCircle2,
-  Users,
-  Award,
-  Sparkles,
+  AlertCircle,
+  Download,
+  Loader2,
+  TrendingUp,
 } from 'lucide-react';
+
+function currentMonth(): string {
+  return new Date().toISOString().slice(0, 7);
+}
+
+function csvEscape(value: string | number): string {
+  const text = String(value ?? '');
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
 
 export function ReportsWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
-
-  const [academicYear, setAcademicYear] = useState('2026');
-  const [term, setTerm] = useState('TERM_1');
+  const [years, setYears] = useState<AcademicYearRecord[]>([]);
+  const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
+  const [yearFilter, setYearFilter] = useState('');
+  const [classFilter, setClassFilter] = useState('ALL');
+  const [month, setMonth] = useState(currentMonth());
+  const [summary, setSummary] = useState<ReportSummaryResponse | null>(null);
+  const [monthly, setMonthly] = useState<MonthlyAttendanceReportResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const { monthlyAttendance, gradeDistribution } = SAMPLE_REPORTS_DATA;
+  useEffect(() => {
+    let ignore = false;
+    async function loadBasics() {
+      const [yearsResult, classesResult] = await Promise.allSettled([
+        academicService.getAcademicYears(),
+        academicService.getClasses({ is_active: true }),
+      ]);
+      if (ignore) return;
+      if (yearsResult.status === 'fulfilled') {
+        setYears(yearsResult.value);
+        const active = yearsResult.value.find((year) => year.is_active) ?? yearsResult.value[0];
+        if (active) setYearFilter(active.id);
+      }
+      if (classesResult.status === 'fulfilled') setClasses(classesResult.value);
+    }
+    loadBasics();
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
-  const handleExport = (format: string) => {
+  const loadReports = useCallback(async () => {
+    setIsLoading(true);
+    const params = {
+      academic_year_id: yearFilter || undefined,
+      class_id: classFilter === 'ALL' ? undefined : classFilter,
+    };
+    const results = await Promise.allSettled([
+      reportService.getSummary(params),
+      reportService.getMonthlyAttendance({
+        month,
+        class_id: classFilter === 'ALL' ? undefined : classFilter,
+      }),
+    ]);
+    const [summaryResult, monthlyResult] = results;
+    if (summaryResult.status === 'fulfilled') setSummary(summaryResult.value);
+    if (monthlyResult.status === 'fulfilled') setMonthly(monthlyResult.value);
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure && failure.status === 'rejected') {
+      setErrorMessage(
+        failure.reason instanceof Error ? failure.reason.message : 'Failed to load reports',
+      );
+    } else {
+      setErrorMessage(null);
+    }
+    setIsLoading(false);
+  }, [classFilter, month, yearFilter]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (yearFilter) void loadReports();
+  }, [loadReports, yearFilter]);
+
+  const coverageAverage = useMemo(() => {
+    const rows = summary?.results.coverage ?? [];
+    if (!rows.length) return 0;
+    return rows.reduce((total, row) => total + row.coverage_percentage, 0) / rows.length;
+  }, [summary]);
+
+  const exportCsv = () => {
+    if (!monthly) return;
+    const header = [
+      'student_id',
+      'student_name',
+      'class',
+      'month',
+      'recorded_periods',
+      'present',
+      'absent',
+      'approved_leave',
+      'attendance_percentage',
+    ];
+    const lines = [
+      header.join(','),
+      ...monthly.results.map((row) =>
+        [
+          row.student_id,
+          row.student_name,
+          row.class_name,
+          row.month,
+          row.recorded_periods,
+          row.present,
+          row.absent,
+          row.approved_leave,
+          row.attendance_percentage,
+        ]
+          .map(csvEscape)
+          .join(','),
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `attendance-${month}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
     setToastMessage(
-      isBn
-        ? `২০২৬ শিক্ষাবর্ষের প্রাতিষ্ঠানিক মূল্যায়ন রিপোর্ট (${format}) সফলভাবে প্রস্তুত ও ডাউনলোড হয়েছে।`
-        : `Report (${format}) generated and downloaded successfully.`,
+      isBn ? 'মাসিক উপস্থিতি রিপোর্ট CSV ডাউনলোড হয়েছে।' : 'Monthly attendance CSV downloaded.',
     );
     setTimeout(() => setToastMessage(null), 5000);
   };
@@ -42,218 +158,256 @@ export function ReportsWorkflow() {
       {toastMessage && (
         <div
           role="status"
-          aria-live="polite"
           className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
         >
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <CheckCircle2 className="h-5 w-5" />
           <span>{toastMessage}</span>
         </div>
       )}
+      {errorMessage && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <AlertCircle className="h-5 w-5" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
 
-      {/* Top Filter & Export Bar */}
       <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="w-44">
+        <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {isBn ? 'শিক্ষাবর্ষ:' : 'Academic Year:'}
+                {isBn ? 'শিক্ষাবর্ষ' : 'Academic year'}
               </label>
               <Select
-                value={academicYear}
-                aria-label={isBn ? 'শিক্ষাবর্ষ নির্বাচন' : 'Select Academic Year'}
-                onChange={(e) => setAcademicYear(e.target.value)}
+                aria-label={isBn ? 'শিক্ষাবর্ষ' : 'Academic year'}
+                value={yearFilter}
+                onChange={(event) => setYearFilter(event.target.value)}
+                options={years.map((year) => ({ value: year.id, label: year.name }))}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {isBn ? 'শ্রেণি' : 'Class'}
+              </label>
+              <Select
+                aria-label={isBn ? 'শ্রেণি' : 'Class'}
+                value={classFilter}
+                onChange={(event) => setClassFilter(event.target.value)}
                 options={[
-                  { value: '2026', label: isBn ? '২০২৬ শিক্ষাবর্ষ' : 'Year 2026' },
-                  { value: '2025', label: isBn ? '২০২৫ শিক্ষাবর্ষ' : 'Year 2025' },
+                  { value: 'ALL', label: isBn ? 'সকল শ্রেণি' : 'All classes' },
+                  ...classes.map((item) => ({ value: item.id, label: item.name })),
                 ]}
               />
             </div>
-
-            <div className="w-44">
+            <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {isBn ? 'পরীক্ষা টার্ম:' : 'Term / Exam:'}
+                {isBn ? 'রিপোর্ট মাস' : 'Report month'}
               </label>
-              <Select
-                value={term}
-                aria-label={isBn ? 'পরীক্ষা টার্ম নির্বাচন' : 'Select Exam Term'}
-                onChange={(e) => setTerm(e.target.value)}
-                options={[
-                  { value: 'TERM_1', label: isBn ? '১ম সাময়িক মূল্যায়ন' : '1st Term Evaluation' },
-                  { value: 'TERM_2', label: isBn ? '২য় সাময়িক মূল্যায়ন' : '2nd Term Evaluation' },
-                  { value: 'FINAL', label: isBn ? 'বার্ষিক সমাপনী পরীক্ষা' : 'Annual Final Exam' },
-                ]}
+              <Input
+                type="month"
+                aria-label={isBn ? 'রিপোর্ট মাস' : 'Report month'}
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
               />
             </div>
           </div>
-
-          <div className="flex items-center gap-2 pt-2 sm:pt-4">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 gap-1.5 text-xs"
-              onClick={() => handleExport('Excel')}
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{isBn ? 'এক্সেল ডাউনলোড' : 'Excel Export'}</span>
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              className="h-9 gap-1.5 text-xs"
-              onClick={() => handleExport('PDF')}
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{isBn ? 'পিডিএফ রিপোর্ট' : 'PDF Report'}</span>
-            </Button>
-          </div>
+          <Button
+            variant="primary"
+            className="h-10 gap-1.5"
+            onClick={exportCsv}
+            disabled={!monthly}
+          >
+            <Download className="h-4 w-4" />
+            <span>{isBn ? 'CSV ডাউনলোড' : 'Export CSV'}</span>
+          </Button>
         </CardContent>
       </Card>
 
-      {/* High-level KPI Summary */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-              <TrendingUp className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500">
-                {isBn ? 'গড় বার্ষিক উপস্থিতি হার' : 'Annual Average Attendance'}
-              </p>
-              <h4 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">৯৩.৮%</h4>
-              <span className="text-[11px] font-medium text-emerald-600">
-                +১.২% {isBn ? 'পূর্ববর্তী বছরের তুলনায় বৃদ্ধি' : 'increase vs last year'}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{isBn ? 'রিপোর্ট লোড হচ্ছে...' : 'Loading reports...'}</span>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <CardContent className="p-5">
+                <p className="text-xs text-slate-500">
+                  {isBn ? 'বার্ষিক উপস্থিতি হার' : 'Attendance rate'}
+                </p>
+                <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
+                  {formatNumber(summary?.attendance.attendance_percentage ?? 0, isBn ? 'bn' : 'en')}
+                  %
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {isBn
+                    ? `উপস্থিত ${summary?.attendance.present ?? 0} • অনুপস্থিত ${summary?.attendance.absent ?? 0} • ছুটি ${summary?.attendance.approved_leave ?? 0}`
+                    : `Present ${summary?.attendance.present ?? 0} • Absent ${summary?.attendance.absent ?? 0} • Leave ${summary?.attendance.approved_leave ?? 0}`}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <CardContent className="p-5">
+                <p className="text-xs text-slate-500">
+                  {isBn ? 'গড় নম্বর শতাংশ' : 'Average marks percentage'}
+                </p>
+                <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
+                  {summary?.results.average_marks_percentage != null
+                    ? `${formatNumber(summary.results.average_marks_percentage, isBn ? 'bn' : 'en')}%`
+                    : '—'}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {isBn ? 'প্রকাশিত ফলাফল থেকে' : 'From published results only'}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <CardContent className="p-5">
+                <p className="text-xs text-slate-500">
+                  {isBn ? 'নম্বর এন্ট্রি কভারেজ' : 'Marks-entry coverage'}
+                </p>
+                <p className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
+                  {formatNumber(coverageAverage, isBn ? 'bn' : 'en')}%
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {summary?.results.coverage.length ?? 0} {isBn ? 'পরীক্ষা' : 'exams'}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
 
-        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-              <Award className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500">
-                {isBn ? 'মোট পাস ও কৃতকার্য হার' : 'Overall Pass Rate'}
-              </p>
-              <h4 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">৯৫.৯%</h4>
-              <span className="text-[11px] font-medium text-blue-600">
-                {isBn ? 'সর্বমোট ১৭০ পরীক্ষার্থী' : '170 Candidates Total'}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <TrendingUp className="h-4 w-4 text-emerald-600" />
+                  {isBn ? 'মাসিক উপস্থিতি প্রবণতা' : 'Monthly Attendance Trend'}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {(summary?.monthly_attendance.length ?? 0) === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    {isBn ? 'কোনো উপস্থিতি ডেটা নেই' : 'No attendance data'}
+                  </p>
+                ) : (
+                  summary?.monthly_attendance.map((row) => (
+                    <div key={row.label} className="space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-300">{row.label}</span>
+                        <span className="font-semibold">{row.attendance_percentage}%</span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-emerald-500"
+                          style={{ width: `${row.attendance_percentage}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
 
-        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-              <Users className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-slate-500">
-                {isBn ? 'সেরা ফলাফলকারী শ্রেণি' : 'Top Performing Grade'}
-              </p>
-              <h4 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-                {isBn ? '১০ম শ্রেণি' : 'Class 10'}
-              </h4>
-              <span className="text-[11px] font-medium text-purple-600">
-                {isBn ? 'A+ অর্জনকারী: ৪২ জন' : '42 Students scored A+'}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Attendance & Grade Analytics Visuals */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Monthly Attendance Trends */}
-        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {isBn ? 'মাসিক উপস্থিতি প্রবণতা বিশ্লেষণ' : 'Monthly Attendance Trends'}
-              </CardTitle>
-              <Badge variant="primary" className="text-xs">
-                {isBn ? '২০২৬' : '2026'}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-4">
-            {monthlyAttendance.map((item) => (
-              <div key={item.monthEn} className="space-y-1 text-xs">
-                <div className="flex items-center justify-between font-medium">
-                  <span className="text-slate-700 dark:text-slate-300">
-                    {isBn ? item.monthBn : item.monthEn}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    {item.rate}%
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                    style={{ width: `${item.rate}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-
-        {/* Grade Distribution */}
-        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {isBn ? 'পরীক্ষার গ্রেড ও ফলাফল বিন্যাস' : 'Grade Distribution'}
-              </CardTitle>
-              <Badge variant="success" className="text-xs">
-                {isBn ? '১ম সাময়িক' : '1st Term'}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="space-y-3">
-              {gradeDistribution.map((item) => (
-                <div key={item.grade} className="space-y-1 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      গ্রেড: {item.grade}
-                    </span>
-                    <span className="text-slate-500">
-                      {item.count} {isBn ? 'জন' : 'students'} ({item.percentage}%)
-                    </span>
+            <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <BarChart2 className="h-4 w-4 text-sky-600" />
+                  {isBn ? 'নম্বর এন্ট্রি কভারেজ' : 'Marks-Entry Coverage'}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {(summary?.results.coverage.length ?? 0) === 0 ? (
+                  <p className="text-xs text-slate-400">{isBn ? 'কোনো পরীক্ষা নেই' : 'No exams'}</p>
+                ) : (
+                  <div className="max-h-72 space-y-2 overflow-y-auto">
+                    {summary?.results.coverage.map((row) => (
+                      <div
+                        key={row.exam_id}
+                        className="rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-700"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {row.title}
+                          </span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {row.coverage_percentage}%
+                          </Badge>
+                        </div>
+                        <p className="text-slate-500">
+                          {row.class_name} • {row.subject_name} • {row.status}
+                        </p>
+                        <p className="text-slate-400">
+                          {isBn
+                            ? `প্রবেশ ${row.entered} • অনুপস্থিত ${row.absent} • বাকি ${row.not_entered} / ${row.total_students}`
+                            : `Entered ${row.entered} • Absent ${row.absent} • Missing ${row.not_entered} / ${row.total_students}`}
+                        </p>
+                      </div>
+                    ))}
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        item.grade === 'A+'
-                          ? 'bg-emerald-600'
-                          : item.grade === 'A'
-                            ? 'bg-teal-500'
-                            : item.grade === 'A-'
-                              ? 'bg-blue-500'
-                              : 'bg-amber-500'
-                      }`}
-                      style={{ width: `${item.percentage * 2}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
 
-            <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
-              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <span>
-                {isBn
-                  ? 'গড় গ্রেড পয়েন্ট (GPA): ৩.৮৪। মোট শিক্ষার্থীর ৬৪.৭% শিক্ষার্থী A বা তার অধিক গ্রেড অর্জন করেছে।'
-                  : 'Average GPA: 3.84. 64.7% achieved Grade A or higher.'}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+          <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Calendar className="h-4 w-4 text-emerald-600" />
+                {isBn ? 'মাসিক অভিভাবক উপস্থিতি রিপোর্ট' : 'Monthly Guardian Attendance Report'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {(monthly?.results.length ?? 0) === 0 ? (
+                <EmptyState
+                  title={isBn ? 'কোনো শিক্ষার্থী নেই' : 'No students'}
+                  description={
+                    isBn
+                      ? 'নির্বাচিত শ্রেণিতে সক্রিয় শিক্ষার্থী নেই।'
+                      : 'No active enrollments for the selected filters.'
+                  }
+                  icon={<Calendar className="h-6 w-6" />}
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-500">
+                      <tr>
+                        <th className="py-2">{isBn ? 'শিক্ষার্থী' : 'Student'}</th>
+                        <th className="py-2">{isBn ? 'শ্রেণি' : 'Class'}</th>
+                        <th className="py-2">{isBn ? 'পিরিয়ড' : 'Periods'}</th>
+                        <th className="py-2">{isBn ? 'উপস্থিত' : 'Present'}</th>
+                        <th className="py-2">{isBn ? 'অনুপস্থিত' : 'Absent'}</th>
+                        <th className="py-2">{isBn ? 'ছুটি' : 'Leave'}</th>
+                        <th className="py-2">{isBn ? 'শতাংশ' : '%'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {monthly?.results.map((row) => (
+                        <tr key={`${row.student_profile_id}-${row.month}`}>
+                          <td className="py-2">
+                            {row.student_name}
+                            <span className="ml-1 text-slate-400">{row.student_id}</span>
+                          </td>
+                          <td className="py-2">{row.class_name}</td>
+                          <td className="py-2">{row.recorded_periods}</td>
+                          <td className="py-2">{row.present}</td>
+                          <td className="py-2">{row.absent}</td>
+                          <td className="py-2">{row.approved_leave}</td>
+                          <td className="py-2 font-semibold">{row.attendance_percentage}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

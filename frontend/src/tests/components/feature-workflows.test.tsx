@@ -21,6 +21,78 @@ import {
   FeaturesShowcase,
 } from '@/components/features';
 
+vi.mock('@/lib/api/report-service', () => ({
+  reportService: {
+    getSummary: vi.fn().mockResolvedValue({
+      filters: {
+        academic_year_id: 'year-1',
+        academic_year_name: '2026',
+        class_id: null,
+        from: null,
+        to: null,
+      },
+      attendance: {
+        recorded_periods: 10,
+        present: 8,
+        absent: 1,
+        approved_leave: 1,
+        attendance_percentage: 80,
+      },
+      results: {
+        average_marks_percentage: 72.5,
+        published_marks_entries: 3,
+        coverage: [
+          {
+            exam_id: 'exam-1',
+            title: 'অর্ধবার্ষিক গণিত',
+            class_name: '১০ম শ্রেণি',
+            subject_name: 'গণিত',
+            status: 'PUBLISHED',
+            exam_date: '2026-06-15',
+            total_students: 10,
+            entered: 9,
+            absent: 1,
+            not_entered: 0,
+            coverage_percentage: 100,
+          },
+        ],
+      },
+      monthly_attendance: [
+        {
+          year: 2026,
+          month: 1,
+          label: '2026-01',
+          present: 8,
+          absent: 1,
+          approved_leave: 1,
+          recorded_periods: 10,
+          attendance_percentage: 80,
+        },
+      ],
+    }),
+    getMonthlyAttendance: vi.fn().mockResolvedValue({
+      month: '2026-01',
+      timezone: 'Asia/Dhaka',
+      count: 1,
+      results: [
+        {
+          student_profile_id: 'student-1',
+          student_id: 'ST-2026-1001',
+          student_user_id: 1,
+          student_name: 'আব্দুর রহমান',
+          class_name: '১০ম শ্রেণি',
+          month: '2026-01',
+          recorded_periods: 10,
+          present: 8,
+          absent: 1,
+          approved_leave: 1,
+          attendance_percentage: 80,
+        },
+      ],
+    }),
+  },
+}));
+
 vi.mock('@/lib/api/exam-service', () => ({
   examService: {
     getExams: vi.fn().mockResolvedValue({
@@ -679,14 +751,16 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
   });
 
   describe('ReportsWorkflow & SettingsWorkflow', () => {
-    it('renders reports analytics and exports', () => {
+    it('renders approved reports metrics and exports CSV', async () => {
       renderWithProviders(<ReportsWorkflow />);
 
-      expect(screen.getByText('মাসিক উপস্থিতি প্রবণতা বিশ্লেষণ')).toBeInTheDocument();
-      expect(screen.getByText('পরীক্ষার গ্রেড ও ফলাফল বিন্যাস')).toBeInTheDocument();
+      expect(await screen.findByText('মাসিক উপস্থিতি প্রবণতা')).toBeInTheDocument();
+      expect(screen.getAllByText('নম্বর এন্ট্রি কভারেজ').length).toBeGreaterThan(0);
+      expect(screen.getByText('মাসিক অভিভাবক উপস্থিতি রিপোর্ট')).toBeInTheDocument();
+      expect(screen.queryByText(/গ্রেড/)).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByText('পিডিএফ রিপোর্ট'));
-      expect(screen.getByText(/রিপোর্ট \(PDF\) সফলভাবে প্রস্তুত ও ডাউনলোড হয়েছে/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('CSV ডাউনলোড'));
+      expect(screen.getByText(/মাসিক উপস্থিতি রিপোর্ট CSV ডাউনলোড হয়েছে/)).toBeInTheDocument();
     });
 
     it('renders institution settings and Release One Plan Matrix', () => {

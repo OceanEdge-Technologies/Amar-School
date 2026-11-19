@@ -40,4 +40,5 @@ urlpatterns = [
     path("", include("apps.leaves.urls")),
     path("", include("apps.timetables.urls")),
     path("", include("apps.feedback.urls")),
+    path("", include("apps.reports.urls")),
 ]
