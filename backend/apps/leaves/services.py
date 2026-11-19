@@ -14,7 +14,7 @@ from rest_framework.exceptions import PermissionDenied
 from apps.common.audit.services import record_audit_event
 from apps.institutions.models import Institution
 from apps.students.models import StudentProfile
-from apps.users.models import InstitutionMembership, MembershipStatus, User, UserRole
+from apps.users.models import InstitutionMembership, User, UserRole
 
 from .models import (
     LeaveApplicantType,
@@ -91,13 +91,11 @@ class LeaveService:
         leave.full_clean()
         leave.save()
 
-        # Interim routing (D72): every active teacher in the institution until
-        # OCE-57 provides class-teacher assignments.
-        recipients = InstitutionMembership.all_objects.filter(
-            institution=institution,
-            role__in=TEACHING_ROLES,
-            status=MembershipStatus.ACTIVE,
-        )
+        # OCE-57 routing: designated class teachers from the timetable when
+        # assignments exist; OCE-46 interim all-teachers fallback otherwise.
+        from apps.timetables.services import TimetableService
+
+        recipients = TimetableService.leave_recipients_for_student(institution, student)
         for membership in recipients:
             LeaveRecipient.all_objects.create(
                 institution=institution,

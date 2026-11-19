@@ -40,6 +40,7 @@ export interface Dictionary {
     students: string;
     teachers: string;
     attendance: string;
+    timetable: string;
     exams: string;
     leave: string;
     notes: string;
@@ -373,6 +374,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       students: 'শিক্ষার্থী ব্যবস্থাপনা',
       teachers: 'শিক্ষক ও স্টাফ',
       attendance: 'উপস্থিতি',
+      timetable: 'শ্রেণি রুটিন',
       exams: 'পরীক্ষা ও ফলাফল',
       leave: 'ছুটির আবেদন',
       notes: 'ক্লাস নোট ও ডকুমেন্টস',
@@ -708,6 +710,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       students: 'Student Management',
       teachers: 'Teachers & Staff',
       attendance: 'Attendance',
+      timetable: 'Timetable',
       exams: 'Exams & Results',
       leave: 'Leave Requests',
       notes: 'Notes & Documents',

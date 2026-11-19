@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.10 / OCE-46)  
+**Current Milestone:** Milestone 5 — Core Features (M5.21 / OCE-57)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -95,6 +95,7 @@
 | **D70**     | OCE-41       | Exam Setup Scope, Draft Lifecycle and Exam Permission Boundary                                               | Approved               | 2026-11-19    |
 | **D71**     | OCE-42       | Marks Calculation, Approval Gate and Result Publication Policy                                               | Approved               | 2026-11-19    |
 | **D72**     | OCE-46       | Leave Workflow, Interim Recipient Routing and Attendance Linkage Boundary                                    | Approved               | 2026-11-19    |
+| **D73**     | OCE-57       | Timetable Assignments, Scoping and Leave-Routing Replacement                                                | Approved               | 2026-11-19    |
 
 ---
 
@@ -1032,3 +1033,18 @@
   - **APIs:** `/leave-applications/`, detail, `approve/`, `reject/`, `withdraw/`, `history/` plus institution mirrors; scoped list for students/teachers/leadership.
   - **Audit:** `leave.submitted`, `leave.approved`, `leave.rejected`, `leave.withdrawn`; override metadata included.
 - **Consequences:** Leave is usable before OCE-57 without inventing assignments. When class-teacher assignments land, recipient generation is replaced without changing the decision/history model. Attendance auto-linking remains an explicit future decision.
+
+### D73 & OCE-57: Timetable Assignments, Scoping and Leave-Routing Replacement
+
+- **Context:** OCE-57 adds the timetable represented by the teacher/student schedule views. D06 §5.2 defines `timetable_assignments` linked to academic year, class, subject, teacher membership, period and weekday. Attendance periods already exist (OCE-40) and are reusable. OCE-46's approved interim routing sent student leave to every teacher until class-teacher assignments existed. Weekday numbering, effective-date semantics, rooms, substitutes and attendance enforcement are not fully approved.
+- **Decision:**
+  - **New tenant-scoped `apps.timetables.TimetableAssignment`** referencing the existing `AttendancePeriod`; fields include academic year, class, subject, teacher membership, weekday, effective from/to. No room or co-teaching fields are invented.
+  - **Weekday numbering:** ISO Monday=0 … Sunday=6 (documented and validated). Effective dates are stored and validated; no automatic expiry job.
+  - **Conflict rules:** one assignment per class/weekday/period and one per teacher/weekday/period within an academic year, enforced by unique constraints. No substitute/room/overlap policy is invented.
+  - **Permissions:** leadership (`CLASS_MANAGE`) creates/updates/deletes; teachers see their own assignments; students see their enrolled class schedule; other roles see none.
+  - **APIs:** `/timetables/` and `/timetables/{id}/` plus institution mirrors with filters for class, teacher, period, weekday, subject and academic year.
+  - **Leave integration:** student leave recipients are the distinct teachers assigned to the student's active class timetable when assignments exist. If none exist, the OCE-46 interim all-teacher routing is preserved. Head Teacher/Coaching Director override remains unchanged.
+  - **Attendance:** OCE-57 supplies assignment data but does not tighten attendance teacher scope in this change; that remains a separate explicit decision to avoid changing OCE-40 behavior silently.
+  - **Audit:** `timetable.created|updated|deleted`.
+  - **Frontend:** new `/timetable` workspace for management and read-only teacher/student views; dashboard schedule tables now read live timetable data instead of fixtures.
+- **Consequences:** Timetable management and visibility are live without inventing unresolved scheduling policies. Leave routing upgrades automatically for classes with assignments while preserving OCE-46 behavior otherwise. Attendance enforcement, rooms, substitutes and date-expiry automation require future decisions.

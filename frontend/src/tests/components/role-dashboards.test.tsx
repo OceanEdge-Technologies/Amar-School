@@ -1,3 +1,37 @@
+vi.mock('@/lib/api/timetable-service', () => ({
+  timetableService: {
+    getAssignments: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'tt-1',
+          academic_year_id: 'year-1',
+          academic_year_name: '2026',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি',
+          subject_id: 'subject-1',
+          subject_name: 'গণিত (বীজগণিত)',
+          teacher_membership_id: 1,
+          teacher_name: 'শিক্ষক',
+          period: 'period-1',
+          period_name: '১ম পিরিয়ড',
+          period_number: 1,
+          start_time: '08:00:00',
+          end_time: '08:45:00',
+          weekday: 0,
+          effective_from: null,
+          effective_to: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+    createAssignment: vi.fn(),
+    updateAssignment: vi.fn(),
+    deleteAssignment: vi.fn(),
+  },
+}));
+
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
@@ -147,12 +181,12 @@ describe('Role-Specific Dashboards & Overview Screens (OCE-101 / M6.5)', () => {
       expect(screen.getByText('শ্রেণি হাজিরা তদারকি')).toBeInTheDocument();
     });
 
-    it('TEACHER view displays assigned classes, teaching schedule, and pending student leaves', () => {
+    it('TEACHER view displays assigned classes, teaching schedule, and pending student leaves', async () => {
       renderWithProviders(<TeacherView />, { initialRole: 'TEACHER' });
 
       expect(screen.getByText('আমার দায়িত্বপ্রাপ্ত শ্রেণি')).toBeInTheDocument();
       expect(screen.getByText('আজকের ক্লাসের সময়সূচি')).toBeInTheDocument();
-      expect(screen.getByText('গণিত (বীজগণিত)')).toBeInTheDocument();
+      expect(await screen.findByText('গণিত (বীজগণিত)')).toBeInTheDocument();
       expect(screen.getByText('শ্রেণি হাজিরা নিন')).toBeInTheDocument();
       expect(screen.getByText('ক্লাস নোট আপলোড')).toBeInTheDocument();
     });

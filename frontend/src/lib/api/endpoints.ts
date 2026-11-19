@@ -708,10 +708,18 @@ export const API_ENDPOINTS = {
   TIMETABLE_SCHEDULE: {
     path: '/timetables/',
     method: 'GET',
-    status: 'PENDING_BACKEND_M5',
-    module: 'M5_PENDING',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
     linearDependency: 'OCE-57',
-    description: 'Weekly schedule grid, period allocations, and room assignments',
+    description: 'Weekly schedule grid and period/teacher/class allocations',
+  },
+  TIMETABLE_DETAIL: {
+    path: '/timetables/:id/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-57',
+    description: 'Timetable assignment detail and management',
   },
 } as const satisfies Record<string, EndpointDefinition>;
 
