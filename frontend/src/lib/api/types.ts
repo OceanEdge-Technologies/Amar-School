@@ -1189,3 +1189,24 @@ export interface CreateObservationPayload {
   syllabus_progress_notes?: string;
   improvement_plan?: string;
 }
+
+export interface StudentImportError {
+  row: number;
+  student_id: string;
+  errors: string[];
+}
+
+export interface StudentImportPreview {
+  total: number;
+  valid: number;
+  invalid: number;
+  errors: StudentImportError[];
+  preview: Array<{
+    row: number;
+    student_id: string;
+    name_bn: string;
+    name_en: string;
+    class_id: string;
+    class_name: string;
+  }>;
+}

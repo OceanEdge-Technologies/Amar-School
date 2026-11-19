@@ -15,6 +15,7 @@ from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -25,6 +26,7 @@ from apps.institutions.models import Institution
 from apps.users.models import UserRole
 from apps.users.permissions import get_active_membership
 
+from .import_service import StudentImportService
 from .models import StudentProfile
 from .permissions import StudentPermission
 from .serializers import (
@@ -325,3 +327,47 @@ class StudentArchiveView(BaseStudentView):
                 },
                 status=status.HTTP_200_OK,
             )
+
+
+class StudentImportPreviewView(BaseStudentView):
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, *args, **kwargs):
+        tenant = request.tenant
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            raise DRFValidationError({"file": "CSV file is required."})
+        try:
+            return Response(StudentImportService.preview(tenant, uploaded))
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+
+
+class StudentImportCommitView(BaseStudentView):
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, *args, **kwargs):
+        tenant = request.tenant
+        membership = get_active_membership(request.user, tenant)
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            raise DRFValidationError({"file": "CSV file is required."})
+        try:
+            result = StudentImportService.commit(
+                institution=tenant,
+                uploaded_file=uploaded,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+        return Response(
+            result,
+            status=status.HTTP_201_CREATED if not result["errors"] else status.HTTP_400_BAD_REQUEST,
+        )
