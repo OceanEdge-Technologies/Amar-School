@@ -204,6 +204,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.EXAM_APPROVAL_DECIDE,  # Approve or reject exam results
         PermissionKey.RESULT_PUBLISH,  # Direct school-wide result publication
         PermissionKey.RESULT_VIEW_PUBLISHED,  # School-wide result view
+        PermissionKey.NOTE_CREATE,  # Create/upload class notes (D44, OCE-47)
         PermissionKey.NOTE_VIEW,  # School-wide note view
         PermissionKey.STUDENT_DOCUMENT_VIEW,  # View restricted documents
         PermissionKey.STUDENT_DOCUMENT_UPLOAD,  # Upload restricted documents

@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { SAMPLE_CLASS_NOTES } from '@/fixtures/sample-features';
-import { ClassNoteRecord } from '@/types/features';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useOptionalSession } from '@/lib/session/session-context';
-import { documentService } from '@/lib/api/document-service';
+import { noteService } from '@/lib/api/note-service';
+import { academicService } from '@/lib/api/academic-service';
+import { teacherService } from '@/lib/api/teacher-service';
+import { AcademicClassRecord, NoteContentType, NoteRecord, SubjectRecord } from '@/lib/api/types';
 import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -32,9 +33,15 @@ import {
   Trash2,
   FileCheck,
   Loader2,
+  FileText,
+  Layers,
 } from 'lucide-react';
 
+const UPLOAD_ROLES = ['HEAD_TEACHER', 'COACHING_DIRECTOR', 'TEACHER'];
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
 function formatBytes(bytes: number, isBn: boolean): string {
+  if (!bytes) return isBn ? '০ B' : '0 B';
   if (bytes < 1024) return isBn ? `${formatNumber(bytes, 'bn')} B` : `${bytes} B`;
   if (bytes < 1024 * 1024) {
     const kb = (bytes / 1024).toFixed(1);
@@ -44,282 +51,254 @@ function formatBytes(bytes: number, isBn: boolean): string {
   return isBn ? `${formatNumber(mb, 'bn')} MB` : `${mb} MB`;
 }
 
-function formatNoteDate(dateStr: string, isBn: boolean): string {
-  if (!dateStr) return '';
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return isBn ? formatNumber(`${yyyy}-${mm}-${dd}`, 'bn') : `${yyyy}-${mm}-${dd}`;
-  } catch {
-    return dateStr;
-  }
+function formatNoteDate(value: string, isBn: boolean): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return value;
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return isBn ? formatNumber(`${yyyy}-${mm}-${dd}`, 'bn') : `${yyyy}-${mm}-${dd}`;
+}
+
+function fileBadge(note: NoteRecord): string {
+  if (note.content_type === 'TEXT') return 'TXT';
+  if (note.content_type === 'IMAGE') return 'IMG';
+  return note.file?.original_filename.split('.').pop()?.toUpperCase() || 'PDF';
 }
 
 export function NotesWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
   const session = useOptionalSession();
-
   const currentRole = session?.currentRole || 'TEACHER';
-  const user = session?.user || { id: 'usr-tch-01', name: 'শিক্ষক' };
-  const institutionId = session?.institutionId || 'inst-sch-01';
+  const user = session?.user;
 
-  const [notes, setNotes] = useState<ClassNoteRecord[]>(SAMPLE_CLASS_NOTES);
+  const [notes, setNotes] = useState<NoteRecord[]>([]);
+  const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
+  const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('ALL');
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [noteToDelete, setNoteToDelete] = useState<ClassNoteRecord | null>(null);
+  const [noteToDelete, setNoteToDelete] = useState<NoteRecord | null>(null);
 
-  // Form state
   const [formData, setFormData] = useState({
-    titleBn: '',
-    subjectBn: 'পদার্থবিজ্ঞান',
-    classGradeBn: '১০ম শ্রেণি',
-    fileType: 'PDF',
+    title: '',
+    description: '',
+    textContent: '',
+    contentType: 'TEXT' as NoteContentType,
+    classId: '',
+    subjectId: '',
   });
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Load live notes from backend
+  const canUpload = UPLOAD_ROLES.includes(currentRole);
+
+  const showFeedback = useCallback((success: string | null, error: string | null) => {
+    setToastMessage(success);
+    setErrorMessage(error);
+    if (success || error) {
+      setTimeout(() => {
+        setToastMessage(null);
+        setErrorMessage(null);
+      }, 5000);
+    }
+  }, []);
+
   useEffect(() => {
     let ignore = false;
-    async function loadBackendNotes() {
-      if (!institutionId) return;
-      try {
-        const records = await documentService.getFiles(institutionId, 'class_note');
-        if (!ignore && records && records.length > 0) {
-          const liveNotes: ClassNoteRecord[] = records.map((file) => {
-            const parts = (file.description || '').split(' • ');
-            const subject = parts[0] || 'সাধারণ';
-            const grade = parts[1] || 'সকল শ্রেণি';
-            const title = parts[2] || file.original_filename.replace(/\.[^/.]+$/, '');
-            const ext = file.original_filename.split('.').pop()?.toUpperCase() || 'PDF';
 
-            return {
-              id: file.id,
-              titleBn: title,
-              titleEn: file.original_filename,
-              subjectBn: subject,
-              subjectEn: subject,
-              classGradeBn: grade,
-              classGradeEn: grade,
-              teacherNameBn: file.uploaded_by_phone
-                ? `শিক্ষক (${file.uploaded_by_phone})`
-                : user.name || 'শিক্ষক',
-              teacherNameEn: 'Teacher',
-              fileType: ext,
-              fileSize: formatBytes(file.size_bytes, isBn),
-              uploadedAt: formatNoteDate(file.created_at, isBn),
-              downloadCount: 0,
-              uploadedById: file.uploaded_by_id,
-              isStoredFile: true,
-            };
-          });
-          setNotes(liveNotes);
-        }
-      } catch {
-        // Fall back gracefully to sample fixtures
+    async function loadWorkspace() {
+      const [notesResult, classesResult, subjectsResult] = await Promise.allSettled([
+        noteService.getNotes({ limit: 100 }),
+        academicService.getClasses({ is_active: true }),
+        teacherService.getSubjects({ is_active: true }),
+      ]);
+
+      if (ignore) return;
+
+      if (notesResult.status === 'fulfilled') {
+        setNotes(notesResult.value.results);
+      } else {
+        const message =
+          notesResult.reason instanceof Error ? notesResult.reason.message : 'Unable to load notes';
+        showFeedback(
+          null,
+          isBn ? `নোট লোড করা যায়নি: ${message}` : `Failed to load notes: ${message}`,
+        );
       }
+      if (classesResult.status === 'fulfilled') {
+        setClasses(classesResult.value);
+        const firstClass = classesResult.value[0];
+        if (firstClass)
+          setFormData((prev) => (prev.classId ? prev : { ...prev, classId: firstClass.id }));
+      }
+      if (subjectsResult.status === 'fulfilled') {
+        setSubjects(subjectsResult.value.results);
+        const firstSubject = subjectsResult.value.results[0];
+        if (firstSubject) {
+          setFormData((prev) => (prev.subjectId ? prev : { ...prev, subjectId: firstSubject.id }));
+        }
+      }
+      setIsLoading(false);
     }
-    loadBackendNotes();
+
+    loadWorkspace();
     return () => {
       ignore = true;
     };
-  }, [institutionId, isBn, user.name]);
-
-  // Role permissions
-  const canUpload = [
-    'HEAD_TEACHER',
-    'COACHING_DIRECTOR',
-    'ASSISTANT_HEAD_TEACHER',
-    'TEACHER',
-  ].includes(currentRole);
-
-  const canDeleteNote = (note: ClassNoteRecord): boolean => {
-    if (['HEAD_TEACHER', 'COACHING_DIRECTOR'].includes(currentRole)) return true;
-    if (note.uploadedById !== undefined && note.uploadedById !== null && user.id) {
-      if (String(note.uploadedById) === String(user.id)) return true;
-    }
-    if (note.teacherNameBn && user.name && note.teacherNameBn.includes(user.name)) {
-      return true;
-    }
-    return false;
-  };
+  }, [isBn, showFeedback]);
 
   const filteredNotes = useMemo(() => {
-    return notes.filter((n) => {
+    const query = searchQuery.trim().toLowerCase();
+    return notes.filter((note) => {
       const matchesSearch =
-        searchQuery.trim() === '' ||
-        n.titleBn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        n.titleEn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        n.teacherNameBn.toLowerCase().includes(searchQuery.toLowerCase());
-
-      const matchesSub = selectedSubject === 'ALL' || n.subjectBn.includes(selectedSubject);
-
-      return matchesSearch && matchesSub;
+        !query ||
+        note.title.toLowerCase().includes(query) ||
+        note.description.toLowerCase().includes(query) ||
+        note.subject_name.toLowerCase().includes(query) ||
+        note.class_name.toLowerCase().includes(query) ||
+        note.created_by_name.toLowerCase().includes(query);
+      const matchesSubject = selectedSubject === 'ALL' || note.subject_id === selectedSubject;
+      return matchesSearch && matchesSubject;
     });
   }, [notes, searchQuery, selectedSubject]);
 
-  const handleDownload = async (note: ClassNoteRecord) => {
+  const resetForm = () => {
+    setFormData((prev) => ({
+      ...prev,
+      title: '',
+      description: '',
+      textContent: '',
+      contentType: 'TEXT',
+    }));
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleDownload = async (note: NoteRecord) => {
+    if (!note.file) {
+      showFeedback(
+        null,
+        isBn ? 'এই নোটে কোনো ডাউনলোডযোগ্য ফাইল নেই।' : 'This note has no downloadable file.',
+      );
+      return;
+    }
     try {
-      if (note.isStoredFile) {
-        await documentService.triggerBrowserDownload(institutionId, note.id);
-      }
-      setNotes((prev) =>
-        prev.map((n) => (n.id === note.id ? { ...n, downloadCount: n.downloadCount + 1 } : n)),
-      );
-      setToastMessage(
+      await noteService.triggerBrowserDownload(note.id);
+      showFeedback(
         isBn
-          ? `"${note.titleBn}" হ্যান্ডআউট ডাউনলোড সফল হয়েছে (${note.fileSize})।`
-          : `Downloaded "${note.titleEn}" (${note.fileSize}).`,
+          ? `"${note.title}" হ্যান্ডআউট ডাউনলোড সফল হয়েছে (${formatBytes(note.file.size_bytes, isBn)})।`
+          : `Downloaded "${note.title}" (${formatBytes(note.file.size_bytes, isBn)}).`,
+        null,
       );
-    } catch (err: unknown) {
+    } catch (err) {
       const message = err instanceof Error ? err.message : 'Download failed';
-      setErrorMessage(
+      showFeedback(
+        null,
         isBn
           ? `ডাউনলোড লিংক তৈরিতে ত্রুটি: ${message}`
           : `Failed to generate download URL: ${message}`,
       );
     }
-    setTimeout(() => {
-      setToastMessage(null);
-      setErrorMessage(null);
-    }, 4000);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 10 * 1024 * 1024) {
-        setErrorMessage(
-          isBn
-            ? 'ফাইল সাইজ সর্বোচ্চ ১০ MB পর্যন্ত হতে পারে (PRD NFR-003)।'
-            : 'File size cannot exceed 10 MB (PRD NFR-003).',
-        );
-        setSelectedFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        return;
-      }
-      setErrorMessage(null);
-      setSelectedFile(file);
-      const ext = file.name.split('.').pop()?.toUpperCase() || 'PDF';
-      setFormData((prev) => ({ ...prev, fileType: ext }));
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+      showFeedback(
+        null,
+        isBn
+          ? 'ফাইল সাইজ সর্বোচ্চ ১০ MB পর্যন্ত হতে পারে (PRD NFR-003)।'
+          : 'File size cannot exceed 10 MB (PRD NFR-003).',
+      );
+      setSelectedFile(null);
+      event.target.value = '';
+      return;
     }
+    setSelectedFile(file);
+    const isImage = file.type.startsWith('image/');
+    setFormData((prev) => ({
+      ...prev,
+      contentType: isImage ? 'IMAGE' : 'PDF',
+    }));
   };
 
-  const handleUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.titleBn.trim()) return;
+  const handleUpload = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!formData.title.trim()) {
+      showFeedback(null, isBn ? 'নোটের শিরোনাম আবশ্যক।' : 'Note title is required.');
+      return;
+    }
+    if (formData.contentType !== 'TEXT' && !selectedFile) {
+      showFeedback(null, isBn ? 'ফাইল নির্বাচন করুন।' : 'Please select a file.');
+      return;
+    }
+    if (formData.contentType === 'TEXT' && !formData.textContent.trim()) {
+      showFeedback(null, isBn ? 'নোটের বিষয়বস্তু লিখুন।' : 'Please enter note content.');
+      return;
+    }
 
     setIsUploading(true);
-    setErrorMessage(null);
-
     try {
-      let createdNote: ClassNoteRecord;
-
-      if (selectedFile) {
-        const stored = await documentService.uploadFile(institutionId, {
-          file: selectedFile,
-          fileCategory: 'class_note',
-          description: `${formData.subjectBn} • ${formData.classGradeBn} • ${formData.titleBn.trim()}`,
-          originalFilename: selectedFile.name,
-        });
-
-        createdNote = {
-          id: stored.id,
-          titleBn: formData.titleBn.trim(),
-          titleEn: stored.original_filename,
-          subjectBn: formData.subjectBn,
-          subjectEn: formData.subjectBn,
-          classGradeBn: formData.classGradeBn,
-          classGradeEn: formData.classGradeBn,
-          teacherNameBn: user.name || 'শিক্ষক',
-          teacherNameEn: 'Teacher',
-          fileType: stored.original_filename.split('.').pop()?.toUpperCase() || formData.fileType,
-          fileSize: formatBytes(stored.size_bytes, isBn),
-          uploadedAt: formatNoteDate(stored.created_at, isBn),
-          downloadCount: 0,
-          uploadedById: stored.uploaded_by_id,
-          isStoredFile: true,
-        };
-      } else {
-        // Fallback for form-only input without binary selection
-        createdNote = {
-          id: `cn-${Date.now()}`,
-          titleBn: formData.titleBn.trim(),
-          titleEn: formData.titleBn.trim(),
-          subjectBn: formData.subjectBn,
-          subjectEn: 'Subject',
-          classGradeBn: formData.classGradeBn,
-          classGradeEn: 'Class Grade',
-          teacherNameBn: user.name || 'শিক্ষক',
-          teacherNameEn: 'Teacher',
-          fileType: formData.fileType,
-          fileSize: '২.১ MB',
-          uploadedAt: isBn ? '১৬ নভেম্বর ২০২৬' : '2026-11-16',
-          downloadCount: 0,
-          isStoredFile: false,
-        };
-      }
-
-      setNotes((prev) => [createdNote, ...prev]);
-      setIsUploadOpen(false);
-      setSelectedFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      setToastMessage(
-        isBn
-          ? `পাঠ সহায়ক নোট "${createdNote.titleBn}" সফলভাবে আপলোড হয়েছে।`
-          : `Note "${createdNote.titleEn}" uploaded successfully.`,
-      );
-      setFormData({
-        titleBn: '',
-        subjectBn: 'পদার্থবিজ্ঞান',
-        classGradeBn: '১০ম শ্রেণি',
-        fileType: 'PDF',
+      const created = await noteService.createNote({
+        title: formData.title.trim(),
+        class_id: formData.classId,
+        subject_id: formData.subjectId,
+        content_type: formData.contentType,
+        description: formData.description.trim(),
+        text_content: formData.contentType === 'TEXT' ? formData.textContent.trim() : '',
+        file: formData.contentType === 'TEXT' ? null : selectedFile,
       });
-    } catch (err: unknown) {
+      setNotes((prev) => [created, ...prev]);
+      setIsUploadOpen(false);
+      resetForm();
+      showFeedback(
+        isBn
+          ? `পাঠ সহায়ক নোট "${created.title}" সফলভাবে আপলোড হয়েছে।`
+          : `Note "${created.title}" uploaded successfully.`,
+        null,
+      );
+    } catch (err) {
       const message = err instanceof Error ? err.message : 'Upload failed';
-      setErrorMessage(isBn ? `নোট আপলোড ব্যর্থ হয়েছে: ${message}` : `Note upload failed: ${message}`);
+      showFeedback(
+        null,
+        isBn ? `নোট আপলোড ব্যর্থ হয়েছে: ${message}` : `Note upload failed: ${message}`,
+      );
     } finally {
       setIsUploading(false);
-      setTimeout(() => {
-        setToastMessage(null);
-        setErrorMessage(null);
-      }, 5000);
     }
   };
 
   const handleDeleteConfirm = async () => {
     if (!noteToDelete) return;
     try {
-      if (noteToDelete.isStoredFile) {
-        await documentService.deleteFile(institutionId, noteToDelete.id);
-      }
-      setNotes((prev) => prev.filter((n) => n.id !== noteToDelete.id));
-      setToastMessage(
+      await noteService.deleteNote(noteToDelete.id);
+      setNotes((prev) => prev.filter((note) => note.id !== noteToDelete.id));
+      showFeedback(
         isBn
-          ? `"${noteToDelete.titleBn}" নোটটি সফলভাবে মুছে ফেলা হয়েছে।`
-          : `Note "${noteToDelete.titleEn}" removed.`,
+          ? `"${noteToDelete.title}" নোটটি সফলভাবে মুছে ফেলা হয়েছে।`
+          : `Note "${noteToDelete.title}" removed.`,
+        null,
       );
-    } catch (err: unknown) {
+    } catch (err) {
       const message = err instanceof Error ? err.message : 'Delete failed';
-      setErrorMessage(
+      showFeedback(
+        null,
         isBn ? `নোট অপসারণ ব্যর্থ হয়েছে: ${message}` : `Failed to delete note: ${message}`,
       );
     } finally {
       setNoteToDelete(null);
-      setTimeout(() => {
-        setToastMessage(null);
-        setErrorMessage(null);
-      }, 5000);
     }
   };
+
+  const totalFiles = notes.filter((note) => note.file).length;
 
   return (
     <div className="space-y-6">
@@ -345,7 +324,42 @@ export function NotesWorkflow() {
         </div>
       )}
 
-      {/* Search and Filters */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="flex items-center gap-3 p-4">
+            <BookOpen className="h-5 w-5 text-emerald-600" />
+            <div>
+              <p className="text-xs text-slate-500">{isBn ? 'মোট নোট' : 'Total notes'}</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {formatNumber(notes.length, isBn ? 'bn' : 'en')}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="flex items-center gap-3 p-4">
+            <FileText className="h-5 w-5 text-sky-600" />
+            <div>
+              <p className="text-xs text-slate-500">{isBn ? 'ফাইল হ্যান্ডআউট' : 'File handouts'}</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {formatNumber(totalFiles, isBn ? 'bn' : 'en')}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="flex items-center gap-3 p-4">
+            <Layers className="h-5 w-5 text-violet-600" />
+            <div>
+              <p className="text-xs text-slate-500">{isBn ? 'সক্রিয় বিষয়' : 'Active subjects'}</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {formatNumber(subjects.length, isBn ? 'bn' : 'en')}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <CardContent className="space-y-4 p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -354,7 +368,7 @@ export function NotesWorkflow() {
               <Input
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder={
                   isBn
                     ? 'অধ্যায়, বিষয়ের নাম বা শিক্ষক দিয়ে নোট খুঁজুন...'
@@ -369,13 +383,10 @@ export function NotesWorkflow() {
                 <Select
                   value={selectedSubject}
                   aria-label={isBn ? 'বিষয় ফিল্টার' : 'Filter by Subject'}
-                  onChange={(e) => setSelectedSubject(e.target.value)}
+                  onChange={(event) => setSelectedSubject(event.target.value)}
                   options={[
                     { value: 'ALL', label: isBn ? 'সকল বিষয়' : 'All Subjects' },
-                    { value: 'পদার্থবিজ্ঞান', label: 'পদার্থবিজ্ঞান' },
-                    { value: 'গণিত', label: 'উচ্চতর / সাধারণ গণিত' },
-                    { value: 'বাংলা', label: 'বাংলা ১ম ও ২য়' },
-                    { value: 'ইংরেজি', label: 'ইংরেজি' },
+                    ...subjects.map((subject) => ({ value: subject.id, label: subject.name })),
                   ]}
                 />
               </div>
@@ -395,8 +406,12 @@ export function NotesWorkflow() {
         </CardContent>
       </Card>
 
-      {/* Notes Grid */}
-      {filteredNotes.length === 0 ? (
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{isBn ? 'নোট লোড হচ্ছে...' : 'Loading notes...'}</span>
+        </div>
+      ) : filteredNotes.length === 0 ? (
         <EmptyState
           title={isBn ? 'কোনো স্টাডি নোট পাওয়া যায়নি' : 'No notes found'}
           description={
@@ -416,35 +431,46 @@ export function NotesWorkflow() {
               <CardContent className="space-y-3 p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3">
-                    <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-50 text-xs font-bold text-red-600 dark:bg-red-950/60 dark:text-red-400">
-                      {note.fileType}
+                    <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-xs font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
+                      {fileBadge(note)}
                     </div>
                     <div>
                       <h4 className="line-clamp-1 text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {isBn ? note.titleBn : note.titleEn}
+                        {note.title}
                       </h4>
                       <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                        {note.subjectBn} • {note.classGradeBn}
+                        {note.subject_name} • {note.class_name}
                       </p>
                     </div>
                   </div>
                   <Badge variant="outline" className="shrink-0 text-[11px]">
-                    {note.fileSize}
+                    {note.file ? formatBytes(note.file.size_bytes, isBn) : isBn ? 'লেখা' : 'Text'}
                   </Badge>
                 </div>
+
+                {note.description && (
+                  <p className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+                    {note.description}
+                  </p>
+                )}
 
                 <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
                   <span className="flex items-center gap-1">
                     <User className="h-3.5 w-3.5 text-slate-400" />
-                    <span>{note.teacherNameBn}</span>
+                    <span>{note.created_by_name || user?.name || '—'}</span>
                   </span>
-                  <span>{note.uploadedAt}</span>
+                  <span>{formatNoteDate(note.created_at, isBn)}</span>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                   <span className="text-xs text-slate-400">
-                    {isBn ? 'ডাউনলোড হয়েছে:' : 'Downloads:'} {note.downloadCount}{' '}
-                    {isBn ? 'বার' : ''}
+                    {note.content_type === 'TEXT'
+                      ? isBn
+                        ? 'লিখিত নোট'
+                        : 'Written note'
+                      : isBn
+                        ? 'সংযুক্ত ফাইল'
+                        : 'Attached file'}
                   </span>
                   <div className="flex items-center gap-2">
                     <Button
@@ -452,12 +478,13 @@ export function NotesWorkflow() {
                       size="sm"
                       className="h-8 gap-1.5 text-xs text-emerald-700 hover:text-emerald-800 dark:text-emerald-400"
                       onClick={() => handleDownload(note)}
+                      disabled={!note.file}
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>{isBn ? 'ডাউনলোড' : 'Download'}</span>
                     </Button>
 
-                    {canDeleteNote(note) && (
+                    {note.can_delete && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -476,7 +503,6 @@ export function NotesWorkflow() {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
       <ConfirmationDialog
         open={!!noteToDelete}
         onOpenChange={(open) => !open && setNoteToDelete(null)}
@@ -484,15 +510,14 @@ export function NotesWorkflow() {
         title={isBn ? 'ক্লাস নোট অপসারণ নিশ্চিতকরণ' : 'Confirm Note Deletion'}
         description={
           isBn
-            ? `আপনি কি নিশ্চিত যে "${noteToDelete?.titleBn}" নোটটি মুছে ফেলতে চান?`
-            : `Are you sure you want to delete note "${noteToDelete?.titleEn}"?`
+            ? `আপনি কি নিশ্চিত যে "${noteToDelete?.title ?? ''}" নোটটি মুছে ফেলতে চান?`
+            : `Are you sure you want to delete note "${noteToDelete?.title ?? ''}"?`
         }
         confirmLabel={isBn ? 'মুছে ফেলুন' : 'Delete Note'}
         cancelLabel={isBn ? 'বাতিল' : 'Cancel'}
         variant="danger"
       />
 
-      {/* Upload Modal */}
       <Dialog open={isUploadOpen} onOpenChange={setIsUploadOpen}>
         <DialogContent onClose={() => setIsUploadOpen(false)}>
           <DialogHeader>
@@ -502,7 +527,7 @@ export function NotesWorkflow() {
             <DialogDescription>
               {isBn
                 ? 'শিক্ষার্থীদের জন্য অধ্যায়ভিত্তিক লেকচার নোট বা হ্যান্ডআউট যোগ করুন (সর্বোচ্চ ১০ MB)।'
-                : 'Upload PDF handouts or class summaries for students (max 10 MB).'}
+                : 'Upload PDF handouts, images or written summaries for students (max 10 MB).'}
             </DialogDescription>
           </DialogHeader>
 
@@ -512,8 +537,10 @@ export function NotesWorkflow() {
                 {isBn ? 'নোটের শিরোনাম *' : 'Note Title *'}
               </label>
               <Input
-                value={formData.titleBn}
-                onChange={(e) => setFormData((prev) => ({ ...prev, titleBn: e.target.value }))}
+                value={formData.title}
+                onChange={(event) =>
+                  setFormData((prev) => ({ ...prev, title: event.target.value }))
+                }
                 placeholder="যেমন: জীববিজ্ঞান ৩য় অধ্যায়: কোষ বিভাজন"
                 required
               />
@@ -522,78 +549,123 @@ export function NotesWorkflow() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'বিষয় *' : 'Subject *'}
+                  {isBn ? 'শ্রেণি *' : 'Class *'}
                 </label>
                 <Select
-                  value={formData.subjectBn}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, subjectBn: e.target.value }))}
-                  options={[
-                    { value: 'পদার্থবিজ্ঞান', label: 'পদার্থবিজ্ঞান' },
-                    { value: 'উচ্চতর গণিত', label: 'উচ্চতর গণিত' },
-                    { value: 'রসায়ন', label: 'রসায়ন' },
-                    { value: 'বাংলা ১ম পত্র', label: 'বাংলা ১ম পত্র' },
-                    { value: 'ইংরেজি ১ম পত্র', label: 'ইংরেজি ১ম পত্র' },
-                  ]}
+                  value={formData.classId}
+                  onChange={(event) =>
+                    setFormData((prev) => ({ ...prev, classId: event.target.value }))
+                  }
+                  options={classes.map((item) => ({ value: item.id, label: item.name }))}
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'শ্রেণি *' : 'Class Grade *'}
+                  {isBn ? 'বিষয় *' : 'Subject *'}
                 </label>
                 <Select
-                  value={formData.classGradeBn}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, classGradeBn: e.target.value }))
+                  value={formData.subjectId}
+                  onChange={(event) =>
+                    setFormData((prev) => ({ ...prev, subjectId: event.target.value }))
                   }
-                  options={[
-                    { value: '১০ম শ্রেণি', label: '১০ম শ্রেণি' },
-                    { value: '৯ম শ্রেণি', label: '৯ম শ্রেণি' },
-                    { value: '৮ম শ্রেণি', label: '৮ম শ্রেণি' },
-                  ]}
+                  options={subjects.map((item) => ({ value: item.id, label: item.name }))}
                 />
               </div>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'ফাইল নির্বাচন (PDF, Docx, ছবি) *' : 'Select File (PDF, Docx, Image) *'}
+                {isBn ? 'কনটেন্ট ধরন *' : 'Content Type *'}
               </label>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.xlsx,.csv,.txt"
-                onChange={handleFileChange}
-                className="hidden"
-                id="notes-file-upload"
+              <Select
+                value={formData.contentType}
+                onChange={(event) => {
+                  const value = event.target.value as NoteContentType;
+                  setFormData((prev) => ({ ...prev, contentType: value }));
+                  if (value === 'TEXT') {
+                    setSelectedFile(null);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }
+                }}
+                options={[
+                  { value: 'TEXT', label: isBn ? 'লিখিত নোট' : 'Written note' },
+                  { value: 'PDF', label: 'PDF' },
+                  { value: 'IMAGE', label: isBn ? 'ছবি' : 'Image' },
+                ]}
               />
-              <label
-                htmlFor="notes-file-upload"
-                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-5 text-center transition-colors hover:border-emerald-500 hover:bg-emerald-50/20 dark:border-slate-700 dark:hover:border-emerald-500"
-              >
-                {selectedFile ? (
-                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-                    <FileCheck className="h-6 w-6" />
-                    <span className="text-xs font-semibold">{selectedFile.name}</span>
-                    <span className="text-[11px] text-slate-400">
-                      ({formatBytes(selectedFile.size, isBn)})
-                    </span>
-                  </div>
-                ) : (
-                  <>
-                    <Upload className="mx-auto h-7 w-7 text-slate-400" />
-                    <p className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-                      {isBn
-                        ? 'কম্পিউটার বা ডিভাইস থেকে ফাইল সিলেক্ট করুন'
-                        : 'Select file from your device'}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      {isBn ? 'সর্বোচ্চ সাইজ: ১০ MB' : 'Max size: 10 MB'}
-                    </p>
-                  </>
-                )}
-              </label>
             </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                {isBn ? 'বিবরণ' : 'Description'}
+              </label>
+              <textarea
+                value={formData.description}
+                onChange={(event) =>
+                  setFormData((prev) => ({ ...prev, description: event.target.value }))
+                }
+                rows={2}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+
+            {formData.contentType === 'TEXT' ? (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {isBn ? 'নোটের বিষয়বস্তু *' : 'Note Content *'}
+                </label>
+                <textarea
+                  aria-label={isBn ? 'নোটের বিষয়বস্তু *' : 'Note Content *'}
+                  value={formData.textContent}
+                  onChange={(event) =>
+                    setFormData((prev) => ({ ...prev, textContent: event.target.value }))
+                  }
+                  rows={5}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {isBn ? 'ফাইল নির্বাচন (PDF / ছবি) *' : 'Select File (PDF / Image) *'}
+                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  onChange={handleFileChange}
+                  className="hidden"
+                  id="notes-file-upload"
+                />
+                <label
+                  htmlFor="notes-file-upload"
+                  className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-5 text-center transition-colors hover:border-emerald-500 hover:bg-emerald-50/20 dark:border-slate-700 dark:hover:border-emerald-500"
+                >
+                  {selectedFile ? (
+                    <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                      <FileCheck className="h-6 w-6" />
+                      <span className="text-xs font-semibold">{selectedFile.name}</span>
+                      <span className="text-[11px] text-slate-400">
+                        ({formatBytes(selectedFile.size, isBn)})
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <Upload className="mx-auto h-7 w-7 text-slate-400" />
+                      <p className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+                        {isBn
+                          ? 'কম্পিউটার বা ডিভাইস থেকে ফাইল সিলেক্ট করুন'
+                          : 'Select file from your device'}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {isBn ? 'সর্বোচ্চ সাইজ: ১০ MB' : 'Max size: 10 MB'}
+                      </p>
+                    </>
+                  )}
+                </label>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
               <Button

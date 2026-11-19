@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.14 / OCE-50 planning)  
+**Current Milestone:** Milestone 5 — Core Features (M5.11 / OCE-47)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -89,6 +89,7 @@
 | **D64**     | OCE-50       | Plan Assignment Status and Immediate Effective Date                                                           | Approved               | 2026-11-19    |
 | **D65**     | OCE-50       | In-Place Plan Editing Without Versioning                                                                      | Approved               | 2026-11-19    |
 | **D66**     | OCE-50       | Server-Side Enforcement of Mandatory Plan Entitlements                                                       | Approved               | 2026-11-19    |
+| **D67**     | OCE-47       | Class Note Domain, Academic Scope, and Author/Leadership Permissions                                          | Approved               | 2026-11-19    |
 
 ---
 
@@ -935,3 +936,19 @@
   - There is no `daily_attendance_sms` entitlement; the API rejects unknown codes.
   - Constraints are enforced in the service layer and validated on both plan creation and entitlement updates; the client cannot bypass them.
 - **Consequences:** Product rules cannot be violated through owner configuration. The owner retains legitimate control within approved constraints. Tests must cover disabling a mandatory entitlement, enabling a Premium-only entitlement on Basic/Standard/Coaching and unknown codes. This decision supersedes the warning-only approach in the earlier R4 draft.
+
+### D67 & OCE-47: Class Note Domain, Academic Scope, and Author/Leadership Permissions
+
+- **Context:** OCE-47 requires real class notes backed by M4 private storage. D06 Section 8.2 defines `notes` (class, subject, creator membership, title, description, content type, text or file, visibility), but leaves content states and edit/delete rights to frontend verification. D04 marks Head Teacher note creation OPEN; D44 (approved) explicitly permits Head Teacher and Coaching Director uploads. D05 BR-NT-001..007 requires class/subject organization, PDF/image/text support, student class scoping, and audit-preserving deletion.
+- **Decision:**
+  - **New tenant-scoped app `apps.notes`** with `Note` keyed to one `AcademicClass`, one `Subject` and the creator's `InstitutionMembership`; optional `StoredFile`.
+  - **Content states:** `TEXT` (non-empty `text_content`, no file) or `PDF`/`IMAGE` (private file, no text body), enforced by a database CHECK constraint. No draft workflow in Release One.
+  - **Visibility:** `PUBLISHED` or `ARCHIVED`. Archiving is a soft delete; the private file record is retained (BR-NT-007).
+  - **Creation:** `HEAD_TEACHER`, `TEACHER`, `COACHING_DIRECTOR` hold `note.create`; `HEAD_TEACHER` gains `NOTE_CREATE` to resolve the D04 OPEN in favour of D44. Authorized Staff and Students cannot create notes.
+  - **Viewing:** Students see only notes for classes with an ACTIVE enrollment. Teachers, Head Teachers and Coaching Directors see all institution notes. Class-teacher assignment scoping (OQ-PERM-003) is deferred with OCE-57's timetable/class-subject model.
+  - **Editing:** only the creator may edit title/description/text content of a published note; leadership cannot edit another author's note.
+  - **Deletion:** creator or leadership (`HEAD_TEACHER`, `COACHING_DIRECTOR`); archiving is audited and never deletes the file.
+  - **Uploads:** routed through `FileStorageService` with category `class_note`, existing 10 MB limit, magic-byte validation, and no storage-key exposure.
+  - **API:** `/api/v1/notes/`, `/notes/{id}/`, `/notes/{id}/download/` plus institution mirrors; list filters by search, class, subject and content type with `{count, results}` pagination.
+  - **Audit:** `note.create`, `note.update`, `note.archive`; downloads reuse `file.download_url_generated`.
+- **Consequences:** D04's OPEN Head Teacher note right is resolved consistently with D44. Student visibility is enforceable without a class-teacher assignment model; finer teacher scoping remains an explicit follow-up. OCE-48 will build document metadata on the same storage and authorization patterns.

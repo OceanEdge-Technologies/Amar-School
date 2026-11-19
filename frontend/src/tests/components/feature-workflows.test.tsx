@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/context';
 import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
@@ -19,6 +19,63 @@ import {
   SettingsWorkflow,
   FeaturesShowcase,
 } from '@/components/features';
+
+vi.mock('@/lib/api/note-service', () => ({
+  noteService: {
+    getNotes: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'note-1',
+          title: 'পদার্থবিজ্ঞান ৪র্থ অধ্যায়: কাজ, ক্ষমতা ও শক্তি',
+          description: '',
+          content_type: 'PDF',
+          text_content: '',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি',
+          subject_id: 'subject-1',
+          subject_name: 'পদার্থবিজ্ঞান',
+          created_by_id: 11,
+          created_by_name: 'শিক্ষক',
+          file: {
+            id: 'file-1',
+            original_filename: 'physics.pdf',
+            detected_mime_type: 'application/pdf',
+            size_bytes: 2400000,
+          },
+          visibility_status: 'PUBLISHED',
+          can_edit: true,
+          can_delete: true,
+          created_at: '2026-11-15T10:00:00Z',
+          updated_at: '2026-11-15T10:00:00Z',
+        },
+      ],
+    }),
+    createNote: vi.fn(),
+    deleteNote: vi.fn(),
+    triggerBrowserDownload: vi.fn().mockResolvedValue('http://localhost/media/signed.pdf'),
+  },
+}));
+
+vi.mock('@/lib/api/student-service', () => ({
+  studentService: {
+    getStudents: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+    createStudent: vi.fn(),
+    updateStudent: vi.fn(),
+    archiveStudent: vi.fn(),
+  },
+}));
+
+vi.mock('@/lib/api/academic-service', () => ({
+  academicService: {
+    getClasses: vi
+      .fn()
+      .mockResolvedValue([
+        { id: 'class-1', name: '১০ম শ্রেণি', academic_year: 'year-1', is_active: true },
+      ]),
+    getEnrollments: vi.fn().mockResolvedValue([]),
+  },
+}));
 
 vi.mock('@/lib/api/teacher-service', () => {
   const rows = [
@@ -350,14 +407,15 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
   });
 
   describe('NotesWorkflow & DocumentsWorkflow', () => {
-    it('downloads study material in NotesWorkflow', () => {
+    it('downloads study material in NotesWorkflow', async () => {
       renderWithProviders(<NotesWorkflow />);
 
-      expect(screen.getByText(/পদার্থবিজ্ঞান ৪র্থ অধ্যায়/)).toBeInTheDocument();
-      const downloadButtons = screen.getAllByText('ডাউনলোড');
-      fireEvent.click(downloadButtons[0]);
+      expect(await screen.findByText(/পদার্থবিজ্ঞান ৪র্থ অধ্যায়/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('ডাউনলোড'));
 
-      expect(screen.getByText(/হ্যান্ডআউট ডাউনলোড সফল হয়েছে/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText(/হ্যান্ডআউট ডাউনলোড সফল হয়েছে/)).toBeInTheDocument();
+      });
     });
 
     it('enforces D04 document deletion permissions (Staff cannot delete, Head Teacher can)', () => {

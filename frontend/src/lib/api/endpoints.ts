@@ -500,10 +500,26 @@ export const API_ENDPOINTS = {
   CLASS_NOTES: {
     path: '/notes/',
     method: 'GET',
-    status: 'PENDING_BACKEND_M5',
-    module: 'M5_PENDING',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
     linearDependency: 'OCE-47',
     description: 'Class study notes, handout uploads, and subject associations',
+  },
+  NOTE_DETAIL: {
+    path: '/notes/:id/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-47',
+    description: 'Single class note detail, edits and archival',
+  },
+  NOTE_DOWNLOAD: {
+    path: '/notes/:id/download/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-47',
+    description: 'Authorized short-lived download URL for a note file',
   },
   STUDENT_DOCUMENTS: {
     path: '/documents/',

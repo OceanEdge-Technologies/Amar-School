@@ -782,3 +782,48 @@ export interface UpdateSubjectPayload {
   code?: string;
   is_active?: boolean;
 }
+
+export type NoteContentType = 'TEXT' | 'PDF' | 'IMAGE';
+
+export interface NoteFileRecord {
+  id: string;
+  original_filename: string;
+  detected_mime_type: string;
+  size_bytes: number;
+}
+
+export interface NoteRecord {
+  id: string;
+  title: string;
+  description: string;
+  content_type: NoteContentType;
+  text_content: string;
+  class_id: string;
+  class_name: string;
+  subject_id: string;
+  subject_name: string;
+  created_by_id: number;
+  created_by_name: string;
+  file: NoteFileRecord | null;
+  visibility_status: 'PUBLISHED' | 'ARCHIVED';
+  can_edit: boolean;
+  can_delete: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateNotePayload {
+  title: string;
+  class_id: string;
+  subject_id: string;
+  content_type: NoteContentType;
+  description?: string;
+  text_content?: string;
+  file?: File | null;
+}
+
+export interface UpdateNotePayload {
+  title?: string;
+  description?: string;
+  text_content?: string;
+}

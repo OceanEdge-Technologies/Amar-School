@@ -16,11 +16,96 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DocumentsWorkflow } from '@/components/features/documents-workflow';
 import { NotesWorkflow } from '@/components/features/notes-workflow';
 import { documentService } from '@/lib/api/document-service';
+import { noteService } from '@/lib/api/note-service';
 import { I18nProvider } from '@/lib/i18n/context';
 import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
 import { InstitutionType } from '@/types/institutions';
 import { StoredFileRecord } from '@/lib/api/types';
+
+vi.mock('@/lib/api/note-service', () => ({
+  noteService: {
+    getNotes: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'note-1',
+          title: 'পদার্থবিজ্ঞান ৪র্থ অধ্যায়: কাজ, ক্ষমতা ও শক্তি',
+          description: 'সংক্ষিপ্ত সারাংশ',
+          content_type: 'PDF',
+          text_content: '',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি',
+          subject_id: 'subject-1',
+          subject_name: 'পদার্থবিজ্ঞান',
+          created_by_id: 11,
+          created_by_name: 'আহমেদ জিয়া',
+          file: {
+            id: 'file-1',
+            original_filename: 'physics.pdf',
+            detected_mime_type: 'application/pdf',
+            size_bytes: 2400000,
+          },
+          visibility_status: 'PUBLISHED',
+          can_edit: true,
+          can_delete: true,
+          created_at: '2026-11-15T10:00:00Z',
+          updated_at: '2026-11-15T10:00:00Z',
+        },
+      ],
+    }),
+    createNote: vi.fn().mockResolvedValue({
+      id: 'new-note-uuid',
+      title: 'নিউটনের গতিসূত্র ও মহাকর্ষ',
+      description: '',
+      content_type: 'TEXT',
+      text_content: 'প্রথম সূত্রের ব্যাখ্যা',
+      class_id: 'class-1',
+      class_name: '১০ম শ্রেণি',
+      subject_id: 'subject-1',
+      subject_name: 'পদার্থবিজ্ঞান',
+      created_by_id: 11,
+      created_by_name: 'শিক্ষক',
+      file: null,
+      visibility_status: 'PUBLISHED',
+      can_edit: true,
+      can_delete: true,
+      created_at: '2026-11-15T10:00:00Z',
+      updated_at: '2026-11-15T10:00:00Z',
+    }),
+    deleteNote: vi.fn().mockResolvedValue(undefined),
+    triggerBrowserDownload: vi.fn().mockResolvedValue('http://localhost:8000/media/signed.pdf'),
+  },
+}));
+
+vi.mock('@/lib/api/academic-service', () => ({
+  academicService: {
+    getClasses: vi
+      .fn()
+      .mockResolvedValue([
+        { id: 'class-1', name: '১০ম শ্রেণি', academic_year: 'year-1', is_active: true },
+      ]),
+  },
+}));
+
+vi.mock('@/lib/api/teacher-service', () => ({
+  teacherService: {
+    getSubjects: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'subject-1',
+          institution_id: 1,
+          name: 'পদার্থবিজ্ঞান',
+          code: 'PHY',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+  },
+}));
 
 function renderWithProviders(
   ui: React.ReactElement,
@@ -151,54 +236,45 @@ describe('Documents & Notes Workflow Integration (OCE-82)', () => {
   });
 
   describe('NotesWorkflow (Class Notes & Handouts)', () => {
-    it('renders notes and allows teachers to upload study materials', () => {
-      renderWithProviders(<NotesWorkflow />, {
-        initialRole: 'TEACHER',
-      });
+    it('renders live notes and allows teachers to upload study materials', async () => {
+      renderWithProviders(<NotesWorkflow />, { initialRole: 'TEACHER' });
 
       expect(screen.getByText('নোট আপলোড')).toBeInTheDocument();
-      expect(screen.getByText(/পদার্থবিজ্ঞান ৪র্থ অধ্যায়/)).toBeInTheDocument();
+      expect(await screen.findByText(/পদার্থবিজ্ঞান ৪র্থ অধ্যায়/)).toBeInTheDocument();
     });
 
-    it('downloads note and updates download count', async () => {
-      renderWithProviders(<NotesWorkflow />, {
-        initialRole: 'TEACHER',
+    it('downloads note via authorized note download URL', async () => {
+      renderWithProviders(<NotesWorkflow />, { initialRole: 'TEACHER' });
+      await screen.findByText(/পদার্থবিজ্ঞান ৪র্থ অধ্যায়/);
+
+      fireEvent.click(screen.getByText('ডাউনলোড'));
+
+      await waitFor(() => {
+        expect(screen.getByText(/হ্যান্ডআউট ডাউনলোড সফল হয়েছে/)).toBeInTheDocument();
       });
-
-      const downloadButtons = screen.getAllByText('ডাউনলোড');
-      fireEvent.click(downloadButtons[0]);
-
-      expect(screen.getByText(/হ্যান্ডআউট ডাউনলোড সফল হয়েছে/)).toBeInTheDocument();
+      expect(noteService.triggerBrowserDownload).toHaveBeenCalledWith('note-1');
     });
 
-    it('opens upload modal and submits class note', async () => {
-      vi.spyOn(documentService, 'uploadFile').mockResolvedValue({
-        id: 'new-note-uuid',
-        original_filename: 'biology_chapter2.pdf',
-        file_category: 'class_note',
-        detected_mime_type: 'application/pdf',
-        size_bytes: 1024000,
-        description: 'পদার্থবিজ্ঞান • ১০ম শ্রেণি • নিউটনের গতিসূত্র',
-        created_at: '2026-11-17T11:30:00Z',
-      });
-
-      renderWithProviders(<NotesWorkflow />, {
-        initialRole: 'TEACHER',
-      });
+    it('uploads a text note through noteService without fixture fallback', async () => {
+      renderWithProviders(<NotesWorkflow />, { initialRole: 'TEACHER' });
+      await screen.findByText(/পদার্থবিজ্ঞান ৪র্থ অধ্যায়/);
 
       fireEvent.click(screen.getByText('নোট আপলোড'));
 
       const titleInput = screen.getByPlaceholderText(/যেমন: জীববিজ্ঞান ৩য় অধ্যায়/);
       fireEvent.change(titleInput, { target: { value: 'নিউটনের গতিসূত্র ও মহাকর্ষ' } });
 
-      const confirmButton = screen.getByText('আপলোড নিশ্চিত করুন');
-      fireEvent.click(confirmButton);
+      const contentBox = screen.getByLabelText('নোটের বিষয়বস্তু *');
+      fireEvent.change(contentBox, { target: { value: 'প্রথম সূত্রের ব্যাখ্যা' } });
+
+      fireEvent.click(screen.getByText('আপলোড নিশ্চিত করুন'));
 
       await waitFor(() => {
         expect(
           screen.getByText(/পাঠ সহায়ক নোট "নিউটনের গতিসূত্র ও মহাকর্ষ" সফলভাবে আপলোড হয়েছে/),
         ).toBeInTheDocument();
       });
+      expect(noteService.createNote).toHaveBeenCalled();
     });
   });
 });
