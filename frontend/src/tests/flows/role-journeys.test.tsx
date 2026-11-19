@@ -17,6 +17,76 @@ import {
 import { DashboardView } from '@/components/dashboard/dashboard-view';
 import type { UserRole } from '@/types/roles';
 
+vi.mock('@/lib/api/leave-service', () => ({
+  leaveService: {
+    getLeaveApplications: vi.fn().mockResolvedValue({
+      count: 2,
+      results: [
+        {
+          id: 'leave-student',
+          applicant_type: 'STUDENT',
+          applicant_name: 'সাকিব হাসান',
+          applicant_role: 'STUDENT',
+          student_profile: 'student-1',
+          student_name: 'সাকিব হাসান',
+          student_code: 'ST-2026-1001',
+          start_date: '2026-11-17',
+          end_date: '2026-11-18',
+          days_count: 2,
+          reason: 'তীব্র জ্বর',
+          status: 'PENDING',
+          submitted_at: '2026-11-15T00:00:00Z',
+          decided_at: null,
+          created_at: '2026-11-15T00:00:00Z',
+          updated_at: '2026-11-15T00:00:00Z',
+          decisions: [],
+        },
+        {
+          id: 'leave-teacher',
+          applicant_type: 'TEACHER',
+          applicant_name: 'মোঃ জহিরুল হক',
+          applicant_role: 'TEACHER',
+          student_profile: null,
+          student_name: '',
+          student_code: '',
+          start_date: '2026-11-20',
+          end_date: '2026-11-21',
+          days_count: 2,
+          reason: 'পারিবারিক জরুরি প্রয়োজন',
+          status: 'PENDING',
+          submitted_at: '2026-11-15T00:00:00Z',
+          decided_at: null,
+          created_at: '2026-11-15T00:00:00Z',
+          updated_at: '2026-11-15T00:00:00Z',
+          decisions: [],
+        },
+      ],
+    }),
+    approveLeave: vi.fn().mockResolvedValue({
+      id: 'leave-student',
+      applicant_type: 'STUDENT',
+      applicant_name: 'সাকিব হাসান',
+      applicant_role: 'STUDENT',
+      student_profile: 'student-1',
+      student_name: 'সাকিব হাসান',
+      student_code: 'ST-2026-1001',
+      start_date: '2026-11-17',
+      end_date: '2026-11-18',
+      days_count: 2,
+      reason: 'তীব্র জ্বর',
+      status: 'APPROVED',
+      submitted_at: '2026-11-15T00:00:00Z',
+      decided_at: '2026-11-16T00:00:00Z',
+      created_at: '2026-11-15T00:00:00Z',
+      updated_at: '2026-11-16T00:00:00Z',
+      decisions: [],
+    }),
+    rejectLeave: vi.fn(),
+    withdrawLeave: vi.fn(),
+    createLeave: vi.fn(),
+  },
+}));
+
 vi.mock('@/lib/api/exam-service', () => ({
   examService: {
     getExams: vi.fn().mockResolvedValue({
@@ -243,15 +313,19 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
   });
 
   describe('Journey 3: Assistant Head Teacher', () => {
-    it('reviews and approves leave applications', () => {
+    it('reviews and approves leave applications', async () => {
       renderWithContext(<LeavesWorkflow />, 'ASSISTANT_HEAD_TEACHER');
 
-      // Can see approve / reject buttons
-      const approveButtons = screen.getAllByRole('button', { name: /অনুমোদন/ });
+      const approveButtons = await screen.findAllByRole('button', { name: /অনুমোদন দিন/ });
       expect(approveButtons.length).toBeGreaterThan(0);
 
       fireEvent.click(approveButtons[0]);
-      expect(screen.getByText(/আবেদন অনুমোদিত হয়েছে/)).toBeInTheDocument();
+      const confirmButtons = screen.getAllByRole('button', { name: 'অনুমোদন দিন' });
+      fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+      await waitFor(() => {
+        expect(screen.getByText(/ছুটির আবেদন অনুমোদিত হয়েছে/)).toBeInTheDocument();
+      });
     });
 
     it('cannot delete student documents (restricted to Head Teacher per D04)', () => {

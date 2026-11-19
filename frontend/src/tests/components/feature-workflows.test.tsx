@@ -81,6 +81,96 @@ vi.mock('@/lib/api/exam-service', () => ({
   },
 }));
 
+vi.mock('@/lib/api/leave-service', () => ({
+  leaveService: {
+    getLeaveApplications: vi.fn().mockResolvedValue({
+      count: 2,
+      results: [
+        {
+          id: 'leave-student',
+          applicant_type: 'STUDENT',
+          applicant_name: 'সাকিব হাসান',
+          applicant_role: 'STUDENT',
+          student_profile: 'student-1',
+          student_name: 'সাকিব হাসান',
+          student_code: 'ST-2026-1001',
+          start_date: '2026-11-17',
+          end_date: '2026-11-18',
+          days_count: 2,
+          reason: 'তীব্র জ্বর',
+          status: 'PENDING',
+          submitted_at: '2026-11-15T00:00:00Z',
+          decided_at: null,
+          created_at: '2026-11-15T00:00:00Z',
+          updated_at: '2026-11-15T00:00:00Z',
+          decisions: [],
+        },
+        {
+          id: 'leave-teacher',
+          applicant_type: 'TEACHER',
+          applicant_name: 'মোঃ জহিরুল হক',
+          applicant_role: 'TEACHER',
+          student_profile: null,
+          student_name: '',
+          student_code: '',
+          start_date: '2026-11-20',
+          end_date: '2026-11-21',
+          days_count: 2,
+          reason: 'পারিবারিক জরুরি প্রয়োজন',
+          status: 'PENDING',
+          submitted_at: '2026-11-15T00:00:00Z',
+          decided_at: null,
+          created_at: '2026-11-15T00:00:00Z',
+          updated_at: '2026-11-15T00:00:00Z',
+          decisions: [],
+        },
+      ],
+    }),
+    approveLeave: vi.fn().mockImplementation((id) =>
+      Promise.resolve({
+        id,
+        applicant_type: 'STUDENT',
+        applicant_name: 'সাকিব হাসান',
+        applicant_role: 'STUDENT',
+        student_profile: 'student-1',
+        student_name: 'সাকিব হাসান',
+        student_code: 'ST-2026-1001',
+        start_date: '2026-11-17',
+        end_date: '2026-11-18',
+        days_count: 2,
+        reason: 'তীব্র জ্বর',
+        status: 'APPROVED',
+        submitted_at: '2026-11-15T00:00:00Z',
+        decided_at: '2026-11-16T00:00:00Z',
+        created_at: '2026-11-15T00:00:00Z',
+        updated_at: '2026-11-16T00:00:00Z',
+        decisions: [],
+      }),
+    ),
+    rejectLeave: vi.fn().mockResolvedValue({}),
+    withdrawLeave: vi.fn().mockResolvedValue({}),
+    createLeave: vi.fn().mockResolvedValue({
+      id: 'leave-new',
+      applicant_type: 'STUDENT',
+      applicant_name: 'সাকিব হাসান',
+      applicant_role: 'STUDENT',
+      student_profile: 'student-1',
+      student_name: 'সাকিব হাসান',
+      student_code: 'ST-2026-1001',
+      start_date: '2026-12-01',
+      end_date: '2026-12-02',
+      days_count: 2,
+      reason: 'পরীক্ষার আগে বিশ্রাম',
+      status: 'PENDING',
+      submitted_at: '2026-11-16T00:00:00Z',
+      decided_at: null,
+      created_at: '2026-11-16T00:00:00Z',
+      updated_at: '2026-11-16T00:00:00Z',
+      decisions: [],
+    }),
+  },
+}));
+
 vi.mock('@/lib/api/attendance-service', () => ({
   attendanceService: {
     getPeriods: vi.fn().mockResolvedValue([
@@ -517,14 +607,17 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
   });
 
   describe('LeavesWorkflow', () => {
-    it('renders pending leave applications and allows approval', () => {
+    it('renders pending leave applications and allows approval', async () => {
       renderWithProviders(<LeavesWorkflow />);
 
-      expect(screen.getAllByText(/অপেক্ষমাণ আবেদন/).length).toBeGreaterThan(0);
-      const approveButtons = screen.getAllByText('অনুমোদন দিন');
-      fireEvent.click(approveButtons[0]);
+      expect(await screen.findByText('সাকিব হাসান')).toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole('button', { name: /অনুমোদন দিন/ })[0]);
+      const confirmButtons = screen.getAllByRole('button', { name: 'অনুমোদন দিন' });
+      fireEvent.click(confirmButtons[confirmButtons.length - 1]);
 
-      expect(screen.getByText(/ছুটির আবেদন অনুমোদিত হয়েছে/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText(/ছুটির আবেদন অনুমোদিত হয়েছে/)).toBeInTheDocument();
+      });
     });
   });
 

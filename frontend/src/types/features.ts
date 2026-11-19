@@ -22,24 +22,6 @@ export interface TeacherRecord {
   joinDate: string;
 }
 
-export interface LeaveApplicationRecord {
-  id: string;
-  applicantType: 'STUDENT' | 'TEACHER';
-  applicantId: string;
-  applicantNameBn: string;
-  applicantNameEn: string;
-  roleLabelBn: string;
-  targetClassOrSubject: string;
-  startDate: string;
-  endDate: string;
-  daysCount: number;
-  reasonBn: string;
-  reasonEn: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
-  appliedAt: string;
-  decisionBy?: string;
-}
-
 export interface InstitutionProfile {
   id: string;
   nameBn: string;

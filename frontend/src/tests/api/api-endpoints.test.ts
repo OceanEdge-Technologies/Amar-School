@@ -76,6 +76,10 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     // M5 exams setup (OCE-41)
     expect(availablePaths).toContain('/exams/');
     expect(availablePaths).toContain('/exam-types/');
+
+    // M5 leave (OCE-46)
+    expect(availablePaths).toContain('/leave-applications/');
+    expect(availablePaths).toContain('/leave-applications/:id/');
   });
 
   it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
@@ -83,7 +87,6 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
 
     const expectedDependencies: Record<string, string> = {
       MARKS_RESULTS_APPROVAL: 'OCE-42',
-      LEAVE_APPLICATIONS: 'OCE-46',
       REPORTS_SUMMARY: 'OCE-49',
       SUBSCRIPTION_ENTITLEMENTS: 'OCE-50',
       TEACHER_FEEDBACK: 'OCE-53',

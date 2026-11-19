@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.6 / OCE-42)  
+**Current Milestone:** Milestone 5 — Core Features (M5.10 / OCE-46)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -94,6 +94,7 @@
 | **D69**     | OCE-40       | Period-Wise Attendance Model, Correction History and Permission Boundary                                     | Approved               | 2026-11-19    |
 | **D70**     | OCE-41       | Exam Setup Scope, Draft Lifecycle and Exam Permission Boundary                                               | Approved               | 2026-11-19    |
 | **D71**     | OCE-42       | Marks Calculation, Approval Gate and Result Publication Policy                                               | Approved               | 2026-11-19    |
+| **D72**     | OCE-46       | Leave Workflow, Interim Recipient Routing and Attendance Linkage Boundary                                    | Approved               | 2026-11-19    |
 
 ---
 
@@ -1015,3 +1016,19 @@
   - **Result visibility:** students see only published results for their own enrollments; staff see results for exams within their scope. No grades/GPA.
   - **Permissions:** marks entry uses `EXAM_MARKS_ENTER` (teacher own exams, leadership all); approval uses `EXAM_APPROVAL_DECIDE`; publication uses `RESULT_PUBLISH`; student result views use `RESULT_VIEW_PUBLISHED`.
 - **Consequences:** Results are reproducible and policy-explicit. Percentage snapshots remain stable if calculations change later. Reopening, corrections after publication, GPA/grades, report cards and result SMS require new owner decisions. M5.19 owns notification delivery.
+
+### D72 & OCE-46: Leave Workflow, Interim Recipient Routing and Attendance Linkage Boundary
+
+- **Context:** DEC-06 and D04/D05 define student leave approval by any designated class teacher, Head Teacher override, teacher leave approval by Head Teacher, and no self-approval. D06 §6 defines `leave_applications`, designated `leave_recipients` and append-only `leave_decisions`. The class-teacher assignment model does not exist until OCE-57, and D05/D07 leave editing, withdrawal, reversal and attendance-linkage rules are open. The owner approved an explicit interim policy (D72).
+- **Decision:**
+  - **New tenant-scoped `apps.leaves`** with `LeaveApplication` (`PENDING/APPROVED/REJECTED/WITHDRAWN`), designated `LeaveRecipient` and append-only `LeaveDecision` (including override/supersedes links).
+  - **Student leave routing (interim):** every ACTIVE `TEACHER`/`HEAD_TEACHER` membership in the institution is inserted as a recipient until OCE-57 provides class-teacher assignments. Any recipient may decide; Head Teacher/Coaching Director may override an existing decision. This is explicitly temporary.
+  - **Teacher leave:** TEACHER applicants only; Head Teacher/Coaching Director decide; self-approval is denied.
+  - **Coaching:** Coaching Director gains `LEAVE_STUDENT_DECIDE`/`LEAVE_TEACHER_DECIDE` (D04 OPEN) so coaching institutions can operate.
+  - **Submission:** date order and non-empty reason required; overlapping PENDING/APPROVED applications for the same applicant are rejected; no edits after submission.
+  - **Withdrawal:** the applicant may withdraw only while `PENDING`; withdrawal is audited.
+  - **Decisions:** append-only; prior decisions are never overwritten. Overrides set `is_override` and link `supersedes_decision`. Rejections may include a comment.
+  - **Attendance linkage:** approval does **not** rewrite attendance. `attendance_records.source_leave_application_id` remains reserved for an explicit, audit-traceable correction (OCE-40/OCE-46 boundary); no silent history rewrite.
+  - **APIs:** `/leave-applications/`, detail, `approve/`, `reject/`, `withdraw/`, `history/` plus institution mirrors; scoped list for students/teachers/leadership.
+  - **Audit:** `leave.submitted`, `leave.approved`, `leave.rejected`, `leave.withdrawn`; override metadata included.
+- **Consequences:** Leave is usable before OCE-57 without inventing assignments. When class-teacher assignments land, recipient generation is replaced without changing the decision/history model. Attendance auto-linking remains an explicit future decision.
