@@ -17,11 +17,100 @@ import { DocumentsWorkflow } from '@/components/features/documents-workflow';
 import { NotesWorkflow } from '@/components/features/notes-workflow';
 import { documentService } from '@/lib/api/document-service';
 import { noteService } from '@/lib/api/note-service';
+import { studentDocumentService } from '@/lib/api/student-document-service';
 import { I18nProvider } from '@/lib/i18n/context';
 import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
 import { InstitutionType } from '@/types/institutions';
 import { StoredFileRecord } from '@/lib/api/types';
+
+vi.mock('@/lib/api/student-document-service', () => ({
+  studentDocumentService: {
+    getDocuments: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'doc-1',
+          student: {
+            id: 'student-1',
+            student_id: 'ST-2026-1001',
+            name_bn: 'আব্দুর রহমান',
+            name_en: 'Abdur Rahman',
+            display_name: 'আব্দুর রহমান',
+          },
+          document_type: 'BIRTH_CERTIFICATE',
+          description: 'ডিজিটাল জন্ম নিবন্ধন',
+          file: {
+            id: 'file-doc-1',
+            original_filename: 'birth_cert_digital.pdf',
+            detected_mime_type: 'application/pdf',
+            size_bytes: 500000,
+          },
+          uploaded_by_id: 11,
+          uploaded_by_name: 'প্রধান শিক্ষক',
+          created_at: '2026-11-17T11:00:00Z',
+          updated_at: '2026-11-17T11:00:00Z',
+        },
+      ],
+    }),
+    createDocument: vi.fn().mockResolvedValue({
+      id: 'new-uploaded-doc-uuid',
+      student: {
+        id: 'student-1',
+        student_id: 'ST-2026-1001',
+        name_bn: 'আব্দুর রহমান',
+        name_en: 'Abdur Rahman',
+        display_name: 'আব্দুর রহমান',
+      },
+      document_type: 'BIRTH_CERTIFICATE',
+      description: '',
+      file: {
+        id: 'file-new',
+        original_filename: 'tc_rahim.pdf',
+        detected_mime_type: 'application/pdf',
+        size_bytes: 500000,
+      },
+      uploaded_by_id: 11,
+      uploaded_by_name: 'প্রধান শিক্ষক',
+      created_at: '2026-11-17T11:00:00Z',
+      updated_at: '2026-11-17T11:00:00Z',
+    }),
+    deleteDocument: vi.fn().mockResolvedValue(undefined),
+    triggerBrowserDownload: vi.fn().mockResolvedValue('http://localhost:8000/media/signed.pdf'),
+  },
+}));
+
+vi.mock('@/lib/api/student-service', () => ({
+  studentService: {
+    getStudents: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'student-1',
+          institution_id: 1,
+          user_id: 1,
+          student_id: 'ST-2026-1001',
+          admission_number: '',
+          name_bn: 'আব্দুর রহমান',
+          name_en: 'Abdur Rahman',
+          display_name: 'আব্দুর রহমান',
+          phone_number: '',
+          date_of_birth: null,
+          gender: 'MALE',
+          blood_group: 'UNKNOWN',
+          emergency_contact: '',
+          address: '',
+          status: 'ACTIVE',
+          is_archived: false,
+          archived_at: null,
+          archived_reason: '',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+  },
+}));
 
 vi.mock('@/lib/api/note-service', () => ({
   noteService: {
@@ -143,9 +232,6 @@ describe('Documents & Notes Workflow Integration (OCE-82)', () => {
       });
 
       expect(screen.getByText(/কোচিং সেন্টার প্রোফাইলে এই ফিচারটি প্রযোজ্য নয়/)).toBeInTheDocument();
-      expect(
-        screen.getByText(/সংরক্ষণাগার শুধুমাত্র সাধারণ বিদ্যালয় \(School\) কাঠামোর জন্য সংরক্ষিত/),
-      ).toBeInTheDocument();
     });
 
     it('blocks unauthorized roles (Teacher) from restricted student archive', () => {
@@ -155,83 +241,65 @@ describe('Documents & Notes Workflow Integration (OCE-82)', () => {
       });
 
       expect(screen.getByText(/নথি সংরক্ষণাগারে প্রবেশাধিকার সংরক্ষিত/)).toBeInTheDocument();
-      expect(
-        screen.getByText(/অনুমতি শুধুমাত্র প্রধান শিক্ষক ও অনুমোদিত অফিস স্টাফদের রয়েছে/),
-      ).toBeInTheDocument();
     });
 
-    it('allows Authorized Staff to view, download, and upload, but disables/suppresses deletion (PERM-T012)', async () => {
+    it('allows Authorized Staff to view and download but suppresses deletion (PERM-T012)', async () => {
       renderWithProviders(<DocumentsWorkflow />, {
         initialRole: 'AUTHORIZED_STAFF',
         initialInstitutionType: 'SCHOOL',
       });
 
-      // Can see upload button
-      expect(screen.getByText('নথি আপলোড')).toBeInTheDocument();
-
-      // Can see download buttons
-      const downloadButtons = screen.getAllByLabelText('নথি ডাউনলোড');
-      expect(downloadButtons.length).toBeGreaterThan(0);
-
-      // Cannot see active delete button
+      expect(await screen.findByText('নথি আপলোড')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getAllByLabelText('নথি ডাউনলোড').length).toBeGreaterThan(0);
+      });
       expect(screen.queryByLabelText('নথি মুছুন')).not.toBeInTheDocument();
     });
 
-    it('allows Head Teacher to see delete button and triggers confirmation modal (PERM-T014)', async () => {
+    it('allows Head Teacher to delete via confirmation modal (PERM-T014)', async () => {
       renderWithProviders(<DocumentsWorkflow />, {
         initialRole: 'HEAD_TEACHER',
         initialInstitutionType: 'SCHOOL',
       });
 
-      const deleteButtons = screen.getAllByLabelText('নথি মুছুন');
-      expect(deleteButtons.length).toBeGreaterThan(0);
-
+      const deleteButtons = await screen.findAllByLabelText('নথি মুছুন');
       fireEvent.click(deleteButtons[0]);
       expect(screen.getByText('শিক্ষার্থী নথি অপসারণ নিশ্চিতকরণ')).toBeInTheDocument();
     });
 
-    it('downloads document via documentService presigned URL', async () => {
-      vi.spyOn(documentService, 'triggerBrowserDownload').mockResolvedValue(
-        'http://localhost:8000/media/signed.pdf',
-      );
-
+    it('downloads a document via authorized document URL', async () => {
       renderWithProviders(<DocumentsWorkflow />, {
         initialRole: 'HEAD_TEACHER',
         initialInstitutionType: 'SCHOOL',
       });
 
-      const downloadButtons = screen.getAllByLabelText('নথি ডাউনলোড');
+      const downloadButtons = await screen.findAllByLabelText('নথি ডাউনলোড');
       fireEvent.click(downloadButtons[0]);
 
-      expect(screen.getByText(/নথি .* ডাউনলোড সফল হয়েছে/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText(/নথি ".*" ডাউনলোড সফল হয়েছে/)).toBeInTheDocument();
+      });
+      expect(studentDocumentService.triggerBrowserDownload).toHaveBeenCalledWith('doc-1');
     });
 
-    it('submits multipart upload via documentService', async () => {
-      const mockUploaded: StoredFileRecord = {
-        id: 'new-uploaded-doc-uuid',
-        original_filename: 'tc_rahim.pdf',
-        file_category: 'restricted_document',
-        detected_mime_type: 'application/pdf',
-        size_bytes: 500000,
-        description: 'আব্দুর রহমান (ST-2026-1001) • বিদ্যালয় ছাড়পত্র (টিসি)',
-        created_at: '2026-11-17T11:00:00Z',
-      };
-
-      vi.spyOn(documentService, 'uploadFile').mockResolvedValue(mockUploaded);
-
+    it('uploads a restricted document through the document service', async () => {
       renderWithProviders(<DocumentsWorkflow />, {
         initialRole: 'HEAD_TEACHER',
         initialInstitutionType: 'SCHOOL',
       });
 
-      fireEvent.click(screen.getByText('নথি আপলোড'));
+      fireEvent.click(await screen.findByText('নথি আপলোড'));
 
-      const submitButton = screen.getByText('সংরক্ষণ সম্পন্ন করুন');
-      fireEvent.click(submitButton);
+      const fileInput = document.getElementById('doc-file-upload') as HTMLInputElement;
+      const file = new File(['%PDF-1.4'], 'tc_rahim.pdf', { type: 'application/pdf' });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      fireEvent.click(screen.getByText('সংরক্ষণ সম্পন্ন করুন'));
 
       await waitFor(() => {
         expect(screen.getByText(/নথি সফলভাবে আর্কাইভে সংরক্ষিত হয়েছে/)).toBeInTheDocument();
       });
+      expect(studentDocumentService.createDocument).toHaveBeenCalled();
     });
   });
 

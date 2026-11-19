@@ -78,22 +78,6 @@ export interface LeaveApplicationRecord {
   decisionBy?: string;
 }
 
-export interface StudentDocumentRecord {
-  id: string;
-  studentId: string;
-  studentNameBn: string;
-  studentNameEn: string;
-  documentTypeBn: string;
-  documentTypeEn: string;
-  fileName: string;
-  fileSize: string;
-  uploadedBy: string;
-  uploadedAt: string;
-  verificationStatus: 'VERIFIED' | 'PENDING';
-  uploadedById?: number | null;
-  isStoredFile?: boolean;
-}
-
 export interface InstitutionProfile {
   id: string;
   nameBn: string;

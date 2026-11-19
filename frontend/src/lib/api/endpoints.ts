@@ -524,10 +524,26 @@ export const API_ENDPOINTS = {
   STUDENT_DOCUMENTS: {
     path: '/documents/',
     method: 'GET',
-    status: 'PENDING_BACKEND_M5',
-    module: 'M5_PENDING',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
     linearDependency: 'OCE-48',
     description: 'Restricted student archival records and Head Teacher deletion gate',
+  },
+  STUDENT_DOCUMENT_DETAIL: {
+    path: '/documents/:id/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-48',
+    description: 'Student document metadata, updates and Head Teacher deletion',
+  },
+  STUDENT_DOCUMENT_DOWNLOAD: {
+    path: '/documents/:id/download/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-48',
+    description: 'Authorized short-lived download URL for a restricted document',
   },
   REPORTS_SUMMARY: {
     path: '/reports/summary/',

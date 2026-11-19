@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { SAMPLE_STUDENT_DOCUMENTS } from '@/fixtures/sample-features';
-import { StudentDocumentRecord } from '@/types/features';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useOptionalSession } from '@/lib/session/session-context';
-import { documentService } from '@/lib/api/document-service';
+import { studentDocumentService } from '@/lib/api/student-document-service';
+import { studentService } from '@/lib/api/student-service';
+import { StudentDocumentRecord, StudentDocumentType, StudentProfileRecord } from '@/lib/api/types';
 import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,9 +22,8 @@ import {
 import { EmptyState } from '@/components/feedback/empty-state';
 import { ConfirmationDialog } from '@/components/feedback/confirmation-dialog';
 import {
-  FileText,
-  ShieldCheck,
   ShieldAlert,
+  ShieldCheck,
   Upload,
   CheckCircle2,
   AlertCircle,
@@ -34,9 +33,43 @@ import {
   Search,
   FileCheck,
   Loader2,
+  Files,
+  Users,
 } from 'lucide-react';
 
+const DOCUMENT_TYPE_LABELS: Record<StudentDocumentType, { bn: string; en: string }> = {
+  BIRTH_CERTIFICATE: {
+    bn: 'জন্ম নিবন্ধন সনদপত্র (ডিজিটাল)',
+    en: 'Birth Registration Certificate',
+  },
+  TRANSFER_CERTIFICATE: {
+    bn: 'বিদ্যালয় ছাড়পত্র (টিসি)',
+    en: 'School Transfer Certificate',
+  },
+  GUARDIAN_NID: {
+    bn: 'অভিভাবক জাতীয় পরিচয়পত্র কপি',
+    en: 'Guardian National ID Copy',
+  },
+  PREVIOUS_TRANSCRIPT: {
+    bn: 'পূর্ববর্তী শ্রেণির মার্কশিট',
+    en: 'Previous Class Transcript',
+  },
+  OTHER: {
+    bn: 'অন্যান্য অফিসিয়াল নথি',
+    en: 'Other Official Record',
+  },
+};
+
+const VIEW_ROLES = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER', 'AUTHORIZED_STAFF'];
+const DELETE_ROLES = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER'];
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+function documentTypeLabel(type: StudentDocumentType, isBn: boolean): string {
+  return DOCUMENT_TYPE_LABELS[type]?.[isBn ? 'bn' : 'en'] ?? type;
+}
+
 function formatBytes(bytes: number, isBn: boolean): string {
+  if (!bytes) return isBn ? '০ B' : '0 B';
   if (bytes < 1024) return isBn ? `${formatNumber(bytes, 'bn')} B` : `${bytes} B`;
   if (bytes < 1024 * 1024) {
     const kb = (bytes / 1024).toFixed(1);
@@ -46,18 +79,14 @@ function formatBytes(bytes: number, isBn: boolean): string {
   return isBn ? `${formatNumber(mb, 'bn')} MB` : `${mb} MB`;
 }
 
-function formatDocDate(dateStr: string, isBn: boolean): string {
-  if (!dateStr) return '';
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return isBn ? formatNumber(`${yyyy}-${mm}-${dd}`, 'bn') : `${yyyy}-${mm}-${dd}`;
-  } catch {
-    return dateStr;
-  }
+function formatDocDate(value: string, isBn: boolean): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return value;
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return isBn ? formatNumber(`${yyyy}-${mm}-${dd}`, 'bn') : `${yyyy}-${mm}-${dd}`;
 }
 
 export function DocumentsWorkflow() {
@@ -66,84 +95,218 @@ export function DocumentsWorkflow() {
   const session = useOptionalSession();
 
   const currentRole = session?.currentRole || 'HEAD_TEACHER';
-  const user = session?.user || { id: 'usr-ht-01', name: 'প্রধান শিক্ষক' };
-  const institutionId = session?.institutionId || 'inst-sch-01';
+  const user = session?.user;
+  const institutionId = session?.institutionId || '';
   const institutionType = session?.institutionType || 'SCHOOL';
 
-  const [documents, setDocuments] = useState<StudentDocumentRecord[]>(SAMPLE_STUDENT_DOCUMENTS);
+  const isSchool = institutionType === 'SCHOOL';
+  const canView = isSchool && VIEW_ROLES.includes(currentRole);
+  const canUpload = canView;
+  const canDelete = isSchool && DELETE_ROLES.includes(currentRole);
+
+  const [documents, setDocuments] = useState<StudentDocumentRecord[]>([]);
+  const [students, setStudents] = useState<StudentProfileRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [docToDelete, setDocToDelete] = useState<StudentDocumentRecord | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Form state
   const [formData, setFormData] = useState({
-    studentId: 'ST-2026-1001',
-    studentNameBn: 'আব্দুর রহমান',
-    documentTypeBn: 'জন্ম নিবন্ধন সনদপত্র (ডিজিটাল)',
-    fileName: 'birth_cert_digital.pdf',
+    studentId: '',
+    documentType: 'BIRTH_CERTIFICATE' as StudentDocumentType,
+    description: '',
   });
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // D04 Governance Roles:
-  // Authorized Staff & Head Teacher can upload & view
-  const canUpload = ['HEAD_TEACHER', 'AUTHORIZED_STAFF', 'ASSISTANT_HEAD_TEACHER'].includes(
-    currentRole,
-  );
-  // Only Head Teacher can delete official documents per D04 clerical scope (PERM-T014)!
-  const canDelete = currentRole === 'HEAD_TEACHER';
+  const showFeedback = useCallback((success: string | null, error: string | null) => {
+    setToastMessage(success);
+    setErrorMessage(error);
+    if (success || error) {
+      setTimeout(() => {
+        setToastMessage(null);
+        setErrorMessage(null);
+      }, 5000);
+    }
+  }, []);
 
-  // Load live restricted documents from backend
   useEffect(() => {
     let ignore = false;
-    async function loadBackendDocuments() {
-      if (!institutionId || institutionType === 'COACHING_CENTER') return;
-      try {
-        const records = await documentService.getFiles(institutionId, 'restricted_document');
-        if (!ignore && records && records.length > 0) {
-          const liveDocs: StudentDocumentRecord[] = records.map((file) => {
-            const desc = file.description || '';
-            const parts = desc.split(' • ');
-            const studentInfo = parts[0] || 'শিক্ষার্থী';
-            const docType = parts[1] || 'অফিসিয়াল নথি';
 
-            return {
-              id: file.id,
-              studentId: studentInfo.includes('(')
-                ? studentInfo.split('(')[1].replace(')', '')
-                : 'ST-REG',
-              studentNameBn: studentInfo.split('(')[0].trim() || 'শিক্ষার্থী',
-              studentNameEn: 'Student Record',
-              documentTypeBn: docType,
-              documentTypeEn: 'Official Record',
-              fileName: file.original_filename,
-              fileSize: formatBytes(file.size_bytes, isBn),
-              uploadedBy: file.uploaded_by_phone
-                ? `স্টাফ (${file.uploaded_by_phone})`
-                : user.name || 'অনুমোদিত স্টাফ',
-              uploadedAt: formatDocDate(file.created_at, isBn),
-              verificationStatus: 'VERIFIED',
-              uploadedById: file.uploaded_by_id,
-              isStoredFile: true,
-            };
-          });
-          setDocuments(liveDocs);
-        }
-      } catch {
-        // Fall back gracefully to sample fixtures
+    async function loadWorkspace() {
+      if (!isSchool || !institutionId || !canView) {
+        setIsLoading(false);
+        return;
       }
+
+      const [documentsResult, studentsResult] = await Promise.allSettled([
+        studentDocumentService.getDocuments({ limit: 100 }),
+        studentService.getStudents({ limit: 100, include_archived: false }),
+      ]);
+
+      if (ignore) return;
+
+      if (documentsResult.status === 'fulfilled') {
+        setDocuments(documentsResult.value.results);
+      } else {
+        const message =
+          documentsResult.reason instanceof Error
+            ? documentsResult.reason.message
+            : 'Unable to load documents';
+        showFeedback(
+          null,
+          isBn ? `নথি লোড করা যায়নি: ${message}` : `Failed to load documents: ${message}`,
+        );
+      }
+
+      if (studentsResult.status === 'fulfilled') {
+        const activeStudents = studentsResult.value.results.filter((item) => !item.is_archived);
+        setStudents(activeStudents);
+        const first = activeStudents[0];
+        if (first) {
+          setFormData((prev) => (prev.studentId ? prev : { ...prev, studentId: first.id }));
+        }
+      }
+
+      setIsLoading(false);
     }
-    loadBackendDocuments();
+
+    loadWorkspace();
     return () => {
       ignore = true;
     };
-  }, [institutionId, institutionType, isBn, user.name]);
+  }, [canView, institutionId, isBn, isSchool, showFeedback]);
 
-  // Coaching Center Guard (D04 Section 6.4)
-  if (institutionType === 'COACHING_CENTER') {
+  const filteredDocuments = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return documents;
+    return documents.filter((document) => {
+      const studentName = `${document.student.name_bn} ${document.student.name_en}`.toLowerCase();
+      return (
+        studentName.includes(query) ||
+        document.student.student_id.toLowerCase().includes(query) ||
+        documentTypeLabel(document.document_type, isBn).toLowerCase().includes(query) ||
+        document.file.original_filename.toLowerCase().includes(query)
+      );
+    });
+  }, [documents, isBn, searchQuery]);
+
+  const resetForm = () => {
+    setFormData((prev) => ({
+      ...prev,
+      description: '',
+      documentType: 'BIRTH_CERTIFICATE',
+    }));
+    setSelectedFile(null);
+    setUploadProgress(0);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+      showFeedback(
+        null,
+        isBn
+          ? 'ফাইল সাইজ সর্বোচ্চ ৫ MB পর্যন্ত হতে পারে (D08 স্টোরেজ সীমা)।'
+          : 'File size cannot exceed 5 MB (D08 storage limit).',
+      );
+      setSelectedFile(null);
+      event.target.value = '';
+      return;
+    }
+    setSelectedFile(file);
+  };
+
+  const handleUpload = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!formData.studentId) {
+      showFeedback(null, isBn ? 'শিক্ষার্থী নির্বাচন করুন।' : 'Please select a student.');
+      return;
+    }
+    if (!selectedFile) {
+      showFeedback(null, isBn ? 'ফাইল নির্বাচন করুন।' : 'Please select a file.');
+      return;
+    }
+
+    setIsUploading(true);
+    setUploadProgress(0);
+    try {
+      const created = await studentDocumentService.createDocument(
+        institutionId,
+        {
+          student_id: formData.studentId,
+          document_type: formData.documentType,
+          description: formData.description.trim(),
+          file: selectedFile,
+        },
+        (percent) => setUploadProgress(percent),
+      );
+
+      setDocuments((prev) => [created, ...prev]);
+      setIsUploadOpen(false);
+      resetForm();
+      showFeedback(
+        isBn ? 'নথি সফলভাবে আর্কাইভে সংরক্ষিত হয়েছে।' : 'Document uploaded to the private archive.',
+        null,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Upload failed';
+      showFeedback(
+        null,
+        isBn ? `নথি আপলোড ব্যর্থ হয়েছে: ${message}` : `Document upload failed: ${message}`,
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleDownload = async (document: StudentDocumentRecord) => {
+    try {
+      await studentDocumentService.triggerBrowserDownload(document.id);
+      showFeedback(
+        isBn
+          ? `নথি "${document.file.original_filename}" ডাউনলোড সফল হয়েছে (${formatBytes(document.file.size_bytes, isBn)})।`
+          : `Downloaded "${document.file.original_filename}" (${formatBytes(document.file.size_bytes, isBn)}).`,
+        null,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Download failed';
+      showFeedback(
+        null,
+        isBn ? `নথি ডাউনলোড ব্যর্থ হয়েছে: ${message}` : `Failed to download document: ${message}`,
+      );
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!docToDelete) return;
+    try {
+      await studentDocumentService.deleteDocument(docToDelete.id);
+      setDocuments((prev) => prev.filter((item) => item.id !== docToDelete.id));
+      showFeedback(
+        isBn
+          ? `নথি "${docToDelete.file.original_filename}" সফলভাবে মুছে ফেলা হয়েছে (প্রধান শিক্ষক কর্তৃক অনুমোদিত)।`
+          : `Document "${docToDelete.file.original_filename}" deleted.`,
+        null,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Delete failed';
+      showFeedback(
+        null,
+        isBn ? `নথি অপসারণ ব্যর্থ হয়েছে: ${message}` : `Failed to delete document: ${message}`,
+      );
+    } finally {
+      setDocToDelete(null);
+    }
+  };
+
+  if (!isSchool) {
     return (
       <div className="space-y-6">
         <Card className="border-amber-200 bg-amber-50/70 p-6 dark:border-amber-900/60 dark:bg-amber-950/30">
@@ -169,8 +332,7 @@ export function DocumentsWorkflow() {
     );
   }
 
-  // Teacher / Student Access Guard
-  if (!canUpload) {
+  if (!canView) {
     return (
       <div className="space-y-6">
         <Card className="border-rose-200 bg-rose-50/70 p-6 dark:border-rose-900/60 dark:bg-rose-950/30">
@@ -196,163 +358,7 @@ export function DocumentsWorkflow() {
     );
   }
 
-  const filteredDocs = documents.filter((d) => {
-    return (
-      searchQuery.trim() === '' ||
-      d.studentNameBn.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.studentId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      d.documentTypeBn.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-  });
-
-  const handleVerify = (id: string) => {
-    setDocuments((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, verificationStatus: 'VERIFIED' } : d)),
-    );
-    setToastMessage(
-      isBn ? 'নথিটি সফলভাবে যাচাইকৃত হিসেবে চিহ্নিত হয়েছে।' : 'Document verified successfully.',
-    );
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  const handleDownload = async (doc: StudentDocumentRecord) => {
-    try {
-      if (doc.isStoredFile) {
-        await documentService.triggerBrowserDownload(institutionId, doc.id);
-      }
-      setToastMessage(
-        isBn
-          ? `নথি "${doc.fileName}" ডাউনলোড সফল হয়েছে (${doc.fileSize})।`
-          : `Downloaded "${doc.fileName}" (${doc.fileSize}).`,
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Download failed';
-      setErrorMessage(
-        isBn ? `নথি ডাউনলোড ব্যর্থ হয়েছে: ${message}` : `Failed to download document: ${message}`,
-      );
-    }
-    setTimeout(() => {
-      setToastMessage(null);
-      setErrorMessage(null);
-    }, 4000);
-  };
-
-  const handleDeleteConfirm = async () => {
-    if (!docToDelete) return;
-    try {
-      if (docToDelete.isStoredFile) {
-        await documentService.deleteFile(institutionId, docToDelete.id);
-      }
-      setDocuments((prev) => prev.filter((d) => d.id !== docToDelete.id));
-      setToastMessage(
-        isBn
-          ? `নথি "${docToDelete.fileName}" সফলভাবে মুছে ফেলা হয়েছে (প্রধান শিক্ষক কর্তৃক অনুমোদিত)।`
-          : `Document "${docToDelete.fileName}" deleted.`,
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Delete failed';
-      setErrorMessage(
-        isBn ? `নথি অপসারণ ব্যর্থ হয়েছে: ${message}` : `Failed to delete document: ${message}`,
-      );
-    } finally {
-      setDocToDelete(null);
-      setTimeout(() => {
-        setToastMessage(null);
-        setErrorMessage(null);
-      }, 5000);
-    }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setErrorMessage(
-          isBn
-            ? 'সংবেদনশীল নথির ফাইল সাইজ সর্বোচ্চ ৫ MB পর্যন্ত হতে পারে (PRD NFR-003, D23)।'
-            : 'Restricted document size cannot exceed 5 MB (PRD NFR-003, D23).',
-        );
-        setSelectedFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        return;
-      }
-      setErrorMessage(null);
-      setSelectedFile(file);
-      setFormData((prev) => ({ ...prev, fileName: file.name }));
-    }
-  };
-
-  const handleUploadSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsUploading(true);
-    setErrorMessage(null);
-
-    try {
-      let newDoc: StudentDocumentRecord;
-
-      if (selectedFile) {
-        const stored = await documentService.uploadFile(institutionId, {
-          file: selectedFile,
-          fileCategory: 'restricted_document',
-          description: `${formData.studentNameBn} (${formData.studentId}) • ${formData.documentTypeBn}`,
-          originalFilename: selectedFile.name,
-        });
-
-        newDoc = {
-          id: stored.id,
-          studentId: formData.studentId,
-          studentNameBn: formData.studentNameBn,
-          studentNameEn: 'Student Record',
-          documentTypeBn: formData.documentTypeBn,
-          documentTypeEn: 'Official Record',
-          fileName: stored.original_filename,
-          fileSize: formatBytes(stored.size_bytes, isBn),
-          uploadedBy: `${user.name || 'স্টাফ'} (${currentRole === 'HEAD_TEACHER' ? 'প্রধান শিক্ষক' : 'স্টাফ'})`,
-          uploadedAt: formatDocDate(stored.created_at, isBn),
-          verificationStatus: 'VERIFIED',
-          uploadedById: stored.uploaded_by_id,
-          isStoredFile: true,
-        };
-      } else {
-        // Fallback for form-only submission without file object
-        newDoc = {
-          id: `doc-${Date.now()}`,
-          studentId: formData.studentId,
-          studentNameBn: formData.studentNameBn,
-          studentNameEn: 'Student Record',
-          documentTypeBn: formData.documentTypeBn,
-          documentTypeEn: 'Official Record',
-          fileName: formData.fileName,
-          fileSize: '১.৪ MB',
-          uploadedBy: `${user.name || 'স্টাফ'} (${currentRole === 'HEAD_TEACHER' ? 'প্রধান শিক্ষক' : 'স্টাফ'})`,
-          uploadedAt: isBn ? '২০২৬-১১-১৬' : '2026-11-16',
-          verificationStatus: 'VERIFIED',
-          isStoredFile: false,
-        };
-      }
-
-      setDocuments((prev) => [newDoc, ...prev]);
-      setIsUploadOpen(false);
-      setSelectedFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      setToastMessage(
-        isBn
-          ? `শিক্ষার্থী ${newDoc.studentNameBn}-এর নথি সফলভাবে আর্কাইভে সংরক্ষিত হয়েছে।`
-          : `Document for ${newDoc.studentNameBn} archived.`,
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Upload failed';
-      setErrorMessage(
-        isBn ? `নথি আপলোড ব্যর্থ হয়েছে: ${message}` : `Document upload failed: ${message}`,
-      );
-    } finally {
-      setIsUploading(false);
-      setTimeout(() => {
-        setToastMessage(null);
-        setErrorMessage(null);
-      }, 5000);
-    }
-  };
+  const uniqueStudents = new Set(documents.map((document) => document.student.id)).size;
 
   return (
     <div className="space-y-6">
@@ -378,181 +384,166 @@ export function DocumentsWorkflow() {
         </div>
       )}
 
-      {/* D04 Security & Institutional Governance Notice */}
-      <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/90 p-4 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
-        <Lock className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
-        <div className="space-y-1">
-          <span className="font-bold text-slate-900 dark:text-slate-100">
-            {isBn
-              ? 'নিরাপদ প্রাতিষ্ঠানিক নথি ও জন্ম সনদ সংরক্ষণাগার (D04 Clerical Scope):'
-              : 'Secure Document Archive & Clerical Scope (D04):'}
-          </span>
-          <p>
-            {isBn
-              ? 'শিক্ষার্থীদের সংবেদনশীল নথি (ডিজিটাল জন্ম নিবন্ধন, জাতীয় পরিচয়পত্র কপি, টিসি ও একাডেমিক মার্কশিট) এনক্রিপ্টেড অবস্থায় সংরক্ষিত থাকে। অনুমোদিত স্টাফ নথি আপলোড ও যাচাই করতে পারেন; স্থায়ীভাবে নথি মুছে ফেলার একক ক্ষমতা শুধুমাত্র প্রধান শিক্ষকের।'
-              : 'Restricted student archives. Authorized staff can upload and verify records; permanent deletion is strictly restricted to Head Teacher.'}
-          </p>
-        </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="flex items-center gap-3 p-4">
+            <Files className="h-5 w-5 text-rose-600" />
+            <div>
+              <p className="text-xs text-slate-500">
+                {isBn ? 'সংরক্ষিত নথি' : 'Archived documents'}
+              </p>
+              <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {formatNumber(documents.length, isBn ? 'bn' : 'en')}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="flex items-center gap-3 p-4">
+            <Users className="h-5 w-5 text-sky-600" />
+            <div>
+              <p className="text-xs text-slate-500">{isBn ? 'শিক্ষার্থী' : 'Students covered'}</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {formatNumber(uniqueStudents, isBn ? 'bn' : 'en')}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="flex items-center gap-3 p-4">
+            <ShieldCheck className="h-5 w-5 text-emerald-600" />
+            <div>
+              <p className="text-xs text-slate-500">
+                {isBn ? 'প্রাইভেট স্টোরেজ' : 'Private storage'}
+              </p>
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {isBn ? '১৫ মিনিটের লিংক' : '15-minute links'}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Top Bar */}
       <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1">
-            <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                isBn
-                  ? 'শিক্ষার্থীর নাম, আইডি বা নথির ধরন দিয়ে খুঁজুন...'
-                  : 'Search documents by student name, ID or type...'
-              }
-              className="h-10 pl-9 text-sm"
-            />
+        <CardContent className="space-y-4 p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1">
+              <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={
+                  isBn
+                    ? 'শিক্ষার্থী, আইডি বা নথির ধরন দিয়ে খুঁজুন...'
+                    : 'Search by student, ID or document type...'
+                }
+                className="h-10 pl-9 text-sm"
+              />
+            </div>
+            {canUpload && (
+              <Button
+                variant="primary"
+                className="h-10 gap-1.5"
+                onClick={() => setIsUploadOpen(true)}
+              >
+                <Upload className="h-4 w-4" />
+                <span>{isBn ? 'নথি আপলোড' : 'Upload Document'}</span>
+              </Button>
+            )}
           </div>
-
-          {canUpload && (
-            <Button
-              variant="primary"
-              className="h-10 gap-1.5 self-start sm:self-auto"
-              onClick={() => setIsUploadOpen(true)}
-            >
-              <Upload className="h-4 w-4" />
-              <span>{isBn ? 'নথি আপলোড' : 'Upload Document'}</span>
-            </Button>
-          )}
         </CardContent>
       </Card>
 
-      {/* Documents Table */}
-      {filteredDocs.length === 0 ? (
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{isBn ? 'নথি লোড হচ্ছে...' : 'Loading documents...'}</span>
+        </div>
+      ) : filteredDocuments.length === 0 ? (
         <EmptyState
-          title={isBn ? 'কোনো সংরক্ষিত নথি নেই' : 'No documents found'}
+          title={isBn ? 'কোনো নথি পাওয়া যায়নি' : 'No documents found'}
           description={
             isBn
-              ? 'নতুন নথিপত্র যুক্ত করতে উপরের "নথি আপলোড" বোতামটি ব্যবহার করুন।'
-              : 'Use the button above to upload student records.'
+              ? 'নিরাপদ সংরক্ষণাগারে কোনো নথি নেই অথবা অনুসন্ধানের সাথে মেলেনি।'
+              : 'The private archive is empty or no record matches your search.'
           }
-          icon={<FileText className="h-6 w-6" />}
+          icon={<Files className="h-6 w-6" />}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-                <tr>
-                  <th className="px-4 py-3.5">{isBn ? 'শিক্ষার্থী' : 'Student'}</th>
-                  <th className="px-4 py-3.5">
-                    {isBn ? 'নথির ধরন ও ফাইল' : 'Document Type & File'}
-                  </th>
-                  <th className="px-4 py-3.5">
-                    {isBn ? 'আপলোডকারী ও তারিখ' : 'Uploaded By & Date'}
-                  </th>
-                  <th className="px-4 py-3.5 text-center">{isBn ? 'যাচাইকরণ' : 'Status'}</th>
-                  <th className="px-4 py-3.5 text-right">{isBn ? 'পদক্ষেপ' : 'Action'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredDocs.map((doc) => (
-                  <tr
-                    key={doc.id}
-                    className="transition-colors hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
-                  >
-                    <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        {doc.studentNameBn}
-                      </div>
-                      <div className="font-mono text-xs text-slate-500">{doc.studentId}</div>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs">
-                      <div className="font-medium text-slate-800 dark:text-slate-200">
-                        {doc.documentTypeBn}
-                      </div>
-                      <div className="font-mono text-slate-400">
-                        {doc.fileName} ({doc.fileSize})
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
-                      <div>{doc.uploadedBy}</div>
-                      <div className="text-slate-400">{doc.uploadedAt}</div>
-                    </td>
-                    <td className="px-4 py-3.5 text-center">
-                      <Badge
-                        variant={doc.verificationStatus === 'VERIFIED' ? 'success' : 'warning'}
-                        className="text-xs"
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {filteredDocuments.map((document) => (
+            <Card
+              key={document.id}
+              className="border-slate-200 bg-white shadow-xs transition-colors hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900"
+            >
+              <CardContent className="space-y-3 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-xs font-bold text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                      <FileTextIcon />
+                    </div>
+                    <div>
+                      <h4 className="line-clamp-1 text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {documentTypeLabel(document.document_type, isBn)}
+                      </h4>
+                      <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        {isBn ? document.student.name_bn : document.student.name_en} •{' '}
+                        {document.student.student_id}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="shrink-0 text-[11px]">
+                    {formatBytes(document.file.size_bytes, isBn)}
+                  </Badge>
+                </div>
+
+                {document.description && (
+                  <p className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+                    {document.description}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
+                  <span className="truncate">{document.file.original_filename}</span>
+                  <span>{formatDocDate(document.created_at, isBn)}</span>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <span className="flex items-center gap-1 text-xs text-slate-400">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {document.uploaded_by_name || user?.name || '—'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs text-emerald-700 hover:text-emerald-800 dark:text-emerald-400"
+                      onClick={() => handleDownload(document)}
+                      aria-label={isBn ? 'নথি ডাউনলোড' : 'Download document'}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>{isBn ? 'ডাউনলোড' : 'Download'}</span>
+                    </Button>
+                    {canDelete && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1 border-rose-200 text-xs text-rose-600 hover:bg-rose-50 dark:border-rose-900"
+                        onClick={() => setDocToDelete(document)}
+                        aria-label={isBn ? 'নথি মুছুন' : 'Delete document'}
                       >
-                        {doc.verificationStatus === 'VERIFIED'
-                          ? isBn
-                            ? 'যাচাইকৃত'
-                            : 'Verified'
-                          : isBn
-                            ? 'অপেক্ষমাণ'
-                            : 'Pending'}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {/* Download button for authorized staff & head teacher */}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 gap-1 text-xs text-emerald-700 hover:text-emerald-800 dark:text-emerald-400"
-                          onClick={() => handleDownload(doc)}
-                          aria-label={isBn ? 'নথি ডাউনলোড' : 'Download document'}
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          <span>{isBn ? 'ডাউনলোড' : 'Download'}</span>
-                        </Button>
-
-                        {doc.verificationStatus === 'PENDING' && canUpload && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 gap-1 text-xs text-emerald-700 dark:text-emerald-400"
-                            onClick={() => handleVerify(doc.id)}
-                          >
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                            <span>{isBn ? 'যাচাই' : 'Verify'}</span>
-                          </Button>
-                        )}
-
-                        {/* Head Teacher only deletion per D04 (PERM-T014) */}
-                        {canDelete ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 gap-1 border-rose-200 text-xs text-rose-600 hover:bg-rose-50 dark:border-rose-900"
-                            onClick={() => setDocToDelete(doc)}
-                            aria-label={isBn ? 'নথি মুছুন' : 'Delete document'}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>{isBn ? 'মুছুন' : 'Delete'}</span>
-                          </Button>
-                        ) : (
-                          <span
-                            title={
-                              isBn
-                                ? 'শুধুমাত্র প্রধান শিক্ষক সংবেদনশীল নথি মুছতে পারেন (D04)'
-                                : 'Only Head Teacher can delete records (D04)'
-                            }
-                            className="cursor-not-allowed p-1.5 text-slate-300 dark:text-slate-600"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
       <ConfirmationDialog
         open={!!docToDelete}
         onOpenChange={(open) => !open && setDocToDelete(null)}
@@ -560,50 +551,41 @@ export function DocumentsWorkflow() {
         title={isBn ? 'শিক্ষার্থী নথি অপসারণ নিশ্চিতকরণ' : 'Confirm Document Deletion'}
         description={
           isBn
-            ? `আপনি কি নিশ্চিত যে "${docToDelete?.fileName}" নথিটি স্থায়ীভাবে অপসারণ করতে চান? এই পদক্ষেপটি অমোচনীয়।`
-            : `Are you sure you want to permanently delete "${docToDelete?.fileName}"? This action cannot be undone.`
+            ? `আপনি কি নিশ্চিত যে "${docToDelete?.file.original_filename ?? ''}" নথিটি সংরক্ষণাগার থেকে মুছে ফেলতে চান?`
+            : `Are you sure you want to remove "${docToDelete?.file.original_filename ?? ''}" from the archive?`
         }
-        confirmLabel={isBn ? 'স্থায়ীভাবে মুছুন' : 'Delete Record'}
+        confirmLabel={isBn ? 'মুছে ফেলুন' : 'Delete Document'}
         cancelLabel={isBn ? 'বাতিল' : 'Cancel'}
         variant="danger"
       />
 
-      {/* Upload Dialog */}
       <Dialog open={isUploadOpen} onOpenChange={setIsUploadOpen}>
         <DialogContent onClose={() => setIsUploadOpen(false)}>
           <DialogHeader>
             <DialogTitle>
-              {isBn ? 'নতুন প্রাতিষ্ঠানিক নথি সংরক্ষণ' : 'Archive Student Document'}
+              {isBn ? 'শিক্ষার্থীর সংরক্ষিত নথি আপলোড' : 'Upload Restricted Student Document'}
             </DialogTitle>
             <DialogDescription>
               {isBn
                 ? 'ডিজিটাল জন্ম নিবন্ধন সনদ, টিসি বা প্রশংসাপত্র আপলোড করুন (সর্বোচ্চ ৫ MB)।'
-                : 'Upload verified student identity records (max 5 MB).'}
+                : 'Upload a birth certificate, transfer certificate or official transcript (max 5 MB).'}
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleUploadSubmit} className="space-y-4 pt-2">
+          <form onSubmit={handleUpload} className="space-y-4 pt-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'শিক্ষার্থী নির্বাচন *' : 'Select Student *'}
+                {isBn ? 'শিক্ষার্থী *' : 'Student *'}
               </label>
               <Select
                 value={formData.studentId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  const name =
-                    id === 'ST-2026-1001'
-                      ? 'আব্দুর রহমান'
-                      : id === 'ST-2026-1002'
-                        ? 'ফাতেমা আক্তার'
-                        : 'মোহাম্মদ তানভীর হাসান';
-                  setFormData((prev) => ({ ...prev, studentId: id, studentNameBn: name }));
-                }}
-                options={[
-                  { value: 'ST-2026-1001', label: 'আব্দুর রহমান (রোল: ০১)' },
-                  { value: 'ST-2026-1002', label: 'ফাতেমা আক্তার (রোল: ০২)' },
-                  { value: 'ST-2026-1003', label: 'মোহাম্মদ তানভীর হাসান (রোল: ০৩)' },
-                ]}
+                onChange={(event) =>
+                  setFormData((prev) => ({ ...prev, studentId: event.target.value }))
+                }
+                options={students.map((student) => ({
+                  value: student.id,
+                  label: `${isBn ? student.name_bn || student.display_name : student.name_en || student.display_name} (${student.student_id})`,
+                }))}
               />
             </div>
 
@@ -612,34 +594,51 @@ export function DocumentsWorkflow() {
                 {isBn ? 'নথির ধরন *' : 'Document Type *'}
               </label>
               <Select
-                value={formData.documentTypeBn}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, documentTypeBn: e.target.value }))
+                value={formData.documentType}
+                onChange={(event) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    documentType: event.target.value as StudentDocumentType,
+                  }))
                 }
-                options={[
-                  { value: 'জন্ম নিবন্ধন সনদপত্র (ডিজিটাল)', label: 'জন্ম নিবন্ধন সনদপত্র (ডিজিটাল)' },
-                  { value: 'বিদ্যালয় ছাড়পত্র (টিসি)', label: 'বিদ্যালয় ছাড়পত্র (টিসি)' },
-                  { value: 'অভিভাবক জাতীয় পরিচয়পত্র কপি', label: 'অভিভাবক জাতীয় পরিচয়পত্র কপি' },
-                  { value: 'পূর্ববর্তী শ্রেণির মার্কশিট', label: 'পূর্ববর্তী শ্রেণির মার্কশিট' },
-                ]}
+                options={(Object.keys(DOCUMENT_TYPE_LABELS) as StudentDocumentType[]).map(
+                  (type) => ({
+                    value: type,
+                    label: documentTypeLabel(type, isBn),
+                  }),
+                )}
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'ফাইল নির্বাচন (PDF, স্ক্যান কপি) *' : 'Select File (PDF, Scan) *'}
+                {isBn ? 'বিবরণ' : 'Description'}
+              </label>
+              <textarea
+                value={formData.description}
+                onChange={(event) =>
+                  setFormData((prev) => ({ ...prev, description: event.target.value }))
+                }
+                rows={2}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                {isBn ? 'ফাইল নির্বাচন (PDF, স্ক্যান কপি) *' : 'Select File (PDF, Scanned Copy) *'}
               </label>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
                 onChange={handleFileChange}
                 className="hidden"
                 id="doc-file-upload"
               />
               <label
                 htmlFor="doc-file-upload"
-                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-5 text-center transition-colors hover:border-emerald-500 hover:bg-emerald-50/20 dark:border-slate-700 dark:hover:border-emerald-500"
+                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 p-5 text-center transition-colors hover:border-emerald-500 hover:bg-emerald-50/20 dark:border-slate-700"
               >
                 {selectedFile ? (
                   <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
@@ -665,6 +664,25 @@ export function DocumentsWorkflow() {
               </label>
             </div>
 
+            {isUploading && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-slate-500">
+                  <span>{isBn ? 'আপলোড হচ্ছে...' : 'Uploading...'}</span>
+                  <span>{uploadProgress}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div
+                    role="progressbar"
+                    aria-valuenow={uploadProgress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className="h-full rounded-full bg-emerald-600 transition-all"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
               <Button
                 type="button"
@@ -678,10 +696,10 @@ export function DocumentsWorkflow() {
                 {isUploading ? (
                   <>
                     <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                    <span>{isBn ? 'সংরক্ষণ হচ্ছে...' : 'Archiving...'}</span>
+                    <span>{isBn ? 'সংরক্ষণ হচ্ছে...' : 'Saving...'}</span>
                   </>
                 ) : (
-                  <span>{isBn ? 'সংরক্ষণ সম্পন্ন করুন' : 'Confirm Archive'}</span>
+                  <span>{isBn ? 'সংরক্ষণ সম্পন্ন করুন' : 'Save Document'}</span>
                 )}
               </Button>
             </div>
@@ -689,5 +707,25 @@ export function DocumentsWorkflow() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function FileTextIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="16" y1="13" x2="8" y2="13" />
+      <line x1="16" y1="17" x2="8" y2="17" />
+    </svg>
   );
 }

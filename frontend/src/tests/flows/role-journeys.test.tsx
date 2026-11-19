@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, it, expect } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SessionProvider } from '@/lib/session/session-context';
 import { I18nProvider } from '@/lib/i18n/context';
 import {
@@ -16,6 +16,47 @@ import {
 } from '@/components/features';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
 import type { UserRole } from '@/types/roles';
+
+vi.mock('@/lib/api/student-document-service', () => ({
+  studentDocumentService: {
+    getDocuments: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'doc-1',
+          student: {
+            id: 'student-1',
+            student_id: 'ST-2026-1001',
+            name_bn: 'আব্দুর রহমান',
+            name_en: 'Abdur Rahman',
+            display_name: 'আব্দুর রহমান',
+          },
+          document_type: 'BIRTH_CERTIFICATE',
+          description: '',
+          file: {
+            id: 'file-1',
+            original_filename: 'birth.pdf',
+            detected_mime_type: 'application/pdf',
+            size_bytes: 400000,
+          },
+          uploaded_by_id: 11,
+          uploaded_by_name: 'প্রধান শিক্ষক',
+          created_at: '2026-11-17T11:00:00Z',
+          updated_at: '2026-11-17T11:00:00Z',
+        },
+      ],
+    }),
+    createDocument: vi.fn(),
+    deleteDocument: vi.fn().mockResolvedValue(undefined),
+    triggerBrowserDownload: vi.fn().mockResolvedValue('http://localhost/media/doc.pdf'),
+  },
+}));
+
+vi.mock('@/lib/api/student-service', () => ({
+  studentService: {
+    getStudents: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+  },
+}));
 
 function renderWithContext(
   ui: React.ReactElement,
@@ -70,22 +111,19 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
       expect(screen.getAllByText('সক্রিয় শিক্ষাবর্ষ').length).toBeGreaterThan(0);
     });
 
-    it('allows Head Teacher to permanently delete archival student documents (ADR D04)', () => {
+    it('allows Head Teacher to delete archival student documents (ADR D04)', async () => {
       renderWithContext(<DocumentsWorkflow />, 'HEAD_TEACHER');
 
-      // Head teacher sees delete buttons
-      const deleteButtons = screen.getAllByRole('button', { name: /নথি মুছুন/ });
+      const deleteButtons = await screen.findAllByRole('button', { name: /নথি মুছুন/ });
       expect(deleteButtons.length).toBeGreaterThan(0);
 
       fireEvent.click(deleteButtons[0]);
-
-      // Destructive confirmation dialog opens
       expect(screen.getByText('শিক্ষার্থী নথি অপসারণ নিশ্চিতকরণ')).toBeInTheDocument();
-      const confirmDelete = screen.getByRole('button', { name: 'স্থায়ীভাবে মুছুন' });
-      fireEvent.click(confirmDelete);
+      fireEvent.click(screen.getByRole('button', { name: 'মুছে ফেলুন' }));
 
-      // Success message appears
-      expect(screen.getByText(/সফলভাবে মুছে ফেলা হয়েছে/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText(/সফলভাবে মুছে ফেলা হয়েছে/)).toBeInTheDocument();
+      });
     });
   });
 
@@ -140,17 +178,12 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
   });
 
   describe('Journey 4: Authorized Staff', () => {
-    it('can verify documents but cannot delete them', () => {
+    it('can view and download documents but cannot delete them', async () => {
       renderWithContext(<DocumentsWorkflow />, 'AUTHORIZED_STAFF');
 
-      // Verify buttons are present for staff
-      const verifyButtons = screen.getAllByRole('button', { name: /যাচাই/ });
-      expect(verifyButtons.length).toBeGreaterThan(0);
+      const downloadButtons = await screen.findAllByRole('button', { name: 'নথি ডাউনলোড' });
+      expect(downloadButtons.length).toBeGreaterThan(0);
 
-      fireEvent.click(verifyButtons[0]);
-      expect(screen.getByText(/সফলভাবে যাচাইকৃত হিসেবে চিহ্নিত হয়েছে/)).toBeInTheDocument();
-
-      // Delete buttons are strictly hidden
       const deleteButtons = screen.queryAllByRole('button', { name: /নথি মুছুন/ });
       expect(deleteButtons).toHaveLength(0);
     });

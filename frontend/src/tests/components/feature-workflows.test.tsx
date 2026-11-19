@@ -20,6 +20,41 @@ import {
   FeaturesShowcase,
 } from '@/components/features';
 
+vi.mock('@/lib/api/student-document-service', () => ({
+  studentDocumentService: {
+    getDocuments: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'doc-1',
+          student: {
+            id: 'student-1',
+            student_id: 'ST-2026-1001',
+            name_bn: 'আব্দুর রহমান',
+            name_en: 'Abdur Rahman',
+            display_name: 'আব্দুর রহমান',
+          },
+          document_type: 'BIRTH_CERTIFICATE',
+          description: '',
+          file: {
+            id: 'file-1',
+            original_filename: 'birth.pdf',
+            detected_mime_type: 'application/pdf',
+            size_bytes: 400000,
+          },
+          uploaded_by_id: 11,
+          uploaded_by_name: 'প্রধান শিক্ষক',
+          created_at: '2026-11-17T11:00:00Z',
+          updated_at: '2026-11-17T11:00:00Z',
+        },
+      ],
+    }),
+    createDocument: vi.fn(),
+    deleteDocument: vi.fn(),
+    triggerBrowserDownload: vi.fn().mockResolvedValue('http://localhost/media/doc.pdf'),
+  },
+}));
+
 vi.mock('@/lib/api/note-service', () => ({
   noteService: {
     getNotes: vi.fn().mockResolvedValue({
@@ -418,21 +453,20 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       });
     });
 
-    it('enforces D04 document deletion permissions (Staff cannot delete, Head Teacher can)', () => {
+    it('enforces D04 document deletion permissions (Staff cannot delete, Head Teacher can)', async () => {
       const staffView = renderWithProviders(<DocumentsWorkflow />, {
         initialRole: 'AUTHORIZED_STAFF',
       });
 
-      // Staff cannot see active delete button
+      await staffView.findByText('নথি আপলোড');
       expect(staffView.queryByLabelText('নথি মুছুন')).not.toBeInTheDocument();
       staffView.unmount();
 
-      // Head Teacher can see delete button
       const htView = renderWithProviders(<DocumentsWorkflow />, {
         initialRole: 'HEAD_TEACHER',
       });
 
-      const deleteButtons = htView.getAllByLabelText('নথি মুছুন');
+      const deleteButtons = await htView.findAllByLabelText('নথি মুছুন');
       expect(deleteButtons.length).toBeGreaterThan(0);
       fireEvent.click(deleteButtons[0]);
 
