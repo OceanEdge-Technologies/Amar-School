@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 
 from apps.institutions.context import clear_current_tenant
 from apps.institutions.models import Institution, InstitutionStatus, InstitutionType
+from apps.subscriptions.exceptions import EntitlementRequired
 from apps.users.events import (
     log_leave_override,
     log_permission_denied,
@@ -540,6 +541,29 @@ class RolesAndPermissionsAuthorizationTests(TestCase):
                 institution=self.school_a,
             )
         )
+
+    def test_d60_ai_entitlement_required_error_contract(self):
+        """D60: missing Premium AI entitlement returns the structured 403 contract."""
+
+        class AIView:
+            required_permission = PermissionKey.AI_TOOLS_USE
+
+        permission = HasInstitutionPermission()
+        request = self.rf.post("/")
+        request.tenant = self.school_a
+        request.user = self.teacher_class
+
+        with self.assertRaises(EntitlementRequired) as ctx:
+            permission.has_permission(request, AIView())
+
+        payload = ctx.exception.detail
+        self.assertEqual(payload["error"]["code"], "ENTITLEMENT_REQUIRED")
+        self.assertEqual(payload["error"]["details"]["required_entitlement"], "ai_tools")
+
+        # Premium coaching institution with an authorized role passes.
+        request.tenant = self.coaching
+        request.user = self.coaching_director
+        self.assertTrue(permission.has_permission(request, AIView()))
 
     def test_perm_t016_user_switches_institutions_recomputes_role_and_scope(self):
         """PERM-T016: User switches from Institution A to Institution B -> Recomputes role and scope."""

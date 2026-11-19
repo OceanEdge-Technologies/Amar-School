@@ -88,3 +88,20 @@ class ActiveAssignmentConflict(APIException):
         )
         super().__init__(payload)
         self.detail = payload
+
+
+class EntitlementRequired(APIException):
+    """AI (or other entitlement-gated) operation without the required plan entitlement (D60)."""
+
+    status_code = status.HTTP_403_FORBIDDEN
+    default_detail = "The institution plan does not include this entitlement."
+    default_code = "ENTITLEMENT_REQUIRED"
+
+    def __init__(self, entitlement: str):
+        payload = error_envelope(
+            "ENTITLEMENT_REQUIRED",
+            "The institution plan does not include the required entitlement.",
+            {"required_entitlement": entitlement},
+        )
+        super().__init__(payload)
+        self.detail = payload
