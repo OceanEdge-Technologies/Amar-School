@@ -1,7 +1,7 @@
 """Service-layer tests for TeacherService (OCE-39 / D49, D52, D53)."""
 
 import pytest
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.common.audit.models import AuditEvent
 from apps.common.exceptions import ConflictError
@@ -103,6 +103,68 @@ class TestCreateTeacher:
             )
         assert profile.membership.role == UserRole.HEAD_TEACHER
         assert profile.designation == "Assistant Head Teacher"
+
+    def test_rejects_head_teacher_role_for_coaching_center(self, institution_coaching):
+        with tenant_context(institution_coaching.id), pytest.raises(ValidationError) as exc:
+            TeacherService.create_teacher(
+                institution=institution_coaching,
+                name_bn="প্রধান শিক্ষক",
+                name_en="Coaching Head",
+                phone_number="01811100015",
+                role=UserRole.HEAD_TEACHER,
+            )
+        assert "role" in exc.value.message_dict
+
+    def test_allows_school_head_teacher_role_for_head_teacher_actor(
+        self, institution_school, head_membership
+    ):
+        with tenant_context(institution_school.id):
+            profile = TeacherService.create_teacher(
+                institution=institution_school,
+                name_bn="নতুন প্রধান",
+                name_en="New Head",
+                phone_number="01811100016",
+                role=UserRole.HEAD_TEACHER,
+                actor_user=head_membership.user,
+                actor_membership=head_membership,
+            )
+        assert profile.membership.role == UserRole.HEAD_TEACHER
+
+    def test_authorized_staff_cannot_create_head_teacher(
+        self, institution_school, authorized_staff
+    ):
+        membership = InstitutionMembership.all_objects.get(
+            user=authorized_staff, institution=institution_school
+        )
+        with tenant_context(institution_school.id), pytest.raises(PermissionDenied):
+            TeacherService.create_teacher(
+                institution=institution_school,
+                name_bn="প্রধান শিক্ষক",
+                name_en="Staff Made Head",
+                phone_number="01811100017",
+                role=UserRole.HEAD_TEACHER,
+                actor_user=authorized_staff,
+                actor_membership=membership,
+            )
+        assert not InstitutionMembership.all_objects.filter(
+            user__phone_number="+8801811100017", institution=institution_school
+        ).exists()
+
+    def test_authorized_staff_can_create_teacher(self, institution_school, authorized_staff):
+        membership = InstitutionMembership.all_objects.get(
+            user=authorized_staff, institution=institution_school
+        )
+        with tenant_context(institution_school.id):
+            profile = TeacherService.create_teacher(
+                institution=institution_school,
+                name_bn="নতুন শিক্ষক",
+                name_en="Staff Made Teacher",
+                phone_number="01811100018",
+                role=UserRole.TEACHER,
+                actor_user=authorized_staff,
+                actor_membership=membership,
+            )
+        assert profile.membership.role == UserRole.TEACHER
 
 
 @pytest.mark.django_db

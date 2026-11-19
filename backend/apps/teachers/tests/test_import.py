@@ -35,6 +35,68 @@ class TestTeacherImport:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["valid"] == 1
 
+    def test_preview_valid_teacher_rows(self, import_client):
+        response = import_client.post(
+            "/api/v1/teachers/import/preview/",
+            data={
+                "file": _csv(
+                    "আমিনা,Amina,+8801811111111,TEACHER,EMP-1,Assistant Teacher",
+                    "করিম,Karim,+8801811111112,TEACHER,EMP-2,Assistant Teacher",
+                )
+            },
+            format="multipart",
+        )
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["valid"] == 2
+        assert {row["role"] for row in body["preview"]} == {"TEACHER"}
+
+    def test_preview_rejects_coaching_head_teacher_row(
+        self, coaching_director, institution_coaching
+    ):
+        client = auth_client(APIClient(), coaching_director, institution_coaching)
+        response = client.post(
+            "/api/v1/teachers/import/preview/",
+            data={"file": _csv("প্রধান,Head,+8801811111113,HEAD_TEACHER,EMP-3,Head Teacher")},
+            format="multipart",
+        )
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["invalid"] == 1
+        assert any("institution type" in error for error in body["errors"][0]["errors"])
+
+    def test_preview_rejects_head_teacher_row_for_authorized_staff(
+        self, authorized_staff, institution_school
+    ):
+        client = auth_client(APIClient(), authorized_staff, institution_school)
+        response = client.post(
+            "/api/v1/teachers/import/preview/",
+            data={"file": _csv("প্রধান,Head,+8801811111114,HEAD_TEACHER,EMP-4,Head Teacher")},
+            format="multipart",
+        )
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["invalid"] == 1
+        assert any("leadership" in error for error in body["errors"][0]["errors"])
+
+    def test_commit_rejects_head_teacher_row_for_authorized_staff_atomically(
+        self, authorized_staff, institution_school
+    ):
+        client = auth_client(APIClient(), authorized_staff, institution_school)
+        response = client.post(
+            "/api/v1/teachers/import/commit/",
+            data={
+                "file": _csv(
+                    "আমিনা,Amina,+8801811111115,TEACHER,EMP-5,Assistant Teacher",
+                    "প্রধান,Head,+8801811111116,HEAD_TEACHER,EMP-6,Head Teacher",
+                )
+            },
+            format="multipart",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.json()["created"] == 0
+        assert TeacherProfile.all_objects.count() == 0
+
     def test_commit_creates_teacher(self, import_client, institution_school):
         response = import_client.post(
             "/api/v1/teachers/import/commit/",

@@ -51,6 +51,73 @@ class TestTeacherPermissions:
         )
         assert response.status_code == status.HTTP_201_CREATED
 
+    def test_coaching_director_cannot_create_head_teacher(
+        self, api_client, coaching_director, institution_coaching
+    ):
+        client = auth_client(api_client, coaching_director, institution_coaching)
+        response = client.post(
+            "/api/v1/teachers/",
+            data={
+                "name_bn": "কোচিং প্রধান",
+                "name_en": "Coaching Head",
+                "phone_number": "01811100035",
+                "role": "HEAD_TEACHER",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "role" in response.json()
+
+    def test_authorized_staff_cannot_create_head_teacher(
+        self, api_client, authorized_staff, institution_school
+    ):
+        client = auth_client(api_client, authorized_staff, institution_school)
+        response = client.post(
+            "/api/v1/teachers/",
+            data={
+                "name_bn": "স্টাফ প্রধান",
+                "name_en": "Staff Made Head",
+                "phone_number": "01811100036",
+                "role": "HEAD_TEACHER",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_head_teacher_can_create_head_teacher(
+        self, api_client, head_teacher, institution_school
+    ):
+        client = auth_client(api_client, head_teacher, institution_school)
+        response = client.post(
+            "/api/v1/teachers/",
+            data={
+                "name_bn": "নতুন প্রধান",
+                "name_en": "New Head",
+                "phone_number": "01811100037",
+                "role": "HEAD_TEACHER",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["role"] == "HEAD_TEACHER"
+
+    def test_authorized_staff_can_create_teacher_role(
+        self, api_client, authorized_staff, institution_school
+    ):
+        client = auth_client(api_client, authorized_staff, institution_school)
+        response = client.post(
+            "/api/v1/teachers/",
+            data={
+                "name_bn": "স্টাফ শিক্ষক",
+                "name_en": "Staff Made Teacher",
+                "phone_number": "01811100038",
+                "role": "TEACHER",
+            },
+            format="json",
+        )
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["role"] == "TEACHER"
+
     def test_teacher_can_read_but_cannot_mutate(
         self, api_client, teacher_user, institution_school, teacher_profile, subject_math
     ):

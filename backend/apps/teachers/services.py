@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -27,11 +27,13 @@ from apps.users.models import (
     UserRole,
     UserStatus,
 )
+from apps.users.permissions import ALLOWED_INSTITUTION_ROLES
 from apps.users.validators import normalize_phone_number
 
 from .models import TeacherProfile, TeacherSubjectAssignment
 
 TEACHING_ROLES = (UserRole.TEACHER, UserRole.HEAD_TEACHER)
+TEACHER_LEADERSHIP_ROLES = (UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR)
 
 
 class TeacherService:
@@ -66,6 +68,17 @@ class TeacherService:
             raise ValidationError(
                 {"role": _("Teacher profiles require the TEACHER or HEAD_TEACHER role.")}
             )
+
+        allowed_roles = ALLOWED_INSTITUTION_ROLES.get(institution.institution_type, set())
+        if role not in allowed_roles:
+            raise ValidationError(
+                {"role": _("This role is not permitted for this institution type.")}
+            )
+
+        if role == UserRole.HEAD_TEACHER and actor_membership is not None:
+            is_superuser = bool(actor_user and actor_user.is_superuser)
+            if actor_membership.role not in TEACHER_LEADERSHIP_ROLES and not is_superuser:
+                raise PermissionDenied(_("Only institution leadership can add a head teacher."))
 
         clean_employee_code = (employee_code or "").strip()
         if (
