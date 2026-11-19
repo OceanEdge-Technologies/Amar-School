@@ -83,11 +83,13 @@ class TestLeaveDecisions:
     def test_head_teacher_override_preserves_history(
         self, teacher_client, head_client, student_leave
     ):
-        teacher_client.post(
+        rejected = teacher_client.post(
             f"/api/v1/leave-applications/{student_leave.id}/reject/",
             data={"comment": "Not enough evidence"},
             format="json",
         )
+        assert rejected.status_code == status.HTTP_200_OK
+        assert AuditEvent.all_objects.filter(action_code="leave.rejected").exists()
         override = head_client.post(
             f"/api/v1/leave-applications/{student_leave.id}/approve/",
             data={"comment": "Override approved"},

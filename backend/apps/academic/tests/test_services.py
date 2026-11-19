@@ -64,6 +64,16 @@ class TestAcademicYearService:
             active_year = AcademicYearService.get_active_academic_year(institution_school)
             assert active_year.id == ay2.id
 
+            assert (
+                AuditEvent.all_objects.filter(
+                    institution=institution_school, action_code="academic_year.created"
+                ).count()
+                == 2
+            )
+            assert AuditEvent.all_objects.filter(
+                institution=institution_school, action_code="academic_year.activated"
+            ).exists()
+
     def test_archive_academic_year(self, institution_school, head_teacher):
         with tenant_context(institution_school.id):
             ay = AcademicYearService.create_academic_year(
@@ -78,6 +88,9 @@ class TestAcademicYearService:
             ay.refresh_from_db()
             assert ay.status == AcademicYearStatus.ARCHIVED
             assert ay.is_active is False
+            assert AuditEvent.all_objects.filter(
+                institution=institution_school, action_code="academic_year.archived"
+            ).exists()
 
 
 @pytest.mark.django_db
@@ -99,6 +112,12 @@ class TestAcademicClassService:
             AcademicClassService.archive_class(cls, actor_user=head_teacher)
             cls.refresh_from_db()
             assert cls.is_active is False
+            assert AuditEvent.all_objects.filter(
+                institution=institution_school, action_code="academic_class.created"
+            ).exists()
+            assert AuditEvent.all_objects.filter(
+                institution=institution_school, action_code="academic_class.archived"
+            ).exists()
 
     def test_create_coaching_batch(self, institution_coaching, coaching_director):
         with tenant_context(institution_coaching.id):
@@ -129,6 +148,9 @@ class TestHolidayService:
             assert HolidayService.is_holiday(institution_school, datetime.date(2026, 4, 5)) is True
             assert HolidayService.is_holiday(institution_school, datetime.date(2026, 4, 7)) is True
             assert HolidayService.is_holiday(institution_school, datetime.date(2026, 4, 8)) is False
+            assert AuditEvent.all_objects.filter(
+                institution=institution_school, action_code="holiday.created"
+            ).exists()
 
 
 @pytest.mark.django_db
@@ -159,6 +181,9 @@ class TestEnrollmentService:
             assert enr.academic_year == ay
             assert enr.roll_number == "01"
             assert enr.status == EnrollmentStatus.ACTIVE
+            assert AuditEvent.all_objects.filter(
+                institution=institution_school, action_code="enrollment.created"
+            ).exists()
 
     def test_enroll_student_requires_active_student_membership(
         self, institution_school, head_teacher, teacher
@@ -340,3 +365,6 @@ class TestEnrollmentService:
             assert withdrawn.status == EnrollmentStatus.WITHDRAWN
             assert withdrawn.end_date == datetime.date(2026, 6, 30)
             assert "Family relocated" in withdrawn.remarks
+            assert AuditEvent.all_objects.filter(
+                institution=institution_school, action_code="enrollment.withdrawn"
+            ).exists()

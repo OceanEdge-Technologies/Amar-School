@@ -163,3 +163,66 @@ As mandated by D06 Section 16, D08 Section 9, and D11 Risk Register:
 - **Audit Retention Duration:** The retention period for audit logs is an **OPEN** policy decision.
 - **Decision Deferred:** In Release One, no automated purging, table truncation, or deletion background tasks are implemented. All audit records remain strictly append-only.
 - **Future Policy Gate:** When regulatory, legal, or storage constraints require a retention horizon (e.g. 1 year, 3 years, 7 years), an approved ADR and dedicated migration/retention worker must be established.
+
+---
+
+## 8. Release One Event Catalogue (M5.20, OCE-56)
+
+The cross-module catalogue lives in `backend/apps/common/audit/catalogue.py` as
+documentation-as-code. It does not create a second audit store; every entry is
+persisted through `record_audit_event`.
+
+### 8.1 Modules and coverage
+
+| Module | Representative actions |
+| :--- | :--- |
+| `identity` | `auth.login.*`, `auth.token.*`, `auth.sessions.all_revoked`, `authz.permission_denied`, `otp.*`, `user.*`, `membership.*` |
+| `academic` | `academic_year.*`, `academic_class.*`, `holiday.created`, `enrollment.*` |
+| `students` | `student.create/update/archive/imported`, `guardian.*`, `student_guardian.*` |
+| `teachers` | `teacher.create/update/deactivate/reactivate/imported`, `teacher.subject.*`, `subject.*` |
+| `attendance` | `attendance.bulk_recorded`, `attendance.corrected`, `attendance.period.*` |
+| `exams_results` | `exam_type.*`, `exam.created/updated/marks_saved/submitted/approved/rejected`, `result.published` |
+| `leave` | `leave.submitted/approved/rejected/withdrawn` (overrides are recorded as a decision with `is_override`) |
+| `notes_documents` | `note.*`, `student_document.*`, `file.*` |
+| `feedback_observations` | `feedback.submitted/moderated`, `observation.created/responded` |
+| `timetable` | `timetable.created/updated/deleted` |
+| `subscriptions` | `subscription.plan.*`, `subscription.entitlement.updated`, `subscription.assignment.*` |
+| `reports` | `report.monthly_viewed` |
+| `communications` | `sms.*`, `notification.*`, `task.dead_letter`, `task.retried` |
+
+### 8.2 Payload and privacy contract
+
+- Every event carries institution (or explicit platform scope), actor user and
+  membership when available, action code, entity type/id, timestamp, request id,
+  source, and sanitized `before_data` / `after_data` / `metadata`.
+- `record_audit_event` recursively redacts credential keys (PIN, OTP, password,
+  token, secret, authorization, cookies, keys) before persistence.
+- Restricted document access records `student_document.viewed` with
+  `metadata.access` set to `metadata` or `download`. Filenames, descriptions,
+  storage keys and file bytes are never included.
+- SMS and notification events carry delivery status and counts, not message
+  bodies or provider credentials.
+- The catalogue marks envelope-level sensitive modules so future readers and
+  tests can preserve the same minimization rules.
+
+### 8.3 Immutability and access
+
+Immutability, tenant isolation and `AUDIT_VIEW` authorization are unchanged from
+sections 3-6. Audit access itself is not separately audited in Release One;
+that would require a new policy decision.
+
+### 8.4 Retention and unresolved questions
+
+- **Retention duration remains OPEN** (OQ-PERM-007, SEC-OQ-010, DB-OQ-019).
+  No automatic purge or truncation is implemented.
+- **Reserved helper events:** `leave.student.override`,
+  `student_document.deleted`, and `authz.permission_denied` helpers remain
+  catalogued for compatibility. Active leave overrides are recorded as
+  `leave.approved`/`leave.rejected` with `is_override`; active document
+  deletions use `student_document.delete`.
+- **Open questions:** whether document list views should be audited, whether
+  audit-log reads should themselves emit events, and whether platform-level
+  identity events need a separate query surface. These require owner approval.
+- **AI usage:** only the development preview endpoint exists today. Production
+  AI tool usage is not catalogued until OCE-54 selects a provider and an
+  approved usage policy.

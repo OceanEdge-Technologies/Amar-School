@@ -36,6 +36,17 @@ class TestAttendancePeriods:
         )
         assert response.status_code == status.HTTP_201_CREATED
         assert response.json()["name"] == "Period 3"
+        assert AuditEvent.all_objects.filter(action_code="attendance.period.created").exists()
+
+        period_id = response.json()["id"]
+        updated = head_client.patch(
+            f"/api/v1/attendance/periods/{period_id}/",
+            data={"name": "Period 3 Updated"},
+            format="json",
+        )
+        assert updated.status_code == status.HTTP_200_OK
+        assert updated.json()["name"] == "Period 3 Updated"
+        assert AuditEvent.all_objects.filter(action_code="attendance.period.updated").exists()
 
     def test_teacher_cannot_create_period(self, teacher_client):
         response = teacher_client.post(

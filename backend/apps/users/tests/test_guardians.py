@@ -17,6 +17,7 @@ from django.core.exceptions import ValidationError
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from apps.common.audit.models import AuditEvent
 from apps.institutions.models import Institution, InstitutionType
 from apps.users.models import (
     GuardianRelationship,
@@ -698,10 +699,12 @@ class TestGuardianAuditLogging:
             actor=head_teacher_a,
         )
         assert any("Guardian created" in str(call) for call in mock_info.call_args_list)
+        assert AuditEvent.all_objects.filter(action_code="guardian.created").exists()
 
         # Update
         update_guardian(guardian, actor=head_teacher_a, name="Audited Guardian Updated")
         assert any("Guardian updated" in str(call) for call in mock_info.call_args_list)
+        assert AuditEvent.all_objects.filter(action_code="guardian.updated").exists()
 
         # Link
         link_student_guardian(
@@ -711,6 +714,7 @@ class TestGuardianAuditLogging:
             actor=head_teacher_a,
         )
         assert any("Student guardian linked" in str(call) for call in mock_info.call_args_list)
+        assert AuditEvent.all_objects.filter(action_code="student_guardian.linked").exists()
 
         # Unlink
         unlink_student_guardian(
@@ -720,7 +724,9 @@ class TestGuardianAuditLogging:
             actor=head_teacher_a,
         )
         assert any("Student guardian unlinked" in str(call) for call in mock_info.call_args_list)
+        assert AuditEvent.all_objects.filter(action_code="student_guardian.unlinked").exists()
 
         # Delete
         delete_guardian(guardian, actor=head_teacher_a)
         assert any("Guardian deleted" in str(call) for call in mock_info.call_args_list)
+        assert AuditEvent.all_objects.filter(action_code="guardian.deleted").exists()

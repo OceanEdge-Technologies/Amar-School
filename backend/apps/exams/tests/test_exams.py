@@ -44,6 +44,14 @@ class TestExamTypes:
         assert response.status_code == status.HTTP_201_CREATED
         assert AuditEvent.all_objects.filter(action_code="exam_type.created").exists()
 
+        updated = head_client.patch(
+            f"/api/v1/exam-types/{response.json()['id']}/",
+            data={"name": "Final Updated"},
+            format="json",
+        )
+        assert updated.status_code == status.HTTP_200_OK
+        assert AuditEvent.all_objects.filter(action_code="exam_type.updated").exists()
+
     def test_teacher_cannot_create_exam_type(self, teacher_client):
         response = teacher_client.post("/api/v1/exam-types/", data={"name": "Quiz"}, format="json")
         assert response.status_code == status.HTTP_403_FORBIDDEN

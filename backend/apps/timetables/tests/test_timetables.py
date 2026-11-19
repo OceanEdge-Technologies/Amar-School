@@ -115,6 +115,7 @@ class TestTimetableManagement:
         )
         assert updated.status_code == status.HTTP_200_OK
         assert updated.json()["weekday"] == 2
+        assert AuditEvent.all_objects.filter(action_code="timetable.updated").exists()
 
         deleted = head_client.delete(f"/api/v1/timetables/{created['id']}/")
         assert deleted.status_code == status.HTTP_204_NO_CONTENT

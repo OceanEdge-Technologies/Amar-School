@@ -106,7 +106,7 @@ class TestDocumentReadAndDownload:
         return client.post("/api/v1/documents/", data=_payload(student), format="multipart").json()
 
     def test_staff_can_list_and_download(
-        self, head_client, staff_client, student_profile, media_root
+        self, head_client, staff_client, authorized_staff, student_profile, media_root
     ):
         created = self._create(head_client, student_profile)
 
@@ -114,9 +114,20 @@ class TestDocumentReadAndDownload:
         assert listed.status_code == status.HTTP_200_OK
         assert listed.json()["count"] == 1
 
+        detail = staff_client.get(f"/api/v1/documents/{created['id']}/")
+        assert detail.status_code == status.HTTP_200_OK
+
         download = staff_client.get(f"/api/v1/documents/{created['id']}/download/")
         assert download.status_code == status.HTTP_200_OK
         assert download.json()["download_url"]
+
+        viewed = AuditEvent.all_objects.filter(
+            action_code="student_document.viewed", entity_id=created["id"]
+        )
+        assert viewed.filter(metadata__access="metadata").exists()
+        assert viewed.filter(metadata__access="download").exists()
+        assert viewed.first().actor_user_id == authorized_staff.id
+        assert viewed.first().institution_id == student_profile.institution_id
 
     def test_teacher_cannot_list(self, teacher_client):
         assert teacher_client.get("/api/v1/documents/").status_code == status.HTTP_403_FORBIDDEN

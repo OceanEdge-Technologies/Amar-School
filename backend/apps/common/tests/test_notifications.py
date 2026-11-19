@@ -19,6 +19,7 @@ from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.common.audit.models import AuditEvent
 from apps.common.notifications.mock import (
     MockEmailProvider,
     MockPushProvider,
@@ -150,6 +151,12 @@ class NotificationServiceTests(APITestCase):
         )
         self.assertEqual(device.id, device2.id)
         self.assertTrue(device2.is_active)
+        self.assertTrue(
+            AuditEvent.all_objects.filter(action_code="notification.device_registered").exists()
+        )
+        self.assertTrue(
+            AuditEvent.all_objects.filter(action_code="notification.device_deactivated").exists()
+        )
 
     def test_deactivate_non_existent_token_returns_false(self):
         """Deactivating an unregistered token returns False."""
@@ -267,6 +274,12 @@ class NotificationServiceTests(APITestCase):
         # Teacher: IN_APP (DELIVERED), EMAIL (DELIVERED), PUSH (DELIVERED) -> 3
         # Total = 6
         self.assertEqual(len(deliveries), 6)
+        self.assertTrue(
+            AuditEvent.all_objects.filter(
+                action_code="notification.fan_out_dispatched",
+                institution=self.institution,
+            ).exists()
+        )
 
         # Verify Student In-App
         student_in_app = InAppNotification.objects.filter(recipient=self.student_user).first()
