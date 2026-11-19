@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.4 / OCE-40)  
+**Current Milestone:** Milestone 5 — Core Features (M5.5 / OCE-41)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -92,6 +92,7 @@
 | **D67**     | OCE-47       | Class Note Domain, Academic Scope, and Author/Leadership Permissions                                          | Approved               | 2026-11-19    |
 | **D68**     | OCE-48       | Restricted Student Document Metadata, School Scope and Access Matrix                                         | Approved               | 2026-11-19    |
 | **D69**     | OCE-40       | Period-Wise Attendance Model, Correction History and Permission Boundary                                     | Approved               | 2026-11-19    |
+| **D70**     | OCE-41       | Exam Setup Scope, Draft Lifecycle and Exam Permission Boundary                                               | Approved               | 2026-11-19    |
 
 ---
 
@@ -985,3 +986,16 @@
   - **APIs:** `/attendance/`, `/attendance/bulk/`, `/attendance/{id}/`, `/attendance/periods/`, `/attendance/summary/`, `/students/{id}/attendance-summary/` plus institution mirrors.
   - **Audit/events:** `attendance.bulk_recorded`, `attendance.corrected`, `attendance.period.created|updated`, plus `attendance_events` history.
 - **Consequences:** Attendance is usable before OCE-46/OCE-57 without inventing SMS or timetable behaviour. Teacher assignment scoping and approved-leave source linkage are explicit follow-ups. M5.19 can consume attendance states/events without provider logic here.
+
+### D70 & OCE-41: Exam Setup Scope, Draft Lifecycle and Exam Permission Boundary
+
+- **Context:** OCE-41 covers exam/assessment setup and scheduling metadata; marks entry, approval and publication belong to OCE-42. D06 §7 defines `exam_types` and `exams` with a status field and marks/approval tables. D04 leaves Head Teacher exam creation/editing OPEN, and D05 requires institution-configured exam types and approval requirements. The prior frontend fixture simulated marks, Bangladesh letter grades and publication, which are outside OCE-41 and include unapproved grading rules.
+- **Decision:**
+  - **New tenant-scoped `apps.exams`** with `ExamType` (name, `requires_head_teacher_approval`, active) and `Exam` (academic year, exam type, class, subject, title, date, maximum marks, creator membership, status) per D06 §7.1–7.2. No marks, approvals or publication models in OCE-41.
+  - **Draft-only lifecycle:** OCE-41 creates and edits `DRAFT` exams. `SUBMITTED`/`APPROVED`/`REJECTED`/`PUBLISHED` remain reserved for OCE-42; no transition endpoints are exposed.
+  - **Validation:** class/year/subject/type tenant integrity; class academic year must match; exam date must fall inside the academic year; maximum marks, when supplied, must be positive; duplicate definitions are rejected. No clamping or grade calculation.
+  - **Permissions:** Teachers and Coaching Directors create exams; Head Teacher gains `EXAM_CREATE` to resolve the D04 OPEN for oversight and editing. Exam types are configured by Head Teacher/Coaching Director (`EXAM_CONFIG` granted to Coaching Director for coaching institutions). Teachers see only exams they created; leadership sees all. Students are denied setup access.
+  - **APIs:** `/exam-types/`, `/exam-types/{id}/`, `/exams/`, `/exams/{id}/` plus institution mirrors, with filters and pagination.
+  - **Audit:** `exam_type.created|updated`, `exam.created|updated`.
+  - **Frontend:** exam setup workspace only; fixture marks/grades/publication removed. Students see a results-coming-soon notice until OCE-42.
+- **Consequences:** OCE-42 can reference stable exam IDs, exam types and approval flags without schema rework. Grading, GPA, marks ranges and publication policy remain explicitly unresolved for OCE-42. Teacher scope is creator-based until class/period assignment data (OCE-57) exists.

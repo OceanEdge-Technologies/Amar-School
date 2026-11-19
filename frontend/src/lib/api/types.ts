@@ -940,3 +940,49 @@ export interface CreateAttendancePeriodPayload {
   period_number?: number | null;
   is_active?: boolean;
 }
+
+export interface ExamTypeRecord {
+  id: string;
+  name: string;
+  requires_head_teacher_approval: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExamSetupRecord {
+  id: string;
+  title: string;
+  exam_type_id: string;
+  exam_type_name: string;
+  academic_year_id: string;
+  academic_year_name: string;
+  class_id: string;
+  class_name: string;
+  subject_id: string;
+  subject_name: string;
+  exam_date: string | null;
+  maximum_marks: string | null;
+  status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'PUBLISHED';
+  created_by_id: number;
+  created_by_name: string;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateExamPayload {
+  title: string;
+  academic_year_id: string;
+  exam_type_id: string;
+  class_id: string;
+  subject_id: string;
+  exam_date?: string | null;
+  maximum_marks?: string | null;
+}
+
+export interface CreateExamTypePayload {
+  name: string;
+  requires_head_teacher_approval?: boolean;
+  is_active?: boolean;
+}

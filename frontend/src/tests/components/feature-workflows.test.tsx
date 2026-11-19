@@ -21,6 +21,49 @@ import {
   FeaturesShowcase,
 } from '@/components/features';
 
+vi.mock('@/lib/api/exam-service', () => ({
+  examService: {
+    getExams: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'exam-1',
+          title: 'অর্ধবার্ষিক গণিত পরীক্ষা',
+          exam_type_id: 'type-1',
+          exam_type_name: 'অর্ধবার্ষিক',
+          academic_year_id: 'year-1',
+          academic_year_name: '2026',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          subject_id: 'subject-1',
+          subject_name: 'সাধারণ গণিত',
+          exam_date: '2026-06-15',
+          maximum_marks: '100.00',
+          status: 'DRAFT',
+          created_by_id: 11,
+          created_by_name: 'শিক্ষক',
+          published_at: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+    getExamTypes: vi.fn().mockResolvedValue([
+      {
+        id: 'type-1',
+        name: 'অর্ধবার্ষিক',
+        requires_head_teacher_approval: true,
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+    createExam: vi.fn(),
+    updateExam: vi.fn(),
+    createExamType: vi.fn(),
+  },
+}));
+
 vi.mock('@/lib/api/attendance-service', () => ({
   attendanceService: {
     getPeriods: vi.fn().mockResolvedValue([
@@ -130,6 +173,17 @@ vi.mock('@/lib/api/academic-service', () => ({
       .mockResolvedValue([
         { id: 'class-1', name: '১০ম শ্রেণি (ক শাখা)', academic_year: 'year-1', is_active: true },
       ]),
+    getAcademicYears: vi.fn().mockResolvedValue([
+      {
+        id: 'year-1',
+        name: '2026',
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
     getEnrollments: vi.fn().mockResolvedValue([]),
   },
 }));
@@ -457,33 +511,27 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
     });
   });
 
-  describe('ExamsWorkflow (PERM-T009)', () => {
-    it('enters marks and calculates letter grade live', () => {
+  describe('ExamsWorkflow (setup only)', () => {
+    it('renders the live exam setup list and draft badge', async () => {
       renderWithProviders(<ExamsWorkflow />);
 
-      const marksButtons = screen.getAllByText('নম্বর প্রদান');
-      fireEvent.click(marksButtons[0]);
-
-      expect(screen.getByText(/প্রাপ্ত নম্বর ইনপুট দিন/)).toBeInTheDocument();
-      fireEvent.click(screen.getByText('খসড়া সংরক্ষণ ও অনুমোদন পাঠান'));
-
+      expect(await screen.findByText('অর্ধবার্ষিক গণিত পরীক্ষা')).toBeInTheDocument();
+      expect(screen.getByText('DRAFT')).toBeInTheDocument();
       expect(
-        screen.getByText(
-          /নম্বর খসড়া সংরক্ষিত হয়েছে। প্রধান শিক্ষকের চূড়ান্ত অনুমোদনের অপেক্ষায় পাঠানো হয়েছে/,
-        ),
+        screen.getByText(/নম্বর এন্ট্রি, অনুমোদন ও ফলাফল প্রকাশ OCE-42-এ যোগ হবে/),
       ).toBeInTheDocument();
     });
 
-    it('permits Head Teacher to publish results per PERM-T009 gate', () => {
-      renderWithProviders(<ExamsWorkflow />, { initialRole: 'HEAD_TEACHER' });
+    it('opens the exam type configuration for leadership only', async () => {
+      const teacherView = renderWithProviders(<ExamsWorkflow />, { initialRole: 'TEACHER' });
+      await screen.findByText('অর্ধবার্ষিক গণিত পরীক্ষা');
+      expect(teacherView.queryByRole('button', { name: 'পরীক্ষার ধরন' })).not.toBeInTheDocument();
+      teacherView.unmount();
 
-      const publishBtn = screen.getByText('অনুমোদন ও প্রকাশ');
-      fireEvent.click(publishBtn);
-
-      expect(screen.getByText('চূড়ান্ত ফলাফল প্রকাশের অনুমোদন')).toBeInTheDocument();
-      fireEvent.click(screen.getByText('প্রকাশ নিশ্চিত করুন'));
-
-      expect(screen.getByText(/ফলাফল সফলভাবে প্রকাশিত হয়েছে/)).toBeInTheDocument();
+      const headView = renderWithProviders(<ExamsWorkflow />, { initialRole: 'HEAD_TEACHER' });
+      await headView.findByText('অর্ধবার্ষিক গণিত পরীক্ষা');
+      fireEvent.click(headView.getByRole('button', { name: 'পরীক্ষার ধরন' }));
+      expect(headView.getByText('পরীক্ষার ধরন কনফিগারেশন')).toBeInTheDocument();
     });
   });
 

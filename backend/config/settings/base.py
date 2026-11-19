@@ -53,6 +53,7 @@ LOCAL_APPS = [
     "apps.notes.apps.NotesConfig",
     "apps.documents.apps.DocumentsConfig",
     "apps.attendance.apps.AttendanceConfig",
+    "apps.exams.apps.ExamsConfig",
 ]
 
 AUTH_USER_MODEL = "users.User"

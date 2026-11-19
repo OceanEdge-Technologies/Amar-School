@@ -201,6 +201,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.ATTENDANCE_RECORD,  # Record/correct attendance with oversight (D69)
         PermissionKey.LEAVE_STUDENT_DECIDE,  # Head Teacher override / decision
         PermissionKey.LEAVE_TEACHER_DECIDE,  # Teacher leave decision (excluding own)
+        PermissionKey.EXAM_CREATE,  # Create/view exams with oversight (D70)
         PermissionKey.EXAM_CONFIG,  # Configure exam types & approval rules
         PermissionKey.EXAM_APPROVAL_DECIDE,  # Approve or reject exam results
         PermissionKey.RESULT_PUBLISH,  # Direct school-wide result publication
@@ -241,6 +242,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.RESULT_VIEW_PUBLISHED,  # View published results
         PermissionKey.NOTE_CREATE,  # Create coaching notes
         PermissionKey.NOTE_VIEW,  # View coaching notes
+        PermissionKey.EXAM_CONFIG,  # Configure coaching exam types (D70)
         PermissionKey.AI_TOOLS_USE,  # Premium plan entitlement required
         PermissionKey.MEMBERSHIP_MANAGE,  # Manage coaching center memberships
         PermissionKey.GUARDIAN_VIEW,  # Coaching-wide guardian contacts view
