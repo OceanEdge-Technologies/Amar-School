@@ -26,6 +26,9 @@ class TestUserAndMembershipAPI:
         self.admin = User.objects.create_user(
             phone_number="01711223399", pin="5829", name="Head Teacher"
         )
+        self.staff = User.objects.create_superuser(
+            phone_number="01711223000", pin="5829", name="Platform Staff"
+        )
         add_institution_membership(
             user=self.admin,
             institution=self.inst,
@@ -34,7 +37,11 @@ class TestUserAndMembershipAPI:
             is_primary=True,
         )
 
+    def _authenticate(self, user):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_access_token(user)}")
+
     def test_list_users(self):
+        self._authenticate(self.staff)
         response = self.client.get("/api/v1/users/")
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
@@ -42,6 +49,7 @@ class TestUserAndMembershipAPI:
         assert any(item["phone_number"] == "+8801711223344" for item in data)
 
     def test_filter_users_by_phone(self):
+        self._authenticate(self.staff)
         response = self.client.get("/api/v1/users/?phone=01711223344")
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
@@ -49,6 +57,7 @@ class TestUserAndMembershipAPI:
         assert data[0]["name"] == "Ayesha Siddiqua"
 
     def test_register_user_api(self):
+        self._authenticate(self.staff)
         payload = {
             "phone_number": "01811334455",
             "pin": "6821",
@@ -63,6 +72,7 @@ class TestUserAndMembershipAPI:
         assert "pin" not in data
 
     def test_register_duplicate_phone_fails(self):
+        self._authenticate(self.staff)
         payload = {
             "phone_number": "01711223344",
             "pin": "6821",
@@ -71,19 +81,21 @@ class TestUserAndMembershipAPI:
         response = self.client.post("/api/v1/users/", payload, format="json")
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
-    def test_get_user_detail(self):
+    def test_user_detail_api(self):
+        self._authenticate(self.user)
         response = self.client.get(f"/api/v1/users/{self.user.id}/")
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data["phone_number"] == "+8801711223344"
 
-    def test_patch_user(self):
-        payload = {"name": "Ayesha S. Updated", "status": "SUSPENDED"}
+    def test_update_user_api(self):
+        self._authenticate(self.user)
+        payload = {"name": "Ayesha S. Updated"}
         response = self.client.patch(f"/api/v1/users/{self.user.id}/", payload, format="json")
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data["name"] == "Ayesha S. Updated"
-        assert data["status"] == "SUSPENDED"
+        assert data["status"] == "ACTIVE"
 
     def test_change_pin_api(self):
         payload = {"old_pin": "5829", "new_pin": "9182"}
