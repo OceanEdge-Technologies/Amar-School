@@ -202,9 +202,43 @@ class ReportService:
         active_year = AcademicYear.all_objects.filter(
             institution=institution, is_active=True
         ).first()
-        enrollments = Enrollment.all_objects.filter(
-            institution=institution, status=EnrollmentStatus.ACTIVE
-        ).select_related("student", "class_grade")
+        enrollments = (
+            Enrollment.all_objects.filter(institution=institution, status=EnrollmentStatus.ACTIVE)
+            .select_related("student", "class_grade")
+            .annotate(
+                recorded_periods=Count(
+                    "attendance_records",
+                    filter=Q(
+                        attendance_records__institution=institution,
+                        attendance_records__attendance_date__range=(start, end),
+                    ),
+                ),
+                present_count=Count(
+                    "attendance_records",
+                    filter=Q(
+                        attendance_records__institution=institution,
+                        attendance_records__attendance_date__range=(start, end),
+                        attendance_records__status=AttendanceStatus.PRESENT,
+                    ),
+                ),
+                absent_count=Count(
+                    "attendance_records",
+                    filter=Q(
+                        attendance_records__institution=institution,
+                        attendance_records__attendance_date__range=(start, end),
+                        attendance_records__status=AttendanceStatus.ABSENT,
+                    ),
+                ),
+                approved_leave_count=Count(
+                    "attendance_records",
+                    filter=Q(
+                        attendance_records__institution=institution,
+                        attendance_records__attendance_date__range=(start, end),
+                        attendance_records__status=AttendanceStatus.APPROVED_LEAVE,
+                    ),
+                ),
+            )
+        )
         if active_year:
             enrollments = enrollments.filter(academic_year=active_year)
         if class_id:
@@ -219,18 +253,6 @@ class ReportService:
 
         rows = []
         for enrollment in enrollments:
-            records = AttendanceRecord.all_objects.filter(
-                institution=institution,
-                enrollment=enrollment,
-                attendance_date__gte=start,
-                attendance_date__lte=end,
-            )
-            counts = records.aggregate(
-                present=Count("id", filter=Q(status=AttendanceStatus.PRESENT)),
-                absent=Count("id", filter=Q(status=AttendanceStatus.ABSENT)),
-                approved_leave=Count("id", filter=Q(status=AttendanceStatus.APPROVED_LEAVE)),
-                total=Count("id"),
-            )
             profile = profiles.get(enrollment.student_id)
             rows.append(
                 {
@@ -240,11 +262,13 @@ class ReportService:
                     "student_name": profile.display_name if profile else enrollment.student.name,
                     "class_name": enrollment.class_grade.name,
                     "month": start.strftime("%Y-%m"),
-                    "recorded_periods": counts["total"],
-                    "present": counts["present"],
-                    "absent": counts["absent"],
-                    "approved_leave": counts["approved_leave"],
-                    "attendance_percentage": _percentage(counts["present"], counts["total"]),
+                    "recorded_periods": enrollment.recorded_periods,
+                    "present": enrollment.present_count,
+                    "absent": enrollment.absent_count,
+                    "approved_leave": enrollment.approved_leave_count,
+                    "attendance_percentage": _percentage(
+                        enrollment.present_count, enrollment.recorded_periods
+                    ),
                 }
             )
         return {
