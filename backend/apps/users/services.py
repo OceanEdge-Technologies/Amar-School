@@ -66,6 +66,7 @@ from .models import (
     UserRole,
     UserStatus,
 )
+from .permissions import ALLOWED_INSTITUTION_ROLES
 from .tokens import (
     create_access_token,
     create_refresh_token,
@@ -152,6 +153,59 @@ def update_account_status(user: User, new_status: str, actor: Any | None = None)
     return user
 
 
+LEADERSHIP_MEMBERSHIP_ROLES = (UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR)
+MEMBERSHIP_MANAGER_ROLES = (
+    UserRole.HEAD_TEACHER,
+    UserRole.COACHING_DIRECTOR,
+    UserRole.AUTHORIZED_STAFF,
+)
+
+
+def validate_membership_role_assignment(
+    *,
+    institution: Institution,
+    role: str,
+    target_user: User | None = None,
+    actor: Any | None = None,
+) -> None:
+    """Validate institution-type and actor authority for a membership role grant.
+
+    Trusted internal callers may omit ``actor`` for seeding/registration flows. Any
+    authenticated API caller must pass the acting user; leadership grants are then
+    limited to leadership actors and self-elevation is denied.
+    """
+    allowed_roles = ALLOWED_INSTITUTION_ROLES.get(institution.institution_type, set())
+    if role not in allowed_roles:
+        raise ValidationError(
+            {
+                "role": _(
+                    f"Role '{role}' is not permitted for a {institution.institution_type} institution."
+                )
+            }
+        )
+
+    if actor is None or not getattr(actor, "is_authenticated", False):
+        return
+    if getattr(actor, "is_superuser", False):
+        return
+
+    actor_membership = InstitutionMembership.all_objects.filter(
+        user=actor,
+        institution=institution,
+        status=MembershipStatus.ACTIVE,
+    ).first()
+    if not actor_membership or actor_membership.role not in MEMBERSHIP_MANAGER_ROLES:
+        raise PermissionDenied(
+            _("You are not authorized to manage memberships in this institution.")
+        )
+
+    if role in LEADERSHIP_MEMBERSHIP_ROLES:
+        if actor_membership.role not in LEADERSHIP_MEMBERSHIP_ROLES:
+            raise PermissionDenied(_("Only institutional leadership may grant a leadership role."))
+        if target_user is not None and int(target_user.id) == int(actor.id):
+            raise PermissionDenied(_("You cannot change your own leadership membership."))
+
+
 @transaction.atomic
 def add_institution_membership(
     user: User,
@@ -167,6 +221,13 @@ def add_institution_membership(
 
     if status not in MembershipStatus.values:
         raise ValidationError(_(f"Invalid membership status: {status}"))
+
+    validate_membership_role_assignment(
+        institution=institution,
+        role=role,
+        target_user=user,
+        actor=actor,
+    )
 
     with tenant_context(institution.id):
         existing = InstitutionMembership.objects.filter(
@@ -200,6 +261,9 @@ def update_membership_status(
     """Transition membership status (ACTIVE, SUSPENDED, INACTIVE)."""
     if new_status not in MembershipStatus.values:
         raise ValidationError(_(f"Invalid membership status: {new_status}"))
+
+    if actor is not None:
+        check_can_manage_memberships(actor, membership.institution)
 
     old_status = membership.status
     if old_status == new_status:

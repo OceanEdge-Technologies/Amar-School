@@ -275,7 +275,9 @@ class TestTenantMiddlewareIntegration:
 
         url = f"/api/v1/institutions/{institution_a.id}/memberships/"
         response = api_client.get(url, HTTP_X_INSTITUTION_ID=str(institution_a.id))
-        assert response.status_code == status.HTTP_200_OK
+        # Membership administration requires MEMBERSHIP_MANAGE; a TEACHER is authenticated
+        # and tenant-scoped but not authorized to list the membership directory.
+        assert response.status_code == status.HTTP_403_FORBIDDEN
 
     def test_tenant_middleware_blocks_cross_tenant_access_with_403(
         self, api_client, user_in_b_only, institution_a

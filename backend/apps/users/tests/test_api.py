@@ -6,8 +6,12 @@ from rest_framework.test import APIClient
 
 from apps.institutions.models import Institution
 from apps.users.models import (
+    MembershipStatus,
     User,
+    UserRole,
 )
+from apps.users.services import add_institution_membership
+from apps.users.tokens import create_access_token
 
 
 @pytest.mark.django_db
@@ -19,13 +23,23 @@ class TestUserAndMembershipAPI:
         self.user = User.objects.create_user(
             phone_number="01711223344", pin="5829", name="Ayesha Siddiqua"
         )
+        self.admin = User.objects.create_user(
+            phone_number="01711223399", pin="5829", name="Head Teacher"
+        )
+        add_institution_membership(
+            user=self.admin,
+            institution=self.inst,
+            role=UserRole.HEAD_TEACHER,
+            status=MembershipStatus.ACTIVE,
+            is_primary=True,
+        )
 
     def test_list_users(self):
         response = self.client.get("/api/v1/users/")
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert len(data) >= 1
-        assert data[0]["phone_number"] == "+8801711223344"
+        assert any(item["phone_number"] == "+8801711223344" for item in data)
 
     def test_filter_users_by_phone(self):
         response = self.client.get("/api/v1/users/?phone=01711223344")
@@ -93,6 +107,8 @@ class TestUserAndMembershipAPI:
         assert response.json()["message"] == "PIN reset successfully."
 
     def test_membership_list_and_create_api(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {create_access_token(self.admin)}")
+
         # Create membership
         create_payload = {
             "user_id": self.user.id,
@@ -115,8 +131,7 @@ class TestUserAndMembershipAPI:
         res_list = self.client.get(f"/api/v1/institutions/{self.inst.id}/memberships/")
         assert res_list.status_code == status.HTTP_200_OK
         list_data = res_list.json()
-        assert len(list_data) == 1
-        assert list_data[0]["user_phone"] == "+8801711223344"
+        assert any(item["user_phone"] == "+8801711223344" for item in list_data)
 
         # Retrieve membership detail
         res_detail = self.client.get(

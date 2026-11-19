@@ -5,6 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -202,18 +203,40 @@ class ResetPinView(APIView):
             return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class InstitutionMembershipListCreateView(APIView):
+class BaseMembershipView(APIView):
+    """Authenticated, tenant-scoped base for institution membership administration."""
+
+    permission_classes = [IsAuthenticated, HasInstitutionPermission]
+    required_permission = PermissionKey.MEMBERSHIP_MANAGE
+
+    def initial(self, request, *args, **kwargs):
+        institution_id = kwargs.get("institution_id")
+        if not institution_id:
+            raise DRFValidationError({"institution": "Institution identifier is required."})
+        if str(institution_id).isdigit():
+            request.tenant = generics.get_object_or_404(Institution, id=int(institution_id))
+        else:
+            request.tenant = generics.get_object_or_404(Institution, code=institution_id)
+        super().initial(request, *args, **kwargs)
+
+    def get_institution(self, request) -> Institution:
+        return request.tenant
+
+    def get_membership(self, request, membership_id: int) -> InstitutionMembership:
+        institution = self.get_institution(request)
+        with tenant_context(institution.id):
+            membership = generics.get_object_or_404(
+                InstitutionMembership, id=membership_id, institution=institution
+            )
+        self.check_object_permissions(request, membership)
+        return membership
+
+
+class InstitutionMembershipListCreateView(BaseMembershipView):
     """List memberships for an institution or add a user membership."""
 
-    permission_classes = [AllowAny]
-
-    def _get_institution(self, institution_id):
-        if str(institution_id).isdigit():
-            return generics.get_object_or_404(Institution, id=int(institution_id))
-        return generics.get_object_or_404(Institution, code=institution_id)
-
     def get(self, request, institution_id):
-        inst = self._get_institution(institution_id)
+        inst = self.get_institution(request)
         with tenant_context(inst.id):
             memberships = InstitutionMembership.objects.filter(institution=inst).select_related(
                 "user"
@@ -225,7 +248,7 @@ class InstitutionMembershipListCreateView(APIView):
             return Response(serializer.data, status=status.HTTP_200_OK)
 
     def post(self, request, institution_id):
-        inst = self._get_institution(institution_id)
+        inst = self.get_institution(request)
         serializer = CreateInstitutionMembershipSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -248,28 +271,15 @@ class InstitutionMembershipListCreateView(APIView):
             return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class InstitutionMembershipDetailView(APIView):
+class InstitutionMembershipDetailView(BaseMembershipView):
     """Retrieve or update an institution membership."""
 
-    permission_classes = [AllowAny]
-
-    def _get_membership(self, institution_id, id):
-        inst = (
-            generics.get_object_or_404(
-                Institution, id=int(institution_id) if str(institution_id).isdigit() else -1
-            )
-            if str(institution_id).isdigit()
-            else generics.get_object_or_404(Institution, code=institution_id)
-        )
-        with tenant_context(inst.id):
-            return generics.get_object_or_404(InstitutionMembership, id=id, institution=inst)
-
     def get(self, request, institution_id, id):
-        membership = self._get_membership(institution_id, id)
+        membership = self.get_membership(request, id)
         return Response(InstitutionMembershipSerializer(membership).data, status=status.HTTP_200_OK)
 
     def patch(self, request, institution_id, id):
-        membership = self._get_membership(institution_id, id)
+        membership = self.get_membership(request, id)
         status_val = request.data.get("status")
 
         if status_val:
@@ -393,10 +403,11 @@ class RegisterWithOTPView(APIView):
             return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class ApproveMembershipView(APIView):
+class ApproveMembershipView(BaseMembershipView):
     """Approve a pending institution membership (DEC-07)."""
 
     def post(self, request, institution_id, id):
+        self.get_membership(request, id)
         try:
             membership = approve_institution_membership(
                 membership_id=id,
@@ -412,10 +423,11 @@ class ApproveMembershipView(APIView):
             return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class RejectMembershipView(APIView):
+class RejectMembershipView(BaseMembershipView):
     """Reject a pending institution membership (DEC-07)."""
 
     def post(self, request, institution_id, id):
+        self.get_membership(request, id)
         serializer = MembershipApprovalActionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
