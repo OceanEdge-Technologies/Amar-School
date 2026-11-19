@@ -4,9 +4,10 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, status
+from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
 from rest_framework.exceptions import ValidationError as DRFValidationError
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -84,10 +85,27 @@ from .services import (
 from .validators import normalize_phone_number
 
 
-class UserListCreateView(APIView):
-    """List users or register a new user account."""
+def is_platform_staff(user) -> bool:
+    """Return True only for authenticated platform staff accounts."""
+    return bool(
+        getattr(user, "is_authenticated", False)
+        and (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+    )
 
-    permission_classes = [AllowAny]
+
+class IsPlatformStaff(BasePermission):
+    """Restrict access to platform staff (is_staff or is_superuser)."""
+
+    message = "Platform staff access required."
+
+    def has_permission(self, request, view):
+        return is_platform_staff(request.user)
+
+
+class UserListCreateView(APIView):
+    """List users or create a new user account (platform staff only)."""
+
+    permission_classes = [IsAuthenticated, IsPlatformStaff]
 
     def get(self, request):
         qs = User.objects.all()
@@ -121,7 +139,7 @@ class UserListCreateView(APIView):
 class UserDetailView(APIView):
     """Retrieve or update a user account by ID or phone number."""
 
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def _get_user(self, lookup):
         if (
@@ -136,22 +154,33 @@ class UserDetailView(APIView):
         except DjangoValidationError:
             return generics.get_object_or_404(User, id=lookup if str(lookup).isdigit() else -1)
 
+    def _get_visible_user(self, request, lookup):
+        """Resolve a target user, concealing other accounts from non-staff callers."""
+        user = self._get_user(lookup)
+        if not is_platform_staff(request.user) and request.user.pk != user.pk:
+            raise NotFound("User not found.")
+        return user
+
     def get(self, request, id_or_phone):
-        user = self._get_user(id_or_phone)
+        user = self._get_visible_user(request, id_or_phone)
         return Response(UserSerializer(user).data, status=status.HTTP_200_OK)
 
     def patch(self, request, id_or_phone):
-        user = self._get_user(id_or_phone)
+        user = self._get_visible_user(request, id_or_phone)
+
+        if "status" in request.data and not is_platform_staff(request.user):
+            raise DRFPermissionDenied("Only platform staff may change account status.")
+
         name = request.data.get("name")
         status_val = request.data.get("status")
 
         if name is not None:
-            user.name = name.strip()
+            user.name = str(name).strip()
             user.save(update_fields=["name", "updated_at"])
 
         if status_val is not None:
             try:
-                user = update_account_status(user, status_val, actor=getattr(request, "user", None))
+                user = update_account_status(user, status_val, actor=request.user)
             except DjangoValidationError as exc:
                 return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
