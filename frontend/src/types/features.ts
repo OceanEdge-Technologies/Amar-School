@@ -78,24 +78,6 @@ export interface LeaveApplicationRecord {
   decisionBy?: string;
 }
 
-export interface ClassNoteRecord {
-  id: string;
-  titleBn: string;
-  titleEn: string;
-  subjectBn: string;
-  subjectEn: string;
-  classGradeBn: string;
-  classGradeEn: string;
-  teacherNameBn: string;
-  teacherNameEn: string;
-  fileType: string;
-  fileSize: string;
-  uploadedAt: string;
-  downloadCount: number;
-  uploadedById?: number | null;
-  isStoredFile?: boolean;
-}
-
 export interface StudentDocumentRecord {
   id: string;
   studentId: string;
