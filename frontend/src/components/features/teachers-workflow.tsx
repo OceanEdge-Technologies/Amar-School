@@ -5,7 +5,7 @@ import { TeacherRecord } from '@/types/features';
 import { UserRole } from '@/types/roles';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
-import { teacherService } from '@/lib/api/teacher-service';
+import { teacherImportService, teacherService } from '@/lib/api/teacher-service';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +30,7 @@ import { EmptyState } from '@/components/feedback/empty-state';
 import {
   Search,
   UserPlus,
+  Upload,
   Eye,
   BookOpen,
   Phone,
@@ -72,6 +73,12 @@ export function TeachersWorkflow() {
 
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherRecord | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importPreview, setImportPreview] = useState<
+    import('@/lib/api/types').TeacherImportPreview | null
+  >(null);
+  const [isImporting, setIsImporting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [addSuccessMessage, setAddSuccessMessage] = useState<string | null>(null);
@@ -311,6 +318,21 @@ export function TeachersWorkflow() {
               >
                 <RefreshCw className="h-4 w-4" />
               </Button>
+
+              {canManageTeachers && (
+                <Button
+                  variant="outline"
+                  className="h-10 gap-1.5"
+                  onClick={() => {
+                    setImportPreview(null);
+                    setImportFile(null);
+                    setIsImportOpen(true);
+                  }}
+                >
+                  <Upload className="h-4 w-4 text-sky-600" />
+                  <span>{isBn ? 'CSV আমদানি' : 'Import CSV'}</span>
+                </Button>
+              )}
 
               {canManageTeachers && (
                 <Button
@@ -729,6 +751,92 @@ export function TeachersWorkflow() {
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isImportOpen} onOpenChange={setIsImportOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{isBn ? 'শিক্ষক CSV আমদানি' : 'Teacher CSV Import'}</DialogTitle>
+            <DialogDescription>
+              {isBn
+                ? 'কলাম: name_bn, name_en, phone_number, role, employee_code, designation'
+                : 'Columns: name_bn, name_en, phone_number, role, employee_code, designation'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <Input
+              type="file"
+              accept=".csv,text/csv"
+              aria-label={isBn ? 'CSV ফাইল' : 'CSV file'}
+              onChange={(event) => {
+                setImportFile(event.target.files?.[0] ?? null);
+                setImportPreview(null);
+              }}
+            />
+            {importPreview && (
+              <div className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
+                <p className="font-semibold">
+                  {isBn
+                    ? `মোট ${importPreview.total} • বৈধ ${importPreview.valid} • ত্রুটি ${importPreview.invalid}`
+                    : `Total ${importPreview.total} • Valid ${importPreview.valid} • Invalid ${importPreview.invalid}`}
+                </p>
+                {importPreview.errors.length > 0 && (
+                  <ul className="mt-2 space-y-1 text-rose-700">
+                    {importPreview.errors.slice(0, 10).map((error) => (
+                      <li key={`${error.row}-${error.phone_number}`}>
+                        Row {error.row} ({error.phone_number || '—'}): {error.errors.join('; ')}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setIsImportOpen(false)}>
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!importFile || isImporting}
+                onClick={async () => {
+                  if (!importFile) return;
+                  setIsImporting(true);
+                  try {
+                    setImportPreview(await teacherImportService.preview(importFile));
+                  } finally {
+                    setIsImporting(false);
+                  }
+                }}
+              >
+                {isBn ? 'যাচাই করুন' : 'Validate'}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!importFile || isImporting || (importPreview?.invalid ?? 1) > 0}
+                onClick={async () => {
+                  if (!importFile) return;
+                  setIsImporting(true);
+                  try {
+                    const result = await teacherImportService.commit(importFile);
+                    setIsImportOpen(false);
+                    setImportPreview(null);
+                    setImportFile(null);
+                    setAddSuccessMessage(
+                      isBn
+                        ? `${result.created} জন শিক্ষক সফলভাবে আমদানি হয়েছে।`
+                        : `${result.created} teachers imported successfully.`,
+                    );
+                    await fetchTeachers();
+                  } finally {
+                    setIsImporting(false);
+                  }
+                }}
+              >
+                {isBn ? 'আমদানি সম্পন্ন করুন' : 'Commit import'}
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

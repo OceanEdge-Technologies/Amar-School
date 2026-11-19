@@ -10,6 +10,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,6 +22,7 @@ from apps.institutions.models import Institution
 from apps.users.models import InstitutionMembership, UserRole
 from apps.users.permissions import HasInstitutionPermission, PermissionKey, get_active_membership
 
+from .import_service import TeacherImportService
 from .models import TeacherProfile
 from .serializers import (
     SubjectAssignmentSerializer,
@@ -360,3 +362,53 @@ class TeacherSubjectDetailView(BaseTeacherView):
             ) from exc
 
         return Response({"message": "Subject unassigned successfully."}, status=status.HTTP_200_OK)
+
+
+class TeacherImportPreviewView(BaseTeacherView):
+    parser_classes = [MultiPartParser, FormParser]
+    required_permission = PermissionKey.TEACHER_RECORD_MANAGE
+
+    def post(self, request, *args, **kwargs):
+        tenant = getattr(request, "tenant", None)
+        if tenant is None:
+            raise DRFValidationError({"institution": "Active institution context is required."})
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            raise DRFValidationError({"file": "CSV file is required."})
+        try:
+            return Response(TeacherImportService.preview(tenant, uploaded))
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+
+
+class TeacherImportCommitView(BaseTeacherView):
+    parser_classes = [MultiPartParser, FormParser]
+    required_permission = PermissionKey.TEACHER_RECORD_MANAGE
+
+    def post(self, request, *args, **kwargs):
+        tenant = getattr(request, "tenant", None)
+        if tenant is None:
+            raise DRFValidationError({"institution": "Active institution context is required."})
+        membership = get_active_membership(request.user, tenant)
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            raise DRFValidationError({"file": "CSV file is required."})
+        try:
+            result = TeacherImportService.commit(
+                institution=tenant,
+                uploaded_file=uploaded,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+        return Response(
+            result,
+            status=status.HTTP_201_CREATED if not result["errors"] else status.HTTP_400_BAD_REQUEST,
+        )

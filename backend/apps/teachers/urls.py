@@ -5,6 +5,8 @@ from django.urls import path
 from .views import (
     TeacherDeactivateView,
     TeacherDetailView,
+    TeacherImportCommitView,
+    TeacherImportPreviewView,
     TeacherListCreateView,
     TeacherReactivateView,
     TeacherSubjectDetailView,
@@ -16,6 +18,16 @@ app_name = "teachers"
 urlpatterns = [
     # Header or query-scoped routes
     path("teachers/", TeacherListCreateView.as_view(), name="teacher-list-create"),
+    path(
+        "teachers/import/preview/",
+        TeacherImportPreviewView.as_view(),
+        name="teacher-import-preview",
+    ),
+    path(
+        "teachers/import/commit/",
+        TeacherImportCommitView.as_view(),
+        name="teacher-import-commit",
+    ),
     path("teachers/<uuid:id>/", TeacherDetailView.as_view(), name="teacher-detail"),
     path(
         "teachers/<uuid:id>/deactivate/",

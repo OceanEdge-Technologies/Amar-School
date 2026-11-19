@@ -1210,3 +1210,25 @@ export interface StudentImportPreview {
     class_name: string;
   }>;
 }
+
+export interface TeacherImportError {
+  row: number;
+  phone_number: string;
+  errors: string[];
+}
+
+export interface TeacherImportPreview {
+  total: number;
+  valid: number;
+  invalid: number;
+  errors: TeacherImportError[];
+  preview: Array<{
+    row: number;
+    name_bn: string;
+    name_en: string;
+    phone_number: string;
+    role: string;
+    employee_code: string;
+    designation: string;
+  }>;
+}
