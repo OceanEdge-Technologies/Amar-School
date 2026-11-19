@@ -29,6 +29,28 @@ class QuestionGenerationResult:
 
 
 @dataclass
+class ShortAnswerItem:
+    """Represents a generated short-answer question in Bangla."""
+
+    question_text: str
+    expected_answer: str
+    explanation: str
+    difficulty: str  # 'easy', 'medium', 'hard'
+
+
+@dataclass
+class ShortAnswerGenerationResult:
+    """Standardized response from AI short-answer generation."""
+
+    success: bool
+    topic: str
+    class_level: str
+    questions: list[ShortAnswerItem] = field(default_factory=list)
+    provider: str = "mock"
+    error_message: str | None = None
+
+
+@dataclass
 class NoteAnalysisResult:
     """Standardized response from AI note analysis and summarization."""
 
@@ -52,6 +74,17 @@ class BaseAIProvider(ABC):
         difficulty: str = "medium",
     ) -> QuestionGenerationResult:
         """Generate academic questions based on topic and class level in Bangla."""
+        pass
+
+    @abstractmethod
+    def generate_short_answers(
+        self,
+        topic: str,
+        class_level: str,
+        count: int = 5,
+        difficulty: str = "medium",
+    ) -> ShortAnswerGenerationResult:
+        """Generate short-answer questions based on topic and class level in Bangla."""
         pass
 
     @abstractmethod
