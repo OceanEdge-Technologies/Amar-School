@@ -96,6 +96,10 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     // M5 teacher CSV import (OCE-52)
     expect(availablePaths).toContain('/teachers/import/preview/');
     expect(availablePaths).toContain('/teachers/import/commit/');
+
+    // M5 reports (OCE-49)
+    expect(availablePaths).toContain('/reports/summary/');
+    expect(availablePaths).toContain('/reports/attendance/monthly/');
   });
 
   it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
@@ -103,7 +107,6 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
 
     const expectedDependencies: Record<string, string> = {
       MARKS_RESULTS_APPROVAL: 'OCE-42',
-      REPORTS_SUMMARY: 'OCE-49',
       SUBSCRIPTION_ENTITLEMENTS: 'OCE-50',
     };
 

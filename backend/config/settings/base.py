@@ -57,6 +57,7 @@ LOCAL_APPS = [
     "apps.leaves.apps.LeavesConfig",
     "apps.timetables.apps.TimetablesConfig",
     "apps.feedback.apps.FeedbackConfig",
+    "apps.reports.apps.ReportsConfig",
 ]
 
 AUTH_USER_MODEL = "users.User"

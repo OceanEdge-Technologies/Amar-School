@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.16 / OCE-52)  
+**Current Milestone:** Milestone 5 — Core Features (M5.13 / OCE-49)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -99,6 +99,7 @@
 | **D74**     | OCE-53       | Student Teacher-Feedback Policy and Class-Quality Observation Workflow                                      | Approved               | 2026-11-19    |
 | **D75**     | OCE-51       | Student CSV Import Columns, Validation and Atomic Commit Policy                                              | Approved               | 2026-11-19    |
 | **D76**     | OCE-52       | Teacher CSV Import Columns, Account Linking and Atomic Commit Policy                                        | Approved               | 2026-11-19    |
+| **D77**     | OCE-49       | Release One Reporting Metrics, Attendance Formula and Monthly Guardian Report Contract                      | Approved               | 2026-11-19    |
 
 ---
 
@@ -1091,3 +1092,18 @@
   - **No subject column:** teacher-subject specialisations remain managed by the existing teacher/subject APIs; CSV import does not invent a subject assignment syntax.
   - **Frontend:** teacher directory adds CSV selection, validation preview with row errors, explicit commit and refresh.
 - **Consequences:** Teacher import follows M3 identity contracts and is tenant-safe. Partial/async imports and subject-list import remain future work.
+
+### D77 & OCE-49: Release One Reporting Metrics, Attendance Formula and Monthly Guardian Report Contract
+
+- **Context:** OCE-49 must report only approved metrics. The existing frontend contained letter-grade distribution, GPA, pass rate and top-performer figures that conflict with DEC-06/D71 (marks and percentage only). D05/D07 leave attendance-report contents and the rate denominator open. The owner approved the Release One reporting policy.
+- **Decision:**
+  - **Allowed metrics:** attendance counts/rates, average published marks **percentage**, and marks-entry coverage by exam/class/subject.
+  - **Excluded:** letter grades, GPA, grade distributions, pass/fail rates, rankings/top performers, year-over-year comparisons, class/subject comparisons.
+  - **Attendance percentage:** `Present ÷ (Present + Absent + Approved Leave) × 100`, rounded half-up to 2 decimals.
+  - **Monthly guardian report fields:** student name and ID, class, reporting month, recorded periods, present, absent, approved leave, attendance percentage. Calendar month in `Asia/Dhaka`.
+  - **Event/data boundary:** OCE-49 exposes on-demand report data; M5.19 owns SMS delivery, scheduling and missing-guardian handling. No SMS logic here.
+  - **Visibility:** Head Teacher, Coaching Director and Assistant Head Teacher (via HEAD_TEACHER membership) only. No other roles.
+  - **Export:** CSV only; PDF/Excel deferred.
+  - **Generation:** on-demand API; no scheduled job.
+  - **APIs:** `/reports/summary/`, `/reports/attendance/monthly/` plus institution mirrors. Monthly report access audits `report.monthly_viewed`.
+- **Consequences:** Reports are reproducible from approved data and never invent grading. Term filters, student analytics graphs, comparisons and scheduled exports require future decisions.

@@ -96,6 +96,9 @@ class PermissionKey(StrEnum):
     # Audit Logs (M3.7, OCE-69)
     AUDIT_VIEW = "audit.view"
 
+    # Analytics & Reports (OCE-49 / D77)
+    REPORTS_VIEW = "reports.view"
+
     # Academic Structure & Operations (M5.1, OCE-37)
     ACADEMIC_YEAR_VIEW = "academic_year.view"
     ACADEMIC_YEAR_MANAGE = "academic_year.manage"
@@ -219,6 +222,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.GUARDIAN_VIEW,  # School-wide guardian contacts view
         PermissionKey.GUARDIAN_MANAGE,  # Manage school guardian contacts
         PermissionKey.AUDIT_VIEW,  # View institution audit logs (M3.7, OCE-69)
+        PermissionKey.REPORTS_VIEW,  # Institution reports/analytics (D77)
         PermissionKey.ACADEMIC_YEAR_VIEW,  # School academic years view
         PermissionKey.ACADEMIC_YEAR_MANAGE,  # School academic years management
         PermissionKey.CLASS_VIEW,  # School classes view
@@ -252,6 +256,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         PermissionKey.GUARDIAN_VIEW,  # Coaching-wide guardian contacts view
         PermissionKey.GUARDIAN_MANAGE,  # Manage coaching guardian contacts
         PermissionKey.AUDIT_VIEW,  # View coaching audit logs (M3.7, OCE-69)
+        PermissionKey.REPORTS_VIEW,  # Coaching reports/analytics (D77)
         PermissionKey.ACADEMIC_YEAR_VIEW,  # Coaching academic years view
         PermissionKey.ACADEMIC_YEAR_MANAGE,  # Coaching academic years management
         PermissionKey.CLASS_VIEW,  # Coaching batches view

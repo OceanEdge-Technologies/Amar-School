@@ -716,10 +716,18 @@ export const API_ENDPOINTS = {
   REPORTS_SUMMARY: {
     path: '/reports/summary/',
     method: 'GET',
-    status: 'PENDING_BACKEND_M5',
-    module: 'M5_PENDING',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
     linearDependency: 'OCE-49',
-    description: 'Aggregated attendance and academic grade summaries',
+    description: 'Attendance, average marks percentage and marks-coverage summaries',
+  },
+  MONTHLY_ATTENDANCE_REPORT: {
+    path: '/reports/attendance/monthly/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-49',
+    description: 'Per-student monthly attendance report data for M5.19',
   },
   SUBSCRIPTION_ENTITLEMENTS: {
     path: '/subscriptions/entitlements/',

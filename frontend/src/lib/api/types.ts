@@ -1232,3 +1232,72 @@ export interface TeacherImportPreview {
     designation: string;
   }>;
 }
+
+export interface ReportCoverageRow {
+  exam_id: string;
+  title: string;
+  class_name: string;
+  subject_name: string;
+  status: string;
+  exam_date: string | null;
+  total_students: number;
+  entered: number;
+  absent: number;
+  not_entered: number;
+  coverage_percentage: number;
+}
+
+export interface ReportMonthlyAttendanceRow {
+  year: number;
+  month: number;
+  label: string;
+  present: number;
+  absent: number;
+  approved_leave: number;
+  recorded_periods: number;
+  attendance_percentage: number;
+}
+
+export interface ReportSummaryResponse {
+  filters: {
+    academic_year_id: string | null;
+    academic_year_name: string | null;
+    class_id: string | null;
+    from: string | null;
+    to: string | null;
+  };
+  attendance: {
+    recorded_periods: number;
+    present: number;
+    absent: number;
+    approved_leave: number;
+    attendance_percentage: number;
+  };
+  results: {
+    average_marks_percentage: number | null;
+    published_marks_entries: number;
+    coverage: ReportCoverageRow[];
+  };
+  monthly_attendance: ReportMonthlyAttendanceRow[];
+}
+
+export interface MonthlyAttendanceReportRow {
+  student_profile_id: string | null;
+  student_id: string;
+  student_user_id: number;
+  student_name: string;
+  class_name: string;
+  month: string;
+  recorded_periods: number;
+  present: number;
+  absent: number;
+  approved_leave: number;
+  attendance_percentage: number;
+}
+
+export interface MonthlyAttendanceReportResponse {
+  month: string;
+  timezone: string;
+  count: number;
+  results: MonthlyAttendanceReportRow[];
+}
