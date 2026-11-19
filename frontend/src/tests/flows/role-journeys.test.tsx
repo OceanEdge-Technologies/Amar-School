@@ -16,8 +16,54 @@ import {
 } from '@/components/features';
 import { DashboardView } from '@/components/dashboard/dashboard-view';
 import type { UserRole } from '@/types/roles';
+
+vi.mock('@/lib/api/exam-service', () => ({
+  examService: {
+    getExams: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'exam-1',
+          title: 'অর্ধবার্ষিক গণিত পরীক্ষা',
+          exam_type_id: 'type-1',
+          exam_type_name: 'অর্ধবার্ষিক',
+          academic_year_id: 'year-1',
+          academic_year_name: '2026',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          subject_id: 'subject-1',
+          subject_name: 'সাধারণ গণিত',
+          exam_date: '2026-06-15',
+          maximum_marks: '100.00',
+          status: 'DRAFT',
+          created_by_id: 11,
+          created_by_name: 'শিক্ষক',
+          published_at: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+    getExamTypes: vi.fn().mockResolvedValue([
+      {
+        id: 'type-1',
+        name: 'অর্ধবার্ষিক',
+        requires_head_teacher_approval: true,
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+    createExam: vi.fn(),
+    updateExam: vi.fn(),
+    createExamType: vi.fn(),
+  },
+}));
+
 import { academicService } from '@/lib/api/academic-service';
 import { attendanceService } from '@/lib/api/attendance-service';
+import { examService } from '@/lib/api/exam-service';
+import { teacherService } from '@/lib/api/teacher-service';
 
 vi.mock('@/lib/api/student-document-service', () => ({
   studentDocumentService: {
@@ -74,25 +120,46 @@ function renderWithContext(
 
 describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
   describe('Journey 1: Head Teacher (School Admin)', () => {
-    it('enforces Head Teacher exam publication gate (PERM-T009)', () => {
+    it('configures exam types as Head Teacher and sees the setup workspace', async () => {
+      vi.spyOn(academicService, 'getClasses').mockResolvedValue([
+        {
+          id: 'class-1',
+          name: '১০ম শ্রেণি (ক শাখা)',
+          academic_year: 'year-1',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+      vi.spyOn(academicService, 'getAcademicYears').mockResolvedValue([
+        {
+          id: 'year-1',
+          name: '2026',
+          start_date: '2026-01-01',
+          end_date: '2026-12-31',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+      vi.spyOn(teacherService, 'getSubjects').mockResolvedValue({
+        count: 1,
+        results: [
+          {
+            id: 'subject-1',
+            institution_id: 1,
+            name: 'সাধারণ গণিত',
+            code: 'MATH',
+            is_active: true,
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+      });
+
       renderWithContext(<ExamsWorkflow />, 'HEAD_TEACHER');
-
-      // Head Teacher can see "অনুমোদন ও প্রকাশ" button for exams in PENDING_APPROVAL status
-      const publishButtons = screen.getAllByRole('button', { name: /অনুমোদন ও প্রকাশ/ });
-      expect(publishButtons.length).toBeGreaterThan(0);
-
-      // Click to publish
-      fireEvent.click(publishButtons[0]);
-
-      // Confirmation dialog opens
-      expect(screen.getByText('চূড়ান্ত ফলাফল প্রকাশের অনুমোদন')).toBeInTheDocument();
-
-      // Confirm publication
-      const confirmButton = screen.getByRole('button', { name: 'প্রকাশ নিশ্চিত করুন' });
-      fireEvent.click(confirmButton);
-
-      // Status successfully transitions to PUBLISHED
-      expect(screen.getByText(/ফলাফল সফলভাবে প্রকাশিত হয়েছে/)).toBeInTheDocument();
+      expect(await screen.findByText('অর্ধবার্ষিক গণিত পরীক্ষা')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'পরীক্ষার ধরন' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /প্রকাশ/ })).not.toBeInTheDocument();
     });
 
     it('enforces single active academic year policy (ADR D29)', () => {
@@ -253,16 +320,12 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
       expect(screen.getByText('উপস্থিতি রেকর্ড নিশ্চিতকরণ')).toBeInTheDocument();
     });
 
-    it('can enter exam marks but CANNOT publish results (enforces PERM-T009)', () => {
+    it('sees exam setup but no marks entry or publication controls', async () => {
       renderWithContext(<ExamsWorkflow />, 'TEACHER');
 
-      // Marks entry drawer can be opened
-      const enterMarksButtons = screen.getAllByRole('button', { name: /নম্বর প্রদান/ });
-      expect(enterMarksButtons.length).toBeGreaterThan(0);
-
-      // Publish Results button is strictly hidden for Teachers
-      const publishButtons = screen.queryAllByRole('button', { name: /অনুমোদন ও প্রকাশ/ });
-      expect(publishButtons).toHaveLength(0);
+      expect(await screen.findByText('অর্ধবার্ষিক গণিত পরীক্ষা')).toBeInTheDocument();
+      expect(screen.queryByText(/নম্বর প্রদান/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /প্রকাশ/ })).not.toBeInTheDocument();
     });
 
     it('can upload study notes and handouts', () => {

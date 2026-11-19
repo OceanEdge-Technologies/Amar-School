@@ -64,6 +64,87 @@ vi.mock('@/lib/api/attendance-service', () => ({
   },
 }));
 
+vi.mock('@/lib/api/exam-service', () => ({
+  examService: {
+    getExams: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'exam-1',
+          title: 'অর্ধবার্ষিক গণিত পরীক্ষা',
+          exam_type_id: 'type-1',
+          exam_type_name: 'অর্ধবার্ষিক',
+          academic_year_id: 'year-1',
+          academic_year_name: '2026',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          subject_id: 'subject-1',
+          subject_name: 'সাধারণ গণিত',
+          exam_date: '2026-06-15',
+          maximum_marks: '100.00',
+          status: 'DRAFT',
+          created_by_id: 11,
+          created_by_name: 'শিক্ষক',
+          published_at: null,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+    getExamTypes: vi.fn().mockResolvedValue([
+      {
+        id: 'type-1',
+        name: 'অর্ধবার্ষিক',
+        requires_head_teacher_approval: true,
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+    createExam: vi.fn().mockResolvedValue({
+      id: 'exam-2',
+      title: 'নতুন পরীক্ষা',
+      exam_type_id: 'type-1',
+      exam_type_name: 'অর্ধবার্ষিক',
+      academic_year_id: 'year-1',
+      academic_year_name: '2026',
+      class_id: 'class-1',
+      class_name: '১০ম শ্রেণি (ক শাখা)',
+      subject_id: 'subject-1',
+      subject_name: 'সাধারণ গণিত',
+      exam_date: '2026-07-01',
+      maximum_marks: '100.00',
+      status: 'DRAFT',
+      created_by_id: 11,
+      created_by_name: 'শিক্ষক',
+      published_at: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    }),
+    updateExam: vi.fn(),
+    createExamType: vi.fn(),
+  },
+}));
+
+vi.mock('@/lib/api/teacher-service', () => ({
+  teacherService: {
+    getSubjects: vi.fn().mockResolvedValue({
+      count: 1,
+      results: [
+        {
+          id: 'subject-1',
+          institution_id: 1,
+          name: 'সাধারণ গণিত',
+          code: 'MATH',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+  },
+}));
+
 vi.mock('@/lib/api/academic-service', () => ({
   academicService: {
     getClasses: vi.fn().mockResolvedValue([
@@ -73,6 +154,17 @@ vi.mock('@/lib/api/academic-service', () => ({
         academic_year: 'year-1',
         is_active: true,
         created_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+    getAcademicYears: vi.fn().mockResolvedValue([
+      {
+        id: 'year-1',
+        name: '2026',
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
       },
     ]),
     getEnrollments: vi.fn().mockResolvedValue([
@@ -231,105 +323,44 @@ describe('OCE-81: Attendance, Leave, Exams, and Results Workflow Integration', (
     });
   });
 
-  describe('ExamsWorkflow & Results Publication', () => {
-    it('calculates Bangladesh letter grade dynamically during marks entry', () => {
-      renderWithProviders(<ExamsWorkflow />, { initialRole: 'TEACHER' });
+  describe('ExamsWorkflow (Setup only)', () => {
+    it('renders live exam setup data and draft state', async () => {
+      renderWithProviders(<ExamsWorkflow />);
 
-      const marksButtons = screen.getAllByText('নম্বর প্রদান');
-      fireEvent.click(marksButtons[0]);
-
-      expect(screen.getByText(/প্রাপ্ত নম্বর ইনপুট দিন/)).toBeInTheDocument();
-
-      // Change first student's marks to 45 (should be Grade C: 40-49%)
-      const marksInputs = screen.getAllByRole('spinbutton');
-      fireEvent.change(marksInputs[0], { target: { value: '45' } });
-
-      expect(screen.getByText('C')).toBeInTheDocument();
-
-      // Change marks to 95 (should be Grade A+: >=80%)
-      fireEvent.change(marksInputs[0], { target: { value: '95' } });
-      expect(screen.getAllByText('A+').length).toBeGreaterThan(0);
-    });
-
-    it('supports saving marks as draft before submitting for approval', () => {
-      renderWithProviders(<ExamsWorkflow />, { initialRole: 'TEACHER' });
-
-      const marksButtons = screen.getAllByText('নম্বর প্রদান');
-      fireEvent.click(marksButtons[0]);
-
-      const saveDraftBtn = screen.getByText('খসড়া সংরক্ষণ');
-      fireEvent.click(saveDraftBtn);
-
+      expect(await screen.findByText('অর্ধবার্ষিক গণিত পরীক্ষা')).toBeInTheDocument();
+      expect(screen.getByText('DRAFT')).toBeInTheDocument();
       expect(
-        screen.getByText('নম্বর খসড়া হিসেবে সংরক্ষিত হয়েছে। পরবর্তীতে পুনরায় সম্পাদনা করা যাবে।'),
+        screen.getByText(/নম্বর এন্ট্রি, অনুমোদন ও ফলাফল প্রকাশ OCE-42-এ যোগ হবে/),
       ).toBeInTheDocument();
     });
 
-    it('enforces Head Teacher publication gate PERM-T009 (Teacher locked, Head Teacher active)', () => {
-      // 1. Teacher view: locked with PERM-T009 badge
-      const teacherView = renderWithProviders(<ExamsWorkflow />, { initialRole: 'TEACHER' });
-      expect(teacherView.getByText('অনুমোদনের অপেক্ষায় (PERM-T009)')).toBeInTheDocument();
-      expect(teacherView.queryByText('অনুমোদন ও প্রকাশ')).not.toBeInTheDocument();
-      teacherView.unmount();
+    it('creates a new exam through the setup service', async () => {
+      renderWithProviders(<ExamsWorkflow />);
+      await screen.findByText('অর্ধবার্ষিক গণিত পরীক্ষা');
 
-      // 2. Head Teacher view: active Approve & Publish button
-      const htView = renderWithProviders(<ExamsWorkflow />, { initialRole: 'HEAD_TEACHER' });
-      const publishBtn = htView.getByText('অনুমোদন ও প্রকাশ');
-      expect(publishBtn).toBeInTheDocument();
+      fireEvent.click(screen.getByText('নতুন পরীক্ষা'));
+      const titleInput = screen.getByLabelText('পরীক্ষার শিরোনাম');
+      fireEvent.change(titleInput, { target: { value: 'নতুন পরীক্ষা' } });
+      fireEvent.click(screen.getByText('সংরক্ষণ করুন'));
 
-      fireEvent.click(publishBtn);
-      expect(htView.getByText('চূড়ান্ত ফলাফল প্রকাশের অনুমোদন')).toBeInTheDocument();
-
-      const confirmBtn = htView.getByText('প্রকাশ নিশ্চিত করুন');
-      fireEvent.click(confirmBtn);
-
-      expect(htView.getByText(/ফলাফল সফলভাবে প্রকাশিত হয়েছে!/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByText(/নতুন পরীক্ষা সফলভাবে তৈরি হয়েছে/)).toBeInTheDocument();
+      });
     });
 
-    it('enforces student visibility gate PERM-T010 (unpublished exams hidden, personal grade view)', () => {
+    it('does not render marks entry or result publication in OCE-41', async () => {
+      renderWithProviders(<ExamsWorkflow />);
+      await screen.findByText('অর্ধবার্ষিক গণিত পরীক্ষা');
+
+      expect(screen.queryByText(/নম্বর প্রদান/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /প্রকাশ/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/গ্রেড/)).not.toBeInTheDocument();
+    });
+
+    it('shows the results-coming-soon notice to students', () => {
       renderWithProviders(<ExamsWorkflow />, { initialRole: 'STUDENT' });
-
-      // Student cannot create exams or enter marks
-      expect(screen.queryByText('নতুন পরীক্ষা তৈরি')).not.toBeInTheDocument();
-      expect(screen.queryByText('নম্বর প্রদান')).not.toBeInTheDocument();
-
-      // Unpublished exams must NOT be visible to student (PERM-T010)
-      expect(screen.queryByText('১ম সাময়িক পরীক্ষা ২০২৬ (পদার্থবিজ্ঞান)')).not.toBeInTheDocument();
-      expect(screen.queryByText('মডেল টেস্ট পরীক্ষা ২০২৬ (উচ্চতর গণিত)')).not.toBeInTheDocument();
-
-      // Published exam must be visible
-      expect(screen.getByText('১ম সাময়িক পরীক্ষা ২০২৬ (গণিত)')).toBeInTheDocument();
-
-      // Clicking View Grade opens individual result sheet (PERM-T001 / PERM-T010)
-      const viewGradeBtn = screen.getByText('ফলাফল বিবরণী');
-      fireEvent.click(viewGradeBtn);
-
-      expect(screen.getByText(/ফলাফল বিবরণী: ১ম সাময়িক পরীক্ষা ২০২৬ \(গণিত\)/)).toBeInTheDocument();
-      expect(screen.getByText('লেটার গ্রেড')).toBeInTheDocument();
-      expect(
-        screen.getByText(/এই ফলাফল প্রধান শিক্ষক কর্তৃক আনুষ্ঠানিকভাবে অনুমোদিত ও প্রকাশিত \(PERM-T009\)/),
-      ).toBeInTheDocument();
-    });
-
-    it('validates new exam dialog and preserves input on error', () => {
-      renderWithProviders(<ExamsWorkflow />, { initialRole: 'HEAD_TEACHER' });
-
-      const createBtn = screen.getByText('নতুন পরীক্ষা তৈরি');
-      fireEvent.click(createBtn);
-
-      expect(screen.getByText('নতুন পরীক্ষা শিডিউল করুন')).toBeInTheDocument();
-
-      // Submit without title
-      const saveBtn = screen.getByText('পরীক্ষা সংরক্ষণ করুন');
-      fireEvent.click(saveBtn);
-
-      expect(screen.getByText('পরীক্ষার নাম আবশ্যক।')).toBeInTheDocument();
-
-      // Type title and verify input is preserved
-      const titleInput = screen.getByPlaceholderText('যেমন: ২য় সাময়িক পরীক্ষা ২০২৬ (পদার্থবিজ্ঞান)');
-      fireEvent.change(titleInput, { target: { value: 'অর্ধবার্ষিক মূল্যায়ন ২০২৬' } });
-
-      expect(titleInput).toHaveValue('অর্ধবার্ষিক মূল্যায়ন ২০২৬');
+      expect(screen.getByText('ফলাফল শীঘ্রই আসছে')).toBeInTheDocument();
+      expect(screen.queryByText('নতুন পরীক্ষা')).not.toBeInTheDocument();
     });
   });
 });

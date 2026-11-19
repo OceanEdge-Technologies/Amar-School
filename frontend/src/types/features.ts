@@ -22,30 +22,6 @@ export interface TeacherRecord {
   joinDate: string;
 }
 
-export interface ExamRecord {
-  id: string;
-  titleBn: string;
-  titleEn: string;
-  academicYear: string;
-  classGrade: string;
-  subjectBn: string;
-  subjectEn: string;
-  totalMarks: number;
-  examDate: string;
-  status: 'SCHEDULED' | 'MARKS_PENDING' | 'PENDING_APPROVAL' | 'PUBLISHED';
-  approvalRequired: boolean;
-  isApproved: boolean;
-}
-
-export interface ExamStudentMark {
-  studentId: string;
-  studentNameBn: string;
-  rollNumber: number;
-  marksObtained: number;
-  grade: string;
-  feedback?: string;
-}
-
 export interface LeaveApplicationRecord {
   id: string;
   applicantType: 'STUDENT' | 'TEACHER';

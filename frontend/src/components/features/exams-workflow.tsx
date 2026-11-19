@@ -1,10 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import { SAMPLE_EXAMS, SAMPLE_EXAM_STUDENT_MARKS } from '@/fixtures/sample-features';
-import { ExamRecord, ExamStudentMark } from '@/types/features';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
+import { examService } from '@/lib/api/exam-service';
+import { academicService } from '@/lib/api/academic-service';
+import { teacherService } from '@/lib/api/teacher-service';
+import {
+  AcademicClassRecord,
+  AcademicYearRecord,
+  ExamSetupRecord,
+  ExamTypeRecord,
+  SubjectRecord,
+} from '@/lib/api/types';
+import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,684 +26,596 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import {
-  Drawer,
-  DrawerContent,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerDescription,
-} from '@/components/ui/drawer';
-import { ConfirmationDialog } from '@/components/feedback/confirmation-dialog';
 import { EmptyState } from '@/components/feedback/empty-state';
 import {
   Award,
-  BookOpen,
   Calendar,
   CheckCircle2,
-  Clock,
-  Edit3,
-  FileCheck,
+  AlertCircle,
+  Loader2,
   Plus,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Users,
+  Settings2,
+  BookOpen,
 } from 'lucide-react';
+
+const EXAM_ROLES = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER', 'COACHING_DIRECTOR', 'TEACHER'];
+const CONFIG_ROLES = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER', 'COACHING_DIRECTOR'];
+
+interface ExamFormState {
+  id: string | null;
+  title: string;
+  examTypeId: string;
+  academicYearId: string;
+  classId: string;
+  subjectId: string;
+  examDate: string;
+  maximumMarks: string;
+}
+
+const EMPTY_FORM: ExamFormState = {
+  id: null,
+  title: '',
+  examTypeId: '',
+  academicYearId: '',
+  classId: '',
+  subjectId: '',
+  examDate: '',
+  maximumMarks: '100',
+};
 
 export function ExamsWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
-  const { currentRole, user } = useSession();
-  const isHeadTeacherOrDirector =
-    currentRole === 'HEAD_TEACHER' || currentRole === 'COACHING_DIRECTOR';
-  const canEnterMarks = [
-    'HEAD_TEACHER',
-    'COACHING_DIRECTOR',
-    'ASSISTANT_HEAD_TEACHER',
-    'TEACHER',
-  ].includes(currentRole);
+  const { currentRole } = useSession();
+
+  const canManage = EXAM_ROLES.includes(currentRole);
+  const canConfigure = CONFIG_ROLES.includes(currentRole);
   const isStudent = currentRole === 'STUDENT';
 
-  const [exams, setExams] = useState<ExamRecord[]>(SAMPLE_EXAMS);
-  const [selectedExam, setSelectedExam] = useState<ExamRecord | null>(null);
-  const [marksRoster, setMarksRoster] = useState<ExamStudentMark[]>(SAMPLE_EXAM_STUDENT_MARKS);
+  const [exams, setExams] = useState<ExamSetupRecord[]>([]);
+  const [examTypes, setExamTypes] = useState<ExamTypeRecord[]>([]);
+  const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
+  const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYearRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [classFilter, setClassFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [isExamDialogOpen, setIsExamDialogOpen] = useState(false);
+  const [isTypeDialogOpen, setIsTypeDialogOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [form, setForm] = useState<ExamFormState>(EMPTY_FORM);
+  const [typeForm, setTypeForm] = useState({ name: '', approval: false });
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [isAddExamOpen, setIsAddExamOpen] = useState(false);
-  const [isMarksDrawerOpen, setIsMarksDrawerOpen] = useState(false);
-  const [isStudentResultOpen, setIsStudentResultOpen] = useState(false);
-  const [isPublishConfirmOpen, setIsPublishConfirmOpen] = useState(false);
-  const [examToPublish, setExamToPublish] = useState<ExamRecord | null>(null);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-  const [addExamErrors, setAddExamErrors] = useState<{ titleBn?: string; totalMarks?: string }>({});
-
-  // New exam form state
-  const [formData, setFormData] = useState({
-    titleBn: '',
-    classGrade: '১০ম শ্রেণি',
-    subjectBn: 'সাধারণ গণিত',
-    totalMarks: '100',
-    examDate: '2026-11-25',
-  });
-
-  const calculateGrade = (marks: number, total: number = 100): string => {
-    const percentage = (marks / total) * 100;
-    if (percentage >= 80) return 'A+';
-    if (percentage >= 70) return 'A';
-    if (percentage >= 60) return 'A-';
-    if (percentage >= 50) return 'B';
-    if (percentage >= 40) return 'C';
-    if (percentage >= 33) return 'D';
-    return 'F';
-  };
-
-  const handleMarkChange = (studentId: string, value: string) => {
-    const num = Math.min(Math.max(Number(value) || 0, 0), selectedExam?.totalMarks || 100);
-    setMarksRoster((prev) =>
-      prev.map((item) =>
-        item.studentId === studentId
-          ? {
-              ...item,
-              marksObtained: num,
-              grade: calculateGrade(num, selectedExam?.totalMarks || 100),
-            }
-          : item,
-      ),
-    );
-  };
-
-  const handleSaveDraftMarks = () => {
-    if (!selectedExam) return;
-    setExams((prev) =>
-      prev.map((e) =>
-        e.id === selectedExam.id
-          ? { ...e, status: e.status === 'PUBLISHED' ? 'PUBLISHED' : 'MARKS_PENDING' }
-          : e,
-      ),
-    );
-    setIsMarksDrawerOpen(false);
-    setFeedbackMessage(
-      isBn
-        ? `নম্বর খসড়া হিসেবে সংরক্ষিত হয়েছে। পরবর্তীতে পুনরায় সম্পাদনা করা যাবে।`
-        : 'Marks saved as draft. You can continue editing later.',
-    );
-    setTimeout(() => setFeedbackMessage(null), 5000);
-  };
-
-  const handleSaveMarks = () => {
-    if (!selectedExam) return;
-    setExams((prev) =>
-      prev.map((e) =>
-        e.id === selectedExam.id ? { ...e, status: 'PENDING_APPROVAL', approvalRequired: true } : e,
-      ),
-    );
-    setIsMarksDrawerOpen(false);
-    setFeedbackMessage(
-      isBn
-        ? `নম্বর খসড়া সংরক্ষিত হয়েছে। প্রধান শিক্ষকের চূড়ান্ত অনুমোদনের অপেক্ষায় পাঠানো হয়েছে (PERM-T009)।`
-        : 'Marks saved as draft. Submitted for Head Teacher approval (PERM-T009).',
-    );
-    setTimeout(() => setFeedbackMessage(null), 6000);
-  };
-
-  const handleConfirmPublish = () => {
-    if (!examToPublish) return;
-    setExams((prev) =>
-      prev.map((e) =>
-        e.id === examToPublish.id ? { ...e, status: 'PUBLISHED', isApproved: true } : e,
-      ),
-    );
-    setIsPublishConfirmOpen(false);
-    setFeedbackMessage(
-      isBn
-        ? `ফলাফল সফলভাবে প্রকাশিত হয়েছে! "${examToPublish.titleBn}"-এর গ্রেডশিট উন্মুক্ত করা হয়েছে।`
-        : `Results for "${examToPublish.titleEn}" published successfully.`,
-    );
-    setExamToPublish(null);
-    setTimeout(() => setFeedbackMessage(null), 6000);
-  };
-
-  const handleAddExam = (e: React.FormEvent) => {
-    e.preventDefault();
-    const errors: { titleBn?: string; totalMarks?: string } = {};
-    if (!formData.titleBn.trim()) {
-      errors.titleBn = isBn ? 'পরীক্ষার নাম আবশ্যক।' : 'Exam title is required.';
+  const showFeedback = useCallback((success: string | null, error: string | null) => {
+    setToastMessage(success);
+    setErrorMessage(error);
+    if (success || error) {
+      setTimeout(() => {
+        setToastMessage(null);
+        setErrorMessage(null);
+      }, 5000);
     }
-    const marks = Number(formData.totalMarks);
-    if (isNaN(marks) || marks < 10 || marks > 100) {
-      errors.totalMarks = isBn
-        ? 'পূর্ণমান ১০ থেকে ১০০-এর মধ্যে হতে হবে।'
-        : 'Total marks must be between 10 and 100.';
-    }
-    if (Object.keys(errors).length > 0) {
-      setAddExamErrors(errors);
-      return;
-    }
-    setAddExamErrors({});
+  }, []);
 
-    const newExam: ExamRecord = {
-      id: `ex-${Date.now()}`,
-      titleBn: formData.titleBn.trim(),
-      titleEn: formData.titleBn.trim(),
-      academicYear: '২০২৬',
-      classGrade: formData.classGrade,
-      subjectBn: formData.subjectBn,
-      subjectEn: 'Subject',
-      totalMarks: marks,
-      examDate: formData.examDate,
-      status: 'SCHEDULED',
-      approvalRequired: true,
-      isApproved: false,
+  useEffect(() => {
+    let ignore = false;
+    async function loadWorkspace() {
+      if (!canManage) {
+        setIsLoading(false);
+        return;
+      }
+      const [examsResult, typesResult, classesResult, subjectsResult, yearsResult] =
+        await Promise.allSettled([
+          examService.getExams({ limit: 100 }),
+          examService.getExamTypes({ is_active: true }),
+          academicService.getClasses({ is_active: true }),
+          teacherService.getSubjects({ is_active: true }),
+          academicService.getAcademicYears(),
+        ]);
+      if (ignore) return;
+
+      if (examsResult.status === 'fulfilled') setExams(examsResult.value.results);
+      else {
+        const message =
+          examsResult.reason instanceof Error ? examsResult.reason.message : 'Load failed';
+        showFeedback(
+          null,
+          isBn ? `পরীক্ষা লোড করা যায়নি: ${message}` : `Failed to load exams: ${message}`,
+        );
+      }
+      if (typesResult.status === 'fulfilled') setExamTypes(typesResult.value);
+      if (classesResult.status === 'fulfilled') setClasses(classesResult.value);
+      if (subjectsResult.status === 'fulfilled') setSubjects(subjectsResult.value.results);
+      if (yearsResult.status === 'fulfilled') setAcademicYears(yearsResult.value);
+
+      setIsLoading(false);
+    }
+    loadWorkspace();
+    return () => {
+      ignore = true;
     };
+  }, [canManage, isBn, showFeedback]);
 
-    setExams((prev) => [newExam, ...prev]);
-    setIsAddExamOpen(false);
-    setFeedbackMessage(
-      isBn
-        ? `পরীক্ষা "${newExam.titleBn}" সফলভাবে শিডিউল করা হয়েছে।`
-        : `Exam "${newExam.titleEn}" scheduled successfully.`,
-    );
-    setFormData({
-      titleBn: '',
-      classGrade: '১০ম শ্রেণি',
-      subjectBn: 'সাধারণ গণিত',
-      totalMarks: '100',
-      examDate: '2026-11-25',
+  const filteredExams = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return exams.filter((exam) => {
+      const matchesSearch =
+        !query ||
+        exam.title.toLowerCase().includes(query) ||
+        exam.subject_name.toLowerCase().includes(query) ||
+        exam.class_name.toLowerCase().includes(query) ||
+        exam.exam_type_name.toLowerCase().includes(query);
+      const matchesClass = classFilter === 'ALL' || exam.class_id === classFilter;
+      const matchesType = typeFilter === 'ALL' || exam.exam_type_id === typeFilter;
+      return matchesSearch && matchesClass && matchesType;
     });
-    setTimeout(() => setFeedbackMessage(null), 5000);
+  }, [classFilter, exams, searchQuery, typeFilter]);
+
+  const openCreate = () => {
+    setForm({
+      ...EMPTY_FORM,
+      examTypeId: examTypes[0]?.id ?? '',
+      academicYearId:
+        academicYears.find((year) => year.is_active)?.id ?? academicYears[0]?.id ?? '',
+      classId: classes[0]?.id ?? '',
+      subjectId: subjects[0]?.id ?? '',
+    });
+    setIsExamDialogOpen(true);
   };
 
-  const displayedExams = isStudent ? exams.filter((e) => e.status === 'PUBLISHED') : exams;
+  const openEdit = (exam: ExamSetupRecord) => {
+    setForm({
+      id: exam.id,
+      title: exam.title,
+      examTypeId: exam.exam_type_id,
+      academicYearId: exam.academic_year_id,
+      classId: exam.class_id,
+      subjectId: exam.subject_id,
+      examDate: exam.exam_date ?? '',
+      maximumMarks: exam.maximum_marks ?? '100',
+    });
+    setIsExamDialogOpen(true);
+  };
+
+  const handleSaveExam = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setIsSaving(true);
+    try {
+      const payload = {
+        title: form.title.trim(),
+        exam_type_id: form.examTypeId,
+        academic_year_id: form.academicYearId,
+        class_id: form.classId,
+        subject_id: form.subjectId,
+        exam_date: form.examDate || null,
+        maximum_marks: form.maximumMarks || null,
+      };
+      if (form.id) {
+        const updated = await examService.updateExam(form.id, payload);
+        setExams((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        showFeedback(
+          isBn ? 'পরীক্ষার তথ্য সফলভাবে হালনাগাদ হয়েছে।' : 'Exam updated successfully.',
+          null,
+        );
+      } else {
+        const created = await examService.createExam(payload);
+        setExams((prev) => [created, ...prev]);
+        showFeedback(isBn ? 'নতুন পরীক্ষা সফলভাবে তৈরি হয়েছে।' : 'Exam created successfully.', null);
+      }
+      setIsExamDialogOpen(false);
+      setForm(EMPTY_FORM);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Save failed';
+      showFeedback(
+        null,
+        isBn ? `পরীক্ষা সংরক্ষণ ব্যর্থ হয়েছে: ${message}` : `Failed to save exam: ${message}`,
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCreateType = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setIsSaving(true);
+    try {
+      const created = await examService.createExamType({
+        name: typeForm.name.trim(),
+        requires_head_teacher_approval: typeForm.approval,
+      });
+      setExamTypes((prev) => [...prev, created]);
+      setTypeForm({ name: '', approval: false });
+      showFeedback(
+        isBn ? 'পরীক্ষার ধরন সফলভাবে তৈরি হয়েছে।' : 'Exam type created successfully.',
+        null,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Save failed';
+      showFeedback(
+        null,
+        isBn ? `পরীক্ষার ধরন সংরক্ষণ ব্যর্থ: ${message}` : `Failed to save exam type: ${message}`,
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  if (isStudent) {
+    return (
+      <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <CardContent className="flex items-start gap-4 p-6">
+          <Award className="h-6 w-6 text-slate-400" />
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {isBn ? 'ফলাফল শীঘ্রই আসছে' : 'Results coming soon'}
+            </h3>
+            <p className="text-sm text-slate-500">
+              {isBn
+                ? 'নম্বর এন্ট্রি ও ফলাফল প্রকাশ OCE-42 মডিউলে যুক্ত হবে।'
+                : 'Marks entry and result publication arrive with OCE-42.'}
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!canManage) {
+    return (
+      <Card className="border-rose-200 bg-rose-50/70 p-6 dark:border-rose-900/60 dark:bg-rose-950/30">
+        <div className="flex items-start gap-4">
+          <AlertCircle className="h-6 w-6 text-rose-600" />
+          <p className="text-sm text-rose-800 dark:text-rose-300">
+            {isBn
+              ? 'পরীক্ষা ব্যবস্থাপনায় আপনার প্রবেশাধিকার নেই।'
+              : 'You do not have access to exam management.'}
+          </p>
+        </div>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {feedbackMessage && (
+      {toastMessage && (
         <div
           role="status"
           aria-live="polite"
           className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
         >
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span>{feedbackMessage}</span>
+          <CheckCircle2 className="h-5 w-5" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+      {errorMessage && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          <AlertCircle className="h-5 w-5" />
+          <span>{errorMessage}</span>
         </div>
       )}
 
-      {/* Overview & Create Action */}
-      <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-              <Award className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {isBn ? 'পরীক্ষা ও ফলাফল মূল্যায়ন ব্যবস্থাপনা' : 'Exams & Result Publications'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isBn
-                  ? 'PERM-T009 নীতিমালা অনুসারে ফলাফল প্রকাশের জন্য প্রধান শিক্ষকের অনুমোদন আবশ্যক।'
-                  : 'Head Teacher approval required for result publication per PERM-T009.'}
-              </p>
-            </div>
-          </div>
+      <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-300">
+        {isBn
+          ? 'এই ওয়ার্কস্পেসে পরীক্ষার ধরন, সময়সূচি ও শ্রেণি/বিষয় সেটআপ ব্যবস্থাপনা করা হয়। নম্বর এন্ট্রি, অনুমোদন ও ফলাফল প্রকাশ OCE-42-এ যোগ হবে।'
+          : 'This workspace manages exam types, schedules and class/subject scope. Marks entry, approval and publication arrive with OCE-42.'}
+      </div>
 
-          {canEnterMarks && (
-            <Button
-              variant="primary"
-              className="gap-1.5 self-start sm:self-auto"
-              onClick={() => setIsAddExamOpen(true)}
-            >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-500">{isBn ? 'মোট পরীক্ষা' : 'Total exams'}</p>
+            <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {formatNumber(exams.length, isBn ? 'bn' : 'en')}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-500">{isBn ? 'খসড়া' : 'Drafts'}</p>
+            <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {formatNumber(
+                exams.filter((exam) => exam.status === 'DRAFT').length,
+                isBn ? 'bn' : 'en',
+              )}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-500">{isBn ? 'পরীক্ষার ধরন' : 'Exam types'}</p>
+            <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {formatNumber(examTypes.length, isBn ? 'bn' : 'en')}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row">
+            <Input
+              type="search"
+              aria-label={isBn ? 'পরীক্ষা খুঁজুন' : 'Search exams'}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={
+                isBn ? 'পরীক্ষা, বিষয় বা শ্রেণি খুঁজুন...' : 'Search exams, subjects or classes...'
+              }
+              className="h-10"
+            />
+            <Select
+              aria-label={isBn ? 'শ্রেণি ফিল্টার' : 'Class filter'}
+              value={classFilter}
+              onChange={(event) => setClassFilter(event.target.value)}
+              options={[
+                { value: 'ALL', label: isBn ? 'সকল শ্রেণি' : 'All classes' },
+                ...classes.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+            />
+            <Select
+              aria-label={isBn ? 'ধরন ফিল্টার' : 'Type filter'}
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              options={[
+                { value: 'ALL', label: isBn ? 'সকল ধরন' : 'All types' },
+                ...examTypes.map((type) => ({ value: type.id, label: type.name })),
+              ]}
+            />
+          </div>
+          <div className="flex gap-2">
+            {canConfigure && (
+              <Button
+                variant="outline"
+                className="h-10 gap-1.5"
+                onClick={() => setIsTypeDialogOpen(true)}
+              >
+                <Settings2 className="h-4 w-4" />
+                <span>{isBn ? 'পরীক্ষার ধরন' : 'Exam types'}</span>
+              </Button>
+            )}
+            <Button variant="primary" className="h-10 gap-1.5" onClick={openCreate}>
               <Plus className="h-4 w-4" />
-              <span>{isBn ? 'নতুন পরীক্ষা তৈরি' : 'Create Exam'}</span>
+              <span>{isBn ? 'নতুন পরীক্ষা' : 'New exam'}</span>
             </Button>
-          )}
+          </div>
         </CardContent>
       </Card>
 
-      {/* Exams Roster Table or Empty State for Students */}
-      {isStudent && displayedExams.length === 0 ? (
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{isBn ? 'পরীক্ষা লোড হচ্ছে...' : 'Loading exams...'}</span>
+        </div>
+      ) : filteredExams.length === 0 ? (
         <EmptyState
-          icon={<Award className="h-6 w-6 text-slate-500 dark:text-slate-400" />}
-          title={isBn ? 'কোনো প্রকাশিত ফলাফল নেই' : 'No Published Results'}
+          title={isBn ? 'কোনো পরীক্ষা নেই' : 'No exams yet'}
           description={
             isBn
-              ? 'এখনও কোনো পরীক্ষার ফলাফল আনুষ্ঠানিকভাবে প্রকাশিত হয়নি (PERM-T010)। ফলাফল অনুমোদনের পর এখানে প্রদর্শিত হবে।'
-              : 'No exam results have been officially published yet (PERM-T010).'
+              ? 'পরীক্ষার ধরন কনফিগার করে প্রথম পরীক্ষা তৈরি করুন।'
+              : 'Configure an exam type and create your first exam.'
           }
+          icon={<Award className="h-6 w-6" />}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-                <tr>
-                  <th className="px-4 py-3.5">{isBn ? 'পরীক্ষার বিবরণ' : 'Exam Title'}</th>
-                  <th className="px-4 py-3.5">{isBn ? 'শ্রেণি ও বিষয়' : 'Class & Subject'}</th>
-                  <th className="px-4 py-3.5">{isBn ? 'তারিখ ও পূর্ণমান' : 'Date & Total Marks'}</th>
-                  <th className="px-4 py-3.5 text-center">{isBn ? 'অবস্থা' : 'Status'}</th>
-                  <th className="px-4 py-3.5 text-right">{isBn ? 'পদক্ষেপ' : 'Action'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {displayedExams.map((exam) => (
-                  <tr
-                    key={exam.id}
-                    className="transition-colors hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {filteredExams.map((exam) => (
+            <Card
+              key={exam.id}
+              className="border-slate-200 bg-white shadow-xs transition-colors hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900"
+            >
+              <CardContent className="space-y-3 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {exam.title}
+                    </h4>
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      {exam.subject_name} • {exam.class_name}
+                    </p>
+                  </div>
+                  <Badge
+                    variant={exam.status === 'DRAFT' ? 'outline' : 'success'}
+                    className="text-[11px]"
                   >
-                    <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        {isBn ? exam.titleBn : exam.titleEn}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {exam.academicYear} {isBn ? 'শিক্ষাবর্ষ' : 'Academic Year'}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-700 dark:text-slate-300">
-                      <div className="font-medium">{exam.classGrade}</div>
-                      <div className="text-slate-500">{isBn ? exam.subjectBn : exam.subjectEn}</div>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
-                      <div>{exam.examDate}</div>
-                      <div className="text-slate-500">
-                        {isBn ? 'পূর্ণমান:' : 'Total:'} {exam.totalMarks}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-center">
-                      <Badge
-                        variant={
-                          exam.status === 'PUBLISHED'
-                            ? 'success'
-                            : exam.status === 'PENDING_APPROVAL'
-                              ? 'warning'
-                              : exam.status === 'MARKS_PENDING'
-                                ? 'primary'
-                                : 'default'
-                        }
-                        className="text-xs"
-                      >
-                        {exam.status === 'PUBLISHED'
-                          ? isBn
-                            ? 'ফলাফল প্রকাশিত'
-                            : 'Published'
-                          : exam.status === 'PENDING_APPROVAL'
-                            ? isBn
-                              ? 'অনুমোদনের অপেক্ষায়'
-                              : 'Pending Approval'
-                            : exam.status === 'MARKS_PENDING'
-                              ? isBn
-                                ? 'নম্বর এন্ট্রি চলছে'
-                                : 'Marks Entry'
-                              : isBn
-                                ? 'আসন্ন পরীক্ষা'
-                                : 'Scheduled'}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {isStudent && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 gap-1 text-xs text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400"
-                            onClick={() => {
-                              setSelectedExam(exam);
-                              setIsStudentResultOpen(true);
-                            }}
-                          >
-                            <Award className="h-3.5 w-3.5" />
-                            <span>{isBn ? 'ফলাফল বিবরণী' : 'View Grade'}</span>
-                          </Button>
-                        )}
+                    {exam.status}
+                  </Badge>
+                </div>
 
-                        {canEnterMarks && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 gap-1 text-xs"
-                            onClick={() => {
-                              setSelectedExam(exam);
-                              setIsMarksDrawerOpen(true);
-                            }}
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            <span>{isBn ? 'নম্বর প্রদান' : 'Marks Entry'}</span>
-                          </Button>
-                        )}
+                <div className="grid grid-cols-2 gap-2 text-xs text-slate-500">
+                  <span className="flex items-center gap-1">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    {exam.exam_type_name}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Calendar className="h-3.5 w-3.5" />
+                    {exam.exam_date ?? '—'}
+                  </span>
+                  <span>
+                    {isBn ? 'সর্বোচ্চ নম্বর' : 'Max marks'}: {exam.maximum_marks ?? '—'}
+                  </span>
+                  <span className="truncate">{exam.created_by_name}</span>
+                </div>
 
-                        {/* Head Teacher publication approval gate (PERM-T009) */}
-                        {exam.status === 'PENDING_APPROVAL' &&
-                          (isHeadTeacherOrDirector ? (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              className="h-8 gap-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
-                              onClick={() => {
-                                setExamToPublish(exam);
-                                setIsPublishConfirmOpen(true);
-                              }}
-                            >
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                              <span>{isBn ? 'অনুমোদন ও প্রকাশ' : 'Approve & Publish'}</span>
-                            </Button>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className="gap-1 border-amber-300 bg-amber-50 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                            >
-                              <ShieldAlert className="h-3 w-3 text-amber-600" />
-                              <span>
-                                {isBn
-                                  ? 'অনুমোদনের অপেক্ষায় (PERM-T009)'
-                                  : 'Pending HT Approval (PERM-T009)'}
-                              </span>
-                            </Badge>
-                          ))}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                {exam.status === 'DRAFT' && (
+                  <div className="flex justify-end border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => openEdit(exam)}
+                    >
+                      {isBn ? 'সম্পাদনা' : 'Edit'}
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
         </div>
       )}
 
-      {/* Marks Entry Drawer */}
-      <Drawer
-        open={isMarksDrawerOpen}
-        onOpenChange={(open) => !open && setIsMarksDrawerOpen(false)}
-      >
-        <DrawerContent onClose={() => setIsMarksDrawerOpen(false)}>
-          <DrawerHeader>
-            <DrawerTitle>
-              {selectedExam
-                ? isBn
-                  ? `নম্বর প্রদান: ${selectedExam.titleBn}`
-                  : `Marks Entry: ${selectedExam.titleEn}`
-                : ''}
-            </DrawerTitle>
-            <DrawerDescription>
-              {selectedExam
-                ? isBn
-                  ? `শ্রেণি: ${selectedExam.classGrade} • পূর্ণমান: ${selectedExam.totalMarks}`
-                  : `Class: ${selectedExam.classGrade} • Total Marks: ${selectedExam.totalMarks}`
-                : ''}
-            </DrawerDescription>
-          </DrawerHeader>
-
-          {selectedExam && (
-            <div className="space-y-4 pt-2">
-              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                <span>
-                  {isBn
-                    ? 'প্রাপ্ত নম্বর ইনপুট দিন। স্বয়ংক্রিয়ভাবে গ্রেড পয়েন্ট হিসাব হবে। খসড়া সংরক্ষণের পর প্রধান শিক্ষকের অনুমোদনের জন্য অপেক্ষমাণ থাকবে।'
-                    : 'Enter marks obtained. Letter grades calculate automatically. Draft submission requires Head Teacher sign-off.'}
-                </span>
-              </div>
-
-              <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead className="bg-slate-50 font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    <tr>
-                      <th className="w-12 px-3 py-2">{isBn ? 'রোল' : 'Roll'}</th>
-                      <th className="px-3 py-2">{isBn ? 'শিক্ষার্থীর নাম' : 'Student Name'}</th>
-                      <th className="w-28 px-3 py-2 text-center">
-                        {isBn ? 'প্রাপ্ত নম্বর' : 'Marks'}
-                      </th>
-                      <th className="w-16 px-3 py-2 text-center">{isBn ? 'গ্রেড' : 'Grade'}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {marksRoster.map((m) => (
-                      <tr key={m.studentId} className="hover:bg-slate-50/50">
-                        <td className="px-3 py-2 font-bold text-slate-800 dark:text-slate-200">
-                          #{m.rollNumber}
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="font-medium text-slate-900 dark:text-slate-100">
-                            {m.studentNameBn}
-                          </div>
-                          <div className="font-mono text-[10px] text-slate-400">{m.studentId}</div>
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <Input
-                            type="number"
-                            min="0"
-                            max={selectedExam.totalMarks}
-                            value={m.marksObtained}
-                            onChange={(e) => handleMarkChange(m.studentId, e.target.value)}
-                            className="mx-auto h-7 w-20 text-center text-xs font-semibold"
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <Badge
-                            variant={
-                              m.grade === 'A+' || m.grade === 'A'
-                                ? 'success'
-                                : m.grade === 'F'
-                                  ? 'destructive'
-                                  : 'default'
-                            }
-                            className="text-[11px] font-bold"
-                          >
-                            {m.grade}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-                <Button variant="outline" size="sm" onClick={() => setIsMarksDrawerOpen(false)}>
-                  {isBn ? 'বাতিল' : 'Cancel'}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  onClick={handleSaveDraftMarks}
-                >
-                  <Edit3 className="h-4 w-4" />
-                  <span>{isBn ? 'খসড়া সংরক্ষণ' : 'Save Draft'}</span>
-                </Button>
-                <Button variant="primary" size="sm" className="gap-1.5" onClick={handleSaveMarks}>
-                  <FileCheck className="h-4 w-4" />
-                  <span>{isBn ? 'খসড়া সংরক্ষণ ও অনুমোদন পাঠান' : 'Save & Submit'}</span>
-                </Button>
-              </div>
-            </div>
-          )}
-        </DrawerContent>
-      </Drawer>
-
-      {/* Student Result Sheet Dialog (PERM-T010 / PERM-T001) */}
-      <Dialog open={isStudentResultOpen} onOpenChange={setIsStudentResultOpen}>
-        <DialogContent onClose={() => setIsStudentResultOpen(false)}>
+      <Dialog open={isExamDialogOpen} onOpenChange={setIsExamDialogOpen}>
+        <DialogContent onClose={() => setIsExamDialogOpen(false)}>
           <DialogHeader>
             <DialogTitle>
-              {selectedExam
+              {form.id
                 ? isBn
-                  ? `ফলাফল বিবরণী: ${selectedExam.titleBn}`
-                  : `Result Sheet: ${selectedExam.titleEn}`
-                : ''}
+                  ? 'পরীক্ষা সম্পাদনা'
+                  : 'Edit exam'
+                : isBn
+                  ? 'নতুন পরীক্ষা তৈরি'
+                  : 'Create exam'}
             </DialogTitle>
             <DialogDescription>
-              {selectedExam
-                ? isBn
-                  ? `বিষয়: ${selectedExam.subjectBn} • শ্রেণি: ${selectedExam.classGrade}`
-                  : `Subject: ${selectedExam.subjectEn} • Class: ${selectedExam.classGrade}`
-                : ''}
+              {isBn
+                ? 'পরীক্ষার ধরন, শ্রেণি, বিষয় ও সময়সূচি নির্ধারণ করুন।'
+                : 'Define exam type, class, subject and schedule.'}
             </DialogDescription>
           </DialogHeader>
 
-          {selectedExam && (
-            <div className="space-y-4 pt-2">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-center dark:border-emerald-900/60 dark:bg-emerald-950/30">
-                <Award className="mx-auto h-8 w-8 text-emerald-600" />
-                <h4 className="mt-2 text-base font-bold text-slate-900 dark:text-slate-100">
-                  {user?.name || (isBn ? 'সাকিব হাসান' : 'Sakib Hasan')}
-                </h4>
-                <p className="text-xs text-slate-500">
-                  {isBn ? 'রোল: ০১' : 'Roll: 01'} • ST-2026-1001
-                </p>
-                <div className="mt-3 flex items-center justify-center gap-4">
-                  <div>
-                    <span className="block text-[11px] text-slate-500">
-                      {isBn ? 'প্রাপ্ত নম্বর' : 'Marks Obtained'}
-                    </span>
-                    <span className="text-2xl font-black text-slate-900 dark:text-slate-100">
-                      ৮৫ / {selectedExam.totalMarks}
-                    </span>
-                  </div>
-                  <div className="h-8 w-px bg-slate-200 dark:bg-slate-700" />
-                  <div>
-                    <span className="block text-[11px] text-slate-500">
-                      {isBn ? 'লেটার গ্রেড' : 'Letter Grade'}
-                    </span>
-                    <span className="text-2xl font-black text-emerald-600">A+</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>
-                  {isBn
-                    ? 'এই ফলাফল প্রধান শিক্ষক কর্তৃক আনুষ্ঠানিকভাবে অনুমোদিত ও প্রকাশিত (PERM-T009)।'
-                    : 'This result is officially approved and published by the Head Teacher (PERM-T009).'}
-                </span>
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <Button variant="outline" size="sm" onClick={() => setIsStudentResultOpen(false)}>
-                  {isBn ? 'বন্ধ করুন' : 'Close'}
-                </Button>
-              </div>
+          <form onSubmit={handleSaveExam} className="space-y-3 pt-2">
+            <Input
+              aria-label={isBn ? 'পরীক্ষার শিরোনাম' : 'Exam title'}
+              value={form.title}
+              onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
+              placeholder={isBn ? 'যেমন: অর্ধবার্ষিক গণিত পরীক্ষা' : 'e.g. Midterm Mathematics'}
+              required
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Select
+                aria-label={isBn ? 'পরীক্ষার ধরন' : 'Exam type'}
+                value={form.examTypeId}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, examTypeId: event.target.value }))
+                }
+                options={examTypes.map((type) => ({
+                  value: type.id,
+                  label: `${type.name}${type.requires_head_teacher_approval ? ' • Approval' : ''}`,
+                }))}
+              />
+              <Select
+                aria-label={isBn ? 'শিক্ষাবর্ষ' : 'Academic year'}
+                value={form.academicYearId}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, academicYearId: event.target.value }))
+                }
+                options={academicYears.map((year) => ({ value: year.id, label: year.name }))}
+              />
+              <Select
+                aria-label={isBn ? 'শ্রেণি' : 'Class'}
+                value={form.classId}
+                onChange={(event) => setForm((prev) => ({ ...prev, classId: event.target.value }))}
+                options={classes.map((item) => ({ value: item.id, label: item.name }))}
+              />
+              <Select
+                aria-label={isBn ? 'বিষয়' : 'Subject'}
+                value={form.subjectId}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, subjectId: event.target.value }))
+                }
+                options={subjects.map((subject) => ({ value: subject.id, label: subject.name }))}
+              />
+              <Input
+                type="date"
+                aria-label={isBn ? 'পরীক্ষার তারিখ' : 'Exam date'}
+                value={form.examDate}
+                onChange={(event) => setForm((prev) => ({ ...prev, examDate: event.target.value }))}
+              />
+              <Input
+                type="number"
+                min="0.01"
+                step="0.01"
+                aria-label={isBn ? 'সর্বোচ্চ নম্বর' : 'Maximum marks'}
+                value={form.maximumMarks}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, maximumMarks: event.target.value }))
+                }
+                placeholder="100"
+              />
             </div>
-          )}
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={() => setIsExamDialogOpen(false)}>
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
+              <Button type="submit" variant="primary" disabled={isSaving}>
+                {isSaving
+                  ? isBn
+                    ? 'সংরক্ষণ হচ্ছে...'
+                    : 'Saving...'
+                  : isBn
+                    ? 'সংরক্ষণ করুন'
+                    : 'Save exam'}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
 
-      {/* Confirmation Dialog for Head Teacher Publication Gate */}
-      <ConfirmationDialog
-        open={isPublishConfirmOpen}
-        onOpenChange={setIsPublishConfirmOpen}
-        onConfirm={handleConfirmPublish}
-        title={isBn ? 'চূড়ান্ত ফলাফল প্রকাশের অনুমোদন' : 'Approve & Publish Results'}
-        description={
-          isBn
-            ? `আপনি কি "${examToPublish?.titleBn}"-এর ফলাফল আনুষ্ঠানিকভাবে প্রকাশ করতে চান? প্রকাশের পর শিক্ষার্থী ও অভিভাবকগণ পোর্টাল ও ট্রান্সক্রিপ্টে এই গ্রেড দেখতে পাবেন (PERM-T009)।`
-            : `Are you sure you want to officially publish results for "${examToPublish?.titleEn}"? Once published, final grades become visible.`
-        }
-        confirmLabel={isBn ? 'প্রকাশ নিশ্চিত করুন' : 'Confirm Publish'}
-        cancelLabel={isBn ? 'বাতিল' : 'Cancel'}
-        variant="primary"
-      />
-
-      {/* Add Exam Dialog */}
-      <Dialog open={isAddExamOpen} onOpenChange={setIsAddExamOpen}>
-        <DialogContent onClose={() => setIsAddExamOpen(false)}>
+      <Dialog open={isTypeDialogOpen} onOpenChange={setIsTypeDialogOpen}>
+        <DialogContent onClose={() => setIsTypeDialogOpen(false)}>
           <DialogHeader>
-            <DialogTitle>{isBn ? 'নতুন পরীক্ষা শিডিউল করুন' : 'Schedule New Exam'}</DialogTitle>
+            <DialogTitle>{isBn ? 'পরীক্ষার ধরন কনফিগারেশন' : 'Exam Types'}</DialogTitle>
             <DialogDescription>
-              {isBn ? 'পরীক্ষার বিষয়, শ্রেণি ও তারিখ নির্ধারণ করুন।' : 'Configure exam details.'}
+              {isBn
+                ? 'প্রতিটি ধরনের জন্য প্রধান শিক্ষকের অনুমোদন প্রয়োজন কি না নির্ধারণ করুন।'
+                : 'Configure whether each exam type requires Head Teacher approval.'}
             </DialogDescription>
           </DialogHeader>
-
-          <form onSubmit={handleAddExam} className="space-y-4 pt-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {isBn ? 'পরীক্ষার নাম (বাংলায়) *' : 'Exam Title (Bangla) *'}
-              </label>
-              <Input
-                value={formData.titleBn}
-                onChange={(e) => {
-                  setFormData((prev) => ({ ...prev, titleBn: e.target.value }));
-                  if (addExamErrors.titleBn) {
-                    setAddExamErrors((prev) => ({ ...prev, titleBn: undefined }));
-                  }
-                }}
-                placeholder="যেমন: ২য় সাময়িক পরীক্ষা ২০২৬ (পদার্থবিজ্ঞান)"
+          <div className="space-y-2">
+            {examTypes.map((type) => (
+              <div
+                key={type.id}
+                className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"
+              >
+                <span className="font-medium text-slate-700 dark:text-slate-200">{type.name}</span>
+                <Badge
+                  variant={type.requires_head_teacher_approval ? 'outline' : 'success'}
+                  className="text-[10px]"
+                >
+                  {type.requires_head_teacher_approval
+                    ? isBn
+                      ? 'অনুমোদন আবশ্যক'
+                      : 'Approval required'
+                    : isBn
+                      ? 'সরাসরি'
+                      : 'Direct'}
+                </Badge>
+              </div>
+            ))}
+          </div>
+          <form
+            onSubmit={handleCreateType}
+            className="space-y-3 border-t border-slate-100 pt-3 dark:border-slate-800"
+          >
+            <Input
+              aria-label={isBn ? 'নতুন ধরনের নাম' : 'New type name'}
+              value={typeForm.name}
+              onChange={(event) => setTypeForm((prev) => ({ ...prev, name: event.target.value }))}
+              placeholder={isBn ? 'যেমন: অর্ধবার্ষিক' : 'e.g. Midterm'}
+              required
+            />
+            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={typeForm.approval}
+                onChange={(event) =>
+                  setTypeForm((prev) => ({ ...prev, approval: event.target.checked }))
+                }
               />
-              {addExamErrors.titleBn && (
-                <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                  {addExamErrors.titleBn}
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'শ্রেণি *' : 'Class Grade *'}
-                </label>
-                <Select
-                  value={formData.classGrade}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, classGrade: e.target.value }))}
-                  options={[
-                    { value: '১০ম শ্রেণি', label: '১০ম শ্রেণি' },
-                    { value: '৯ম শ্রেণি', label: '৯ম শ্রেণি' },
-                    { value: '৮ম শ্রেণি', label: '৮ম শ্রেণি' },
-                  ]}
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'বিষয় *' : 'Subject *'}
-                </label>
-                <Input
-                  value={formData.subjectBn}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, subjectBn: e.target.value }))}
-                  placeholder="যেমন: সাধারণ গণিত"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'পূর্ণমান *' : 'Total Marks *'}
-                </label>
-                <Input
-                  type="number"
-                  min="10"
-                  max="100"
-                  value={formData.totalMarks}
-                  onChange={(e) => {
-                    setFormData((prev) => ({ ...prev, totalMarks: e.target.value }));
-                    if (addExamErrors.totalMarks) {
-                      setAddExamErrors((prev) => ({ ...prev, totalMarks: undefined }));
-                    }
-                  }}
-                />
-                {addExamErrors.totalMarks && (
-                  <p role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                    {addExamErrors.totalMarks}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {isBn ? 'পরীক্ষার তারিখ *' : 'Exam Date *'}
-                </label>
-                <Input
-                  type="date"
-                  value={formData.examDate}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, examDate: e.target.value }))}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Button type="button" variant="outline" onClick={() => setIsAddExamOpen(false)}>
-                {isBn ? 'বাতিল' : 'Cancel'}
+              {isBn ? 'প্রধান শিক্ষকের অনুমোদন আবশ্যক' : 'Requires Head Teacher approval'}
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setIsTypeDialogOpen(false)}>
+                {isBn ? 'বন্ধ করুন' : 'Close'}
               </Button>
-              <Button type="submit" variant="primary">
-                {isBn ? 'পরীক্ষা সংরক্ষণ করুন' : 'Save Exam'}
+              <Button type="submit" variant="primary" disabled={isSaving}>
+                {isBn ? 'ধরন যোগ করুন' : 'Add type'}
               </Button>
             </div>
           </form>
