@@ -51,6 +51,7 @@ LOCAL_APPS = [
     "apps.teachers.apps.TeachersConfig",
     "apps.subscriptions.apps.SubscriptionsConfig",
     "apps.notes.apps.NotesConfig",
+    "apps.documents.apps.DocumentsConfig",
 ]
 
 AUTH_USER_MODEL = "users.User"

@@ -827,3 +827,45 @@ export interface UpdateNotePayload {
   description?: string;
   text_content?: string;
 }
+
+export type StudentDocumentType =
+  'BIRTH_CERTIFICATE' | 'TRANSFER_CERTIFICATE' | 'GUARDIAN_NID' | 'PREVIOUS_TRANSCRIPT' | 'OTHER';
+
+export interface StudentDocumentStudentBrief {
+  id: string;
+  student_id: string;
+  name_bn: string;
+  name_en: string;
+  display_name: string;
+}
+
+export interface StudentDocumentFileRecord {
+  id: string;
+  original_filename: string;
+  detected_mime_type: string;
+  size_bytes: number;
+}
+
+export interface StudentDocumentRecord {
+  id: string;
+  student: StudentDocumentStudentBrief;
+  document_type: StudentDocumentType;
+  description: string;
+  file: StudentDocumentFileRecord;
+  uploaded_by_id: number;
+  uploaded_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateStudentDocumentPayload {
+  student_id: string;
+  document_type: StudentDocumentType;
+  description?: string;
+  file: File;
+}
+
+export interface UpdateStudentDocumentPayload {
+  document_type?: StudentDocumentType;
+  description?: string;
+}

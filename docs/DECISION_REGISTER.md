@@ -90,6 +90,7 @@
 | **D65**     | OCE-50       | In-Place Plan Editing Without Versioning                                                                      | Approved               | 2026-11-19    |
 | **D66**     | OCE-50       | Server-Side Enforcement of Mandatory Plan Entitlements                                                       | Approved               | 2026-11-19    |
 | **D67**     | OCE-47       | Class Note Domain, Academic Scope, and Author/Leadership Permissions                                          | Approved               | 2026-11-19    |
+| **D68**     | OCE-48       | Restricted Student Document Metadata, School Scope and Access Matrix                                         | Approved               | 2026-11-19    |
 
 ---
 
@@ -952,3 +953,18 @@
   - **API:** `/api/v1/notes/`, `/notes/{id}/`, `/notes/{id}/download/` plus institution mirrors; list filters by search, class, subject and content type with `{count, results}` pagination.
   - **Audit:** `note.create`, `note.update`, `note.archive`; downloads reuse `file.download_url_generated`.
 - **Consequences:** D04's OPEN Head Teacher note right is resolved consistently with D44. Student visibility is enforceable without a class-teacher assignment model; finer teacher scoping remains an explicit follow-up. OCE-48 will build document metadata on the same storage and authorization patterns.
+
+### D68 & OCE-48: Restricted Student Document Metadata, School Scope and Access Matrix
+
+- **Context:** OCE-48 adds business-level metadata for restricted student documents on top of M4 private storage. The issue text summarises the rule as "Head Teacher only", while the newer approved D44 (and D04 Section 6.4) define Head Teacher as the deletion gate and allow Authorized Staff to view and upload, with Teachers and Students excluded. The existing M4 endpoints, D44 frontend behaviour and storage tests already implement the D04/D44 matrix. OCE-48 also leaves verification status and hard-delete semantics undefined.
+- **Decision:**
+  - **New tenant-scoped app `apps.documents`** with `StudentDocument` metadata (`student_profile`, `StoredFile`, `document_type`, description, uploader membership, soft-delete fields) following D06 Section 8.3.
+  - **School institutions only.** Coaching centers are denied even if a role has incidental membership; the UI shows the D04 guidance notice.
+  - **Access matrix follows D04/D44:** `HEAD_TEACHER` (including Assistant Head Teacher via membership) views, uploads and deletes; `AUTHORIZED_STAFF` views and uploads but cannot delete; Teachers, Students and other roles are denied.
+  - OCE-48's "Head Teacher only" shorthand is read as excluding non-clerical roles, not as removing the previously approved Authorized Staff view/upload rights. If literal Head-Teacher-only access is intended, the change is isolated to `VIEW_ROLES`/`UPLOAD_ROLES` in `apps.documents.services`.
+  - **Deletion:** soft delete of metadata and the private file; retained for audit. No hard delete or public URL.
+  - **No verification-status field:** D06 defines none and the frontend's previous client-only "verify" action was removed rather than persisted without an approved model.
+  - **APIs:** `/api/v1/documents/`, `/documents/{id}/`, `/documents/{id}/download/` plus institution mirrors, search/filter/pagination.
+  - **Uploads** reuse `FileStorageService` with category `restricted_document`, existing 5 MB limit, magic-byte validation and no storage-key exposure.
+  - **Audit:** `student_document.create`, `student_document.update`, `student_document.delete`.
+- **Consequences:** Document metadata now has a real domain layer without duplicating M4 storage. If the owner confirms literal Head-Teacher-only access, only the role tuples and tests change. Verification workflows require a new approved field/decision.

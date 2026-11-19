@@ -34,4 +34,5 @@ urlpatterns = [
     path("", include("apps.teachers.urls")),
     path("", include("apps.subscriptions.urls")),
     path("", include("apps.notes.urls")),
+    path("", include("apps.documents.urls")),
 ]

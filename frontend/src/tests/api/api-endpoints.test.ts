@@ -61,6 +61,11 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     expect(availablePaths).toContain('/notes/');
     expect(availablePaths).toContain('/notes/:id/');
     expect(availablePaths).toContain('/notes/:id/download/');
+
+    // M5 student documents (OCE-48)
+    expect(availablePaths).toContain('/documents/');
+    expect(availablePaths).toContain('/documents/:id/');
+    expect(availablePaths).toContain('/documents/:id/download/');
   });
 
   it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
@@ -71,7 +76,6 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
       EXAMS_SETUP: 'OCE-41',
       MARKS_RESULTS_APPROVAL: 'OCE-42',
       LEAVE_APPLICATIONS: 'OCE-46',
-      STUDENT_DOCUMENTS: 'OCE-48',
       REPORTS_SUMMARY: 'OCE-49',
       SUBSCRIPTION_ENTITLEMENTS: 'OCE-50',
       TEACHER_FEEDBACK: 'OCE-53',
