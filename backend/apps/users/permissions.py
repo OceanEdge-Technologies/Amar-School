@@ -28,6 +28,7 @@ from rest_framework.request import Request
 
 from apps.institutions.context import get_current_tenant_id
 from apps.institutions.models import Institution, InstitutionStatus, InstitutionType
+from apps.subscriptions.exceptions import EntitlementRequired
 from apps.users.models import (
     InstitutionMembership,
     MembershipStatus,
@@ -630,6 +631,7 @@ def has_institution_permission(
     institution: Institution | None = None,
     obj: Any = None,
     academic_scope: Any = None,
+    check_entitlement: bool = True,
 ) -> bool:
     """Central server-side permission evaluator enforcing D04 authorization rules.
 
@@ -687,7 +689,11 @@ def has_institution_permission(
 
     # 6. Check plan entitlement requirement (D04 Section 9, PERM-T015)
     req_entitlement = PERMISSION_ENTITLEMENT_REQUIREMENTS.get(perm_str)
-    if req_entitlement and not has_plan_entitlement(institution, req_entitlement):
+    if (
+        check_entitlement
+        and req_entitlement
+        and not has_plan_entitlement(institution, req_entitlement)
+    ):
         return False
 
     # 7. Check role capability matrix (D04 Section 5)
@@ -854,15 +860,28 @@ class HasInstitutionPermission(BasePermission):
             return view_perm
         raise NotImplementedError(f"{view.__class__.__name__} must specify `required_permission`.")
 
-    def has_permission(self, request: Request, view: Any) -> bool:
+    def _check(self, request: Request, view: Any, obj: Any = None) -> bool:
         perm = self.get_required_permission(request, view)
+        perm_str = perm.value if hasattr(perm, "value") else str(perm)
         tenant = getattr(request, "tenant", None)
-        return has_institution_permission(request.user, perm, tenant)
+
+        # Evaluate all non-entitlement rules first so unauthorized users receive a
+        # generic denial rather than an entitlement hint.
+        if not has_institution_permission(
+            request.user, perm, tenant, obj=obj, check_entitlement=False
+        ):
+            return False
+
+        required_entitlement = PERMISSION_ENTITLEMENT_REQUIREMENTS.get(perm_str)
+        if required_entitlement and not has_plan_entitlement(tenant, required_entitlement):
+            raise EntitlementRequired(required_entitlement)
+        return True
+
+    def has_permission(self, request: Request, view: Any) -> bool:
+        return self._check(request, view)
 
     def has_object_permission(self, request: Request, view: Any, obj: Any) -> bool:
-        perm = self.get_required_permission(request, view)
-        tenant = getattr(request, "tenant", None)
-        return has_institution_permission(request.user, perm, tenant, obj=obj)
+        return self._check(request, view, obj)
 
 
 def requires_permission(permission: PermissionKey | str) -> type[BasePermission]:
