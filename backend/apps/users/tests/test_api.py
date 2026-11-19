@@ -7,10 +7,15 @@ from rest_framework.test import APIClient
 from apps.institutions.models import Institution
 from apps.users.models import (
     MembershipStatus,
+    OTPPurpose,
     User,
     UserRole,
 )
-from apps.users.services import add_institution_membership
+from apps.users.services import (
+    add_institution_membership,
+    create_otp_challenge,
+    verify_otp_challenge,
+)
 from apps.users.tokens import create_access_token
 
 
@@ -101,7 +106,18 @@ class TestUserAndMembershipAPI:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_reset_pin_api(self):
-        payload = {"phone_number": "01711223344", "new_pin": "9182"}
+        challenge, code = create_otp_challenge("01711223344", purpose=OTPPurpose.PIN_RESET)
+        _, token = verify_otp_challenge(
+            "01711223344",
+            purpose=OTPPurpose.PIN_RESET,
+            otp_code=code,
+            challenge_id=str(challenge.id),
+        )
+        payload = {
+            "phone_number": "01711223344",
+            "new_pin": "9182",
+            "verification_token": token,
+        }
         response = self.client.post("/api/v1/users/reset-pin/", payload, format="json")
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["message"] == "PIN reset successfully."

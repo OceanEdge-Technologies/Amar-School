@@ -58,8 +58,19 @@ class ChangePinSerializer(serializers.Serializer):
 
 
 class ResetPinSerializer(serializers.Serializer):
+    """OTP-verified PIN reset payload (D08/SEC-008, AUTH-003).
+
+    A reset is only accepted with a single-use verification token or a valid
+    PIN_RESET OTP challenge. A bare phone + new PIN is never sufficient.
+    """
+
     phone_number = serializers.CharField(max_length=20)
     new_pin = serializers.CharField(write_only=True)
+    verification_token = serializers.CharField(
+        max_length=512, required=False, allow_blank=True, default=""
+    )
+    otp_code = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
+    challenge_id = serializers.UUIDField(required=False, allow_null=True, default=None)
 
     def validate_phone_number(self, value):
         return normalize_phone_number(value)
@@ -67,6 +78,15 @@ class ResetPinSerializer(serializers.Serializer):
     def validate_new_pin(self, value):
         validate_pin_strength(value)
         return value
+
+    def validate(self, attrs):
+        if not attrs.get("verification_token") and not attrs.get("otp_code"):
+            raise serializers.ValidationError(
+                {
+                    "verification_token": "An OTP verification token or otp_code is required to reset a PIN."
+                }
+            )
+        return attrs
 
 
 class InstitutionMembershipSerializer(serializers.ModelSerializer):

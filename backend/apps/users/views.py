@@ -72,7 +72,7 @@ from .services import (
     register_user,
     register_user_with_otp,
     reject_institution_membership,
-    reset_pin,
+    reset_pin_with_otp,
     resolve_students_for_guardian_phone,
     unlink_student_guardian,
     update_account_status,
@@ -181,21 +181,26 @@ class ChangePinView(APIView):
 
 
 class ResetPinView(APIView):
-    """Administrative or OTP-verified PIN reset."""
+    """OTP-verified PIN reset (AUTH-003, D08/SEC-008).
+
+    Account recovery remains available without login, but a bare phone + new PIN
+    is never enough: a single-use PIN_RESET verification token or OTP code is required.
+    """
 
     permission_classes = [AllowAny]
+    throttle_classes = [OTPRateThrottle]
 
     def post(self, request):
         serializer = ResetPinSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        phone_number = serializer.validated_data["phone_number"]
-        user = generics.get_object_or_404(User, phone_number=phone_number)
-
         try:
-            reset_pin(
-                user=user,
+            reset_pin_with_otp(
+                phone_number=serializer.validated_data["phone_number"],
                 new_pin=serializer.validated_data["new_pin"],
+                verification_token=serializer.validated_data.get("verification_token") or None,
+                otp_code=serializer.validated_data.get("otp_code") or None,
+                challenge_id=serializer.validated_data.get("challenge_id"),
                 actor=getattr(request, "user", None),
             )
             return Response({"message": "PIN reset successfully."}, status=status.HTTP_200_OK)
