@@ -3,9 +3,17 @@
 from __future__ import annotations
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework import status
 
+from apps.academic.constants import EnrollmentStatus
+from apps.academic.models import Enrollment
 from apps.common.audit.models import AuditEvent
+from apps.institutions.context import tenant_context
+from apps.reports.services import ReportService
+from apps.students.models import StudentProfile
+from apps.users.models import User, UserStatus
 
 
 @pytest.mark.django_db
@@ -61,6 +69,40 @@ class TestMonthlyReport:
         assert row["attendance_percentage"] == 50.0
         assert body["timezone"] == "Asia/Dhaka"
         assert AuditEvent.all_objects.filter(action_code="report.monthly_viewed").exists()
+
+    def test_monthly_report_query_count_is_constant(
+        self, institution_school, academic_year, class_ten, attendance_records
+    ):
+        with tenant_context(institution_school.id):
+            for index in range(2, 5):
+                user = User.objects.create_user(
+                    phone_number=f"+8801788810{index:03d}",
+                    pin="1357",
+                    name=f"Student {index}",
+                    status=UserStatus.ACTIVE,
+                )
+                StudentProfile.all_objects.create(
+                    institution=institution_school,
+                    user=user,
+                    student_id=f"ST-2026-10{index:02d}",
+                    name_en=f"Student {index}",
+                    status="ACTIVE",
+                )
+                Enrollment.objects.create(
+                    institution=institution_school,
+                    student=user,
+                    academic_year=academic_year,
+                    class_grade=class_ten,
+                    status=EnrollmentStatus.ACTIVE,
+                    start_date=academic_year.start_date,
+                )
+
+        with CaptureQueriesContext(connection) as queries:
+            report = ReportService.monthly_attendance(institution_school, month="2026-01")
+
+        assert report["count"] == 4
+        # Fixed query budget: active year, annotated enrollments, profiles.
+        assert len(queries) <= 3
 
     def test_month_without_records_includes_active_students(
         self, head_client, attendance_records, enrollment
