@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { I18nProvider } from '@/lib/i18n/context';
 import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
+import { academicService } from '@/lib/api/academic-service';
 import {
   StudentsWorkflow,
   TeachersWorkflow,
@@ -19,6 +20,27 @@ import {
   SettingsWorkflow,
   FeaturesShowcase,
 } from '@/components/features';
+
+vi.mock('@/lib/api/attendance-service', () => ({
+  attendanceService: {
+    getPeriods: vi.fn().mockResolvedValue([
+      {
+        id: 'period-1',
+        name: 'Period 1',
+        period_number: 1,
+        start_time: '08:00:00',
+        end_time: '08:45:00',
+        is_active: true,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]),
+    getRecords: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+    bulkRecord: vi.fn().mockResolvedValue({ created: 2, updated: 0, unchanged: 0, rejected: 0 }),
+    getSummary: vi.fn().mockResolvedValue({ count: 0, from: null, to: null, results: [] }),
+    createPeriod: vi.fn(),
+  },
+}));
 
 vi.mock('@/lib/api/student-document-service', () => ({
   studentDocumentService: {
@@ -106,7 +128,7 @@ vi.mock('@/lib/api/academic-service', () => ({
     getClasses: vi
       .fn()
       .mockResolvedValue([
-        { id: 'class-1', name: '১০ম শ্রেণি', academic_year: 'year-1', is_active: true },
+        { id: 'class-1', name: '১০ম শ্রেণি (ক শাখা)', academic_year: 'year-1', is_active: true },
       ]),
     getEnrollments: vi.fn().mockResolvedValue([]),
   },
@@ -383,10 +405,34 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
   });
 
   describe('AttendanceWorkflow', () => {
-    it('renders roster, allows marking all present, and submitting attendance', () => {
+    it('renders roster, allows marking all present, and submitting attendance', async () => {
+      vi.mocked(academicService.getEnrollments).mockResolvedValue([
+        {
+          id: 'enr-1',
+          student: 11,
+          student_name: 'আব্দুর রহমান',
+          academic_year: 'year-1',
+          class_grade: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          roll_number: '01',
+          status: 'ACTIVE',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'enr-2',
+          student: 12,
+          student_name: 'ফাতেমা আক্তার',
+          academic_year: 'year-1',
+          class_grade: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          roll_number: '02',
+          status: 'ACTIVE',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
       renderWithProviders(<AttendanceWorkflow />);
 
-      expect(screen.getByText('১০ম শ্রেণি (ক শাখা)')).toBeInTheDocument();
+      expect(await screen.findByText('আব্দুর রহমান')).toBeInTheDocument();
       expect(screen.getByText('দৈনিক উপস্থিতি স্ট্যাটাস')).toBeInTheDocument();
 
       fireEvent.click(screen.getByText('সকলকে উপস্থিত চিহ্নিত করুন'));
@@ -395,7 +441,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getByText('উপস্থিতি রেকর্ড নিশ্চিতকরণ')).toBeInTheDocument();
       fireEvent.click(screen.getByText('জমা দিন'));
 
-      expect(screen.getByText('উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে!')).toBeInTheDocument();
+      expect(await screen.findByText(/উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে/)).toBeInTheDocument();
     });
   });
 
