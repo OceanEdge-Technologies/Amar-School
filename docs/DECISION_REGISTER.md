@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.17 / OCE-53)  
+**Current Milestone:** Milestone 5 — Core Features (M5.15 / OCE-51)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -97,6 +97,7 @@
 | **D72**     | OCE-46       | Leave Workflow, Interim Recipient Routing and Attendance Linkage Boundary                                    | Approved               | 2026-11-19    |
 | **D73**     | OCE-57       | Timetable Assignments, Scoping and Leave-Routing Replacement                                                | Approved               | 2026-11-19    |
 | **D74**     | OCE-53       | Student Teacher-Feedback Policy and Class-Quality Observation Workflow                                      | Approved               | 2026-11-19    |
+| **D75**     | OCE-51       | Student CSV Import Columns, Validation and Atomic Commit Policy                                              | Approved               | 2026-11-19    |
 
 ---
 
@@ -1064,3 +1065,15 @@
   - **Audit:** `feedback.submitted`, `feedback.moderated`, `observation.created`, `observation.responded`.
   - **Frontend:** new `/feedback` workspace with student submission, teacher anonymized summary/observation responses, and leadership moderation/observation creation.
 - **Consequences:** Feedback is usable without inventing HR scoring or public rankings. Anonymity is enforced at serialization and by role-scoped queries. Student-feedback edits, appeals, exports and moderation reversal remain future decisions. Coaching Director access to moderation/observations is explicitly deferred rather than changing PERM-T020.
+
+### D75 & OCE-51: Student CSV Import Columns, Validation and Atomic Commit Policy
+
+- **Context:** OCE-51 requires a safe student CSV import. No canonical frontend import screen existed, and API-OQ-013 leaves preview/partial-import policy open. Student profile fields, enrollment rules, guardians and tenant boundaries are already approved by OCE-38/D05/D06. The owner approved the template and atomic behavior for Release One.
+- **Decision:**
+  - **Template columns:** `student_id`, `name_bn`, `name_en`, `class_code` are required; `admission_number`, `phone_number`, `roll_number`, `guardian_name`, `guardian_phone`, `guardian_relationship`, `address` are optional.
+  - **Scope:** active academic year is required; `class_code` resolves an active institution class by code or name; all matching and creation are institution-scoped.
+  - **Validation:** required fields, duplicate `student_id`/`admission_number` within the file, existing institution records, unknown/archived class, UTF-8 encoding, 2 MB/2,000-row limits. Errors are returned by CSV row before any write.
+  - **Atomic commit:** if any row is invalid, no students are created. No partial import in Release One. A successful commit creates students/enrollments/guardian links through the existing `StudentService` contracts and audits `student.imported`.
+  - **Permissions:** existing student management rules (Head Teacher, Coaching Director, Authorized Staff); teachers/students denied.
+  - **Frontend:** Students workspace adds CSV selection, validation preview with row errors, and explicit commit; no silent fixture fallback.
+- **Consequences:** Imports are safe and reversible by validation first. Large asynchronous imports and partial-success semantics remain future work if needed. Duplicate matching uses existing student/admission identifiers; phone matching is left to existing account resolution.

@@ -11,6 +11,7 @@ import {
   ArchiveStudentPayload,
   CreateStudentPayload,
   PaginatedResponse,
+  RequestOptions,
   StudentProfileRecord,
   UpdateStudentPayload,
 } from './types';
@@ -74,5 +75,25 @@ export const studentService = {
   ): Promise<{ message: string; student: StudentProfileRecord }> {
     const path = resolveEndpointPath(API_ENDPOINTS.STUDENT_ARCHIVE.path, { id });
     return apiClient.post<{ message: string; student: StudentProfileRecord }>(path, payload);
+  },
+};
+
+export const studentImportService = {
+  async preview(
+    file: File,
+    options?: RequestOptions,
+  ): Promise<import('./types').StudentImportPreview> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return apiClient.post(API_ENDPOINTS.STUDENT_IMPORT_PREVIEW.path, formData, options);
+  },
+
+  async commit(
+    file: File,
+    options?: RequestOptions,
+  ): Promise<{ created: number; errors: import('./types').StudentImportError[] }> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    return apiClient.post(API_ENDPOINTS.STUDENT_IMPORT_COMMIT.path, formData, options);
   },
 };

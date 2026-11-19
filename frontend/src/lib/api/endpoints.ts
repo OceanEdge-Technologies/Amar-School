@@ -368,6 +368,22 @@ export const API_ENDPOINTS = {
   // ============================================================================
   // Pending M5 Module Endpoints (PENDING_BACKEND_M5 - Blockers for later M7 tasks)
   // ============================================================================
+  STUDENT_IMPORT_PREVIEW: {
+    path: '/students/import/preview/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-51',
+    description: 'Student CSV preview and row-level validation',
+  },
+  STUDENT_IMPORT_COMMIT: {
+    path: '/students/import/commit/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-51',
+    description: 'Atomic student CSV import commit',
+  },
   STUDENTS_MANAGEMENT: {
     path: '/students/',
     method: 'GET',
