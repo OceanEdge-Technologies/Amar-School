@@ -4,6 +4,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 
+from apps.common.audit.models import AuditEvent
 from apps.institutions.models import Institution, InstitutionType
 from apps.users.exceptions import (
     AccountInactiveError,
@@ -274,6 +275,7 @@ class TestLogoutAndSessionRevocation:
         session2.refresh_from_db()
         assert session1.is_active is False
         assert session2.is_active is False
+        assert AuditEvent.all_objects.filter(action_code="auth.sessions.all_revoked").exists()
 
     def test_pin_change_revokes_all_active_sessions(self, active_user):
         login_res = login_user(phone_number=active_user.phone_number, pin="1357")

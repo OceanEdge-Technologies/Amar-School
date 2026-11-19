@@ -233,6 +233,40 @@ class StudentDocumentService:
         )
 
     @classmethod
+    def record_view(
+        cls,
+        document: StudentDocument,
+        *,
+        actor_user: User,
+        actor_membership: InstitutionMembership,
+        access: str,
+        request_id: str = "",
+        ip_address: str | None = None,
+    ) -> None:
+        """Audit access to a restricted student document (OCE-56 / D08).
+
+        ``access`` is a narrow label such as ``metadata`` or ``download``. The
+        payload intentionally excludes filenames, descriptions and file keys.
+        """
+        if not cls.can_view(document, actor_membership):
+            raise PermissionDenied("You cannot view this document.")
+        record_audit_event(
+            action_code="student_document.viewed",
+            entity_type="student_document",
+            entity_id=str(document.id),
+            institution_id=document.institution_id,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            metadata={
+                "access": access,
+                "document_type": document.document_type,
+                "student_id": str(document.student_id),
+            },
+        )
+
+    @classmethod
     def get_download_url(
         cls,
         document: StudentDocument,
@@ -245,7 +279,7 @@ class StudentDocumentService:
     ):
         if not cls.can_view(document, membership):
             raise PermissionDenied("You cannot download this document.")
-        return FileStorageService.get_presigned_download_url(
+        payload = FileStorageService.get_presigned_download_url(
             stored_file=document.file,
             actor_user=user,
             actor_membership=membership,
@@ -254,3 +288,12 @@ class StudentDocumentService:
             request_id=request_id,
             ip_address=ip_address,
         )
+        cls.record_view(
+            document,
+            actor_user=user,
+            actor_membership=membership,
+            access="download",
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+        return payload

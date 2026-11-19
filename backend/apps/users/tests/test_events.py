@@ -4,9 +4,11 @@ from unittest.mock import patch
 
 import pytest
 
+from apps.common.audit.models import AuditEvent
 from apps.institutions.models import Institution
 from apps.users.events import (
     log_account_status_changed,
+    log_leave_override,
     log_membership_approved,
     log_membership_created,
     log_membership_rejected,
@@ -14,8 +16,10 @@ from apps.users.events import (
     log_otp_failed,
     log_otp_requested,
     log_otp_verified,
+    log_permission_denied,
     log_pin_changed,
     log_pin_reset,
+    log_restricted_document_deleted,
     log_user_registered,
     logger,
 )
@@ -145,3 +149,47 @@ class TestAuditEvents:
             _, kwargs = mock_info.call_args
             assert kwargs["extra"]["event_type"] == "membership.rejected"
             assert kwargs["extra"]["reason"] == "Test Reason"
+
+
+@pytest.mark.django_db
+class TestReservedCatalogueEvents:
+    """Reserved helper events remain persisted and catalogued for compatibility."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.inst = Institution.objects.create(name="School Reserved", code="res-01")
+        self.user = User.objects.create_user(phone_number="01711888888", pin="5829")
+
+    def test_leave_override_helper_persists_event(self):
+        from types import SimpleNamespace
+
+        leave = SimpleNamespace(id="leave-1", student_id="student-1", institution_id=self.inst.id)
+        log_leave_override(leave, actor=self.user, reason="Medical override")
+        event = AuditEvent.all_objects.filter(action_code="leave.student.override").first()
+        assert event is not None
+        assert event.institution_id == self.inst.id
+        assert event.metadata["reason"] == "Medical override"
+
+    def test_restricted_document_deleted_helper_persists_event(self):
+        from types import SimpleNamespace
+
+        document = SimpleNamespace(
+            id="document-1", student_id="student-1", institution_id=self.inst.id, title="Report"
+        )
+        log_restricted_document_deleted(document, actor=self.user, reason="Retention expiry")
+        event = AuditEvent.all_objects.filter(action_code="student_document.deleted").first()
+        assert event is not None
+        assert event.institution_id == self.inst.id
+
+    def test_permission_denied_helper_persists_event(self):
+        log_permission_denied(
+            self.user,
+            permission="reports.view",
+            institution=self.inst,
+            target="reports/summary",
+            reason="Role not permitted",
+        )
+        event = AuditEvent.all_objects.filter(action_code="authz.permission_denied").first()
+        assert event is not None
+        assert event.institution_id == self.inst.id
+        assert event.metadata["permission"] == "reports.view"

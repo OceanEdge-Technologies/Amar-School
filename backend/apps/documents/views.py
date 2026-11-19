@@ -165,6 +165,14 @@ class StudentDocumentDetailView(BaseDocumentView):
         document = self._get_document(request, id)
         if not StudentDocumentService.can_view(document, membership):
             raise PermissionDenied("You cannot view this document.")
+        StudentDocumentService.record_view(
+            document,
+            actor_user=request.user,
+            actor_membership=membership,
+            access="metadata",
+            request_id=get_current_request_id() or "",
+            ip_address=request.META.get("REMOTE_ADDR"),
+        )
         return Response(StudentDocumentSerializer(document).data)
 
     def patch(self, request, id, *args, **kwargs):

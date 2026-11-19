@@ -191,6 +191,7 @@ class TestApprovalAndPublication:
         submit = teacher_client.post(f"/api/v1/exams/{exam['id']}/submit/")
         assert submit.status_code == status.HTTP_200_OK
         assert submit.json()["status"] == "SUBMITTED"
+        assert AuditEvent.all_objects.filter(action_code="exam.submitted").exists()
 
         # Teacher cannot approve.
         assert (
@@ -208,6 +209,7 @@ class TestApprovalAndPublication:
         assert approve.status_code == status.HTTP_200_OK
         assert approve.json()["status"] == "APPROVED"
         assert ExamApproval.all_objects.filter(exam_id=exam["id"], decision="APPROVED").exists()
+        assert AuditEvent.all_objects.filter(action_code="exam.approved").exists()
 
         publish = teacher_client.post(f"/api/v1/exams/{exam['id']}/publish/")
         assert publish.status_code == status.HTTP_200_OK
@@ -271,6 +273,7 @@ class TestApprovalAndPublication:
         )
         assert reject.status_code == status.HTTP_200_OK
         assert reject.json()["status"] == "REJECTED"
+        assert AuditEvent.all_objects.filter(action_code="exam.rejected").exists()
 
         # Correction returns the exam to DRAFT.
         teacher_client.put(

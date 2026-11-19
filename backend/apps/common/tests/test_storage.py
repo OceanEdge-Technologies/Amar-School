@@ -847,6 +847,9 @@ class TestStorageCleanupTask:
             # Verify old_del is deleted from DB and physical disk
             assert not StoredFile.all_objects.filter(id=old_del.id).exists()
             assert not adapter.file_exists(old_del.storage_key)
+            assert AuditEvent.all_objects.filter(
+                action_code="file.physically_purged", entity_id=str(old_del.id)
+            ).exists()
 
             # Verify active and recent_del are still present
             assert StoredFile.all_objects.filter(id=active_file.id).exists()

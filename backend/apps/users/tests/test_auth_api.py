@@ -6,6 +6,7 @@ from django.core.cache import cache
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from apps.common.audit.models import AuditEvent
 from apps.institutions.models import Institution, InstitutionType
 from apps.users.models import (
     AuthSession,
@@ -112,6 +113,7 @@ class TestLoginAPI:
         assert response.cookies["access_token"]["httponly"] is True
         assert "refresh_token" in response.cookies
         assert response.cookies["refresh_token"]["httponly"] is True
+        assert AuditEvent.all_objects.filter(action_code="auth.login.success").exists()
 
     def test_login_invalid_credentials_returns_400(self, api_client, active_user):
         url = "/api/v1/auth/login/"
@@ -120,6 +122,7 @@ class TestLoginAPI:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data["error"]["code"] == "INVALID_CREDENTIALS"
+        assert AuditEvent.all_objects.filter(action_code="auth.login.failed").exists()
 
     def test_login_lockout_returns_429(self, api_client, active_user):
         url = "/api/v1/auth/login/"
@@ -133,6 +136,7 @@ class TestLoginAPI:
         res5 = api_client.post(url, {"phone_number": phone, "pin": "9999"}, format="json")
         assert res5.status_code == status.HTTP_429_TOO_MANY_REQUESTS
         assert res5.data["error"]["code"] == "ACCOUNT_LOCKED"
+        assert AuditEvent.all_objects.filter(action_code="auth.account.locked").exists()
 
 
 @pytest.mark.django_db
@@ -152,6 +156,7 @@ class TestRefreshTokenAPI:
         assert "refresh_token" in data
         assert data["access_token"] != login_res["access_token"]
         assert data["refresh_token"] != old_refresh
+        assert AuditEvent.all_objects.filter(action_code="auth.token.refreshed").exists()
 
     def test_refresh_token_from_cookie(self, api_client, active_user):
         login_res = login_user(phone_number=active_user.phone_number, pin="1357")
@@ -175,6 +180,7 @@ class TestRefreshTokenAPI:
         replay_res = api_client.post(url, {"refresh_token": original_refresh}, format="json")
         assert replay_res.status_code == status.HTTP_401_UNAUTHORIZED
         assert replay_res.data["error"]["code"] == "TOKEN_REPLAY_DETECTED"
+        assert AuditEvent.all_objects.filter(action_code="auth.token.replay_detected").exists()
 
     def test_refresh_missing_token_returns_400(self, api_client):
         url = "/api/v1/auth/refresh/"
@@ -201,6 +207,7 @@ class TestLogoutAPI:
         session.refresh_from_db()
         assert session.is_active is False
         assert session.revoked_at is not None
+        assert AuditEvent.all_objects.filter(action_code="auth.token.revoked").exists()
 
     def test_logout_with_bearer_token(self, api_client, active_user):
         login_res = login_user(phone_number=active_user.phone_number, pin="1357")
