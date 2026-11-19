@@ -387,9 +387,47 @@ class PrivateFile:
 # Plan Entitlement Resolution Helpers
 # =============================================================================
 
+_SUBSCRIPTION_CACHE_MISSING = object()
+
+
+def _active_subscription_assignment(institution: Institution | None):
+    """Return the active DB plan assignment, memoised per institution instance."""
+    if not institution or not getattr(institution, "id", None):
+        return None
+
+    cached = getattr(institution, "_subscription_assignment_cache", _SUBSCRIPTION_CACHE_MISSING)
+    if cached is not _SUBSCRIPTION_CACHE_MISSING:
+        return cached
+
+    from apps.subscriptions.models import InstitutionPlanAssignment
+
+    assignment = (
+        InstitutionPlanAssignment.objects.filter(
+            institution_id=institution.id,
+            status="ACTIVE",
+        )
+        .select_related("plan")
+        .first()
+    )
+    institution._subscription_assignment_cache = assignment  # type: ignore[attr-defined]
+    return assignment
+
+
+def invalidate_subscription_cache(institution: Institution | None) -> None:
+    """Drop per-request subscription memoisation after an owner write."""
+    if not institution:
+        return
+    for attribute in ("_subscription_assignment_cache", "_subscription_entitlements_cache"):
+        if hasattr(institution, attribute):
+            delattr(institution, attribute)
+
 
 def get_institution_plan(institution: Institution | None) -> str:
-    """Extract configured subscription plan from institution settings."""
+    """Return the assigned plan code, falling back to legacy settings (D55-D66)."""
+    assignment = _active_subscription_assignment(institution)
+    if assignment is not None:
+        return assignment.plan.code
+
     if (
         not institution
         or not hasattr(institution, "settings")
@@ -400,7 +438,27 @@ def get_institution_plan(institution: Institution | None) -> str:
 
 
 def get_institution_entitlements(institution: Institution | None) -> set[str]:
-    """Resolve full set of active plan entitlements for an institution."""
+    """Resolve active plan entitlements, preferring the database assignment."""
+    from apps.subscriptions.constants import MANDATORY_ENTITLEMENTS
+
+    assignment = _active_subscription_assignment(institution)
+    if assignment is not None:
+        cached = getattr(
+            institution, "_subscription_entitlements_cache", _SUBSCRIPTION_CACHE_MISSING
+        )
+        if cached is not _SUBSCRIPTION_CACHE_MISSING:
+            return set(cached)
+
+        enabled = {
+            grant.entitlement.code
+            for grant in assignment.plan.entitlement_grants.filter(enabled=True).select_related(
+                "entitlement"
+            )
+        }
+        resolved = enabled | set(MANDATORY_ENTITLEMENTS)
+        institution._subscription_entitlements_cache = frozenset(resolved)  # type: ignore[attr-defined]
+        return resolved
+
     if (
         not institution
         or not hasattr(institution, "settings")
@@ -411,11 +469,11 @@ def get_institution_entitlements(institution: Institution | None) -> set[str]:
     # Custom explicit entitlement list in settings overrides defaults
     custom = institution.settings.get("entitlements")
     if custom is not None and isinstance(custom, list | set | tuple):
-        return {str(item) for item in custom}
+        return {str(item) for item in custom} | set(MANDATORY_ENTITLEMENTS)
 
     plan = get_institution_plan(institution)
     plan_set = PLAN_ENTITLEMENTS.get(plan, PLAN_ENTITLEMENTS["BASIC"])
-    return {e.value for e in plan_set}
+    return {e.value for e in plan_set} | set(MANDATORY_ENTITLEMENTS)
 
 
 def has_plan_entitlement(

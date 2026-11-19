@@ -49,6 +49,7 @@ LOCAL_APPS = [
     "apps.academic.apps.AcademicConfig",
     "apps.students.apps.StudentsConfig",
     "apps.teachers.apps.TeachersConfig",
+    "apps.subscriptions.apps.SubscriptionsConfig",
 ]
 
 AUTH_USER_MODEL = "users.User"

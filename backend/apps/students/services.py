@@ -70,6 +70,11 @@ class StudentService:
         ip_address: str | None = None,
     ) -> StudentProfile:
         """Create a student profile with associated membership, enrollment, and guardian links."""
+        # 0. Enforce the institution's configured plan student limit (D56/D57/D62).
+        from apps.subscriptions.services import SubscriptionService
+
+        SubscriptionService.check_student_limit(institution)
+
         # 1. Check student_id uniqueness within institution
         clean_student_id = student_id.strip()
         if not clean_student_id:

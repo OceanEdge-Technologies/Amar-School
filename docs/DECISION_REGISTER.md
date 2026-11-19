@@ -1,7 +1,7 @@
 # Amar School — Architecture Decision Register (ADR)
 
 **Repository:** `Amar-School`  
-**Current Milestone:** Milestone 5 — Core Features (M5.3 / OCE-39)  
+**Current Milestone:** Milestone 5 — Core Features (M5.14 / OCE-50 planning)  
 **Last Updated:** 2026-11-19
 
 ---
@@ -77,6 +77,18 @@
 | **D52**     | OCE-39       | Teacher, Subject, and Assignment Audit Event Catalogue                                                        | Approved               | 2026-11-19    |
 | **D53**     | OCE-39       | Tenant-Scoped Subject Ownership and Teacher-Subject Assignment Rules                                          | Approved               | 2026-11-19    |
 | **D54**     | OCE-39       | OCE-39 Teacher and Subject API Contract and Deferred Boundaries                                               | Approved               | 2026-11-19    |
+| **D55**     | OCE-50       | Coaching Center Student Limit Remains Unset and Is Distinct from Unlimited                                    | Approved               | 2026-11-19    |
+| **D56**     | OCE-50       | Basic and Standard Student Limits Are Hard Caps                                                               | Approved               | 2026-11-19    |
+| **D57**     | OCE-50       | Student-Limit Enforcement, Downgrade and Lapse Behaviour                                                      | Approved               | 2026-11-19    |
+| **D58**     | OCE-50       | Platform-Owner Identity and Plan-Control Authorization Boundary                                               | Approved               | 2026-11-19    |
+| **D59**     | OCE-50       | No Per-Plan Storage or File-Upload Limits in Release One                                                     | Approved               | 2026-11-19    |
+| **D60**     | OCE-50       | Backend Contract for Lower-Plan AI Access                                                                     | Approved               | 2026-11-19    |
+| **D61**     | OCE-50       | Institution Subscription Entitlement Read Access                                                             | Approved               | 2026-11-19    |
+| **D62**     | OCE-50       | Student Counting Definition for Plan Limits                                                                   | Approved               | 2026-11-19    |
+| **D63**     | OCE-50       | Explicit Unlimited vs Unset Student-Limit Representation                                                      | Approved               | 2026-11-19    |
+| **D64**     | OCE-50       | Plan Assignment Status and Immediate Effective Date                                                           | Approved               | 2026-11-19    |
+| **D65**     | OCE-50       | In-Place Plan Editing Without Versioning                                                                      | Approved               | 2026-11-19    |
+| **D66**     | OCE-50       | Server-Side Enforcement of Mandatory Plan Entitlements                                                       | Approved               | 2026-11-19    |
 
 ---
 
@@ -799,3 +811,127 @@
   - `TEACHERS_MANAGEMENT` and new subject entries move to `VERIFIED_AVAILABLE` only after merge.
   - Explicitly **deferred**: `class_subjects` and `/class-subjects` (OCE-57), teacher CSV import and its columns (OCE-52), teacher feedback (OCE-53), leave-derived status (OCE-46), and any timetable model.
 - **Consequences:** D07 remains a draft and is not rewritten by this decision; OCE-39's contract is the verified subset for this module. Frontend typed contracts and the endpoint registry must match it exactly.
+
+### D55 & OCE-50: Coaching Center Student Limit Remains Unset and Is Distinct from Unlimited
+
+- **Context:** DEC-09 and the PRD Addendum state the Coaching Center limit as "not stated"; OQ-013, D06 DB-OQ-014 and D11 R-015 all forbid inventing one. D06 §11.1 warns that a `NULL` `student_limit` may represent unlimited only after semantics are confirmed. The owner approved leaving the Coaching Center limit unset rather than choosing a number.
+- **Decision:**
+  - The Coaching Center plan is seeded with **no student limit configured**. No numeric limit is invented.
+  - "Unset" is represented explicitly: `student_limit = NULL` with `unlimited_students = FALSE`. Premium alone uses `student_limit = NULL` with `unlimited_students = TRUE`. D06's schema gains this boolean so `NULL` is never overloaded.
+  - While the limit is unset, the limit helper reports `limit_configured = false` and **does not block** student creation. The owner can configure a limit later without a code change.
+  - Enforcement behaviour for a configured Coaching Center limit follows D56/D57 once a value exists.
+- **Consequences:** `unlimited_students` is an additive refinement to D06 §11.1 and is flagged for confirmation in the OCE-50 specification. Tests must prove unset ≠ unlimited. OQ-013 stays open in the upstream documents and is not silently resolved. **Confirmed by D63; the representation is now approved.**
+
+### D56 & OCE-50: Basic and Standard Student Limits Are Hard Caps
+
+- **Context:** D05 §10.3, D02 WF-012, OQ-014 and D11 R-014 leave open whether the approximately 200 and 500 limits are caps or guidance, and require an owner-approved count definition. The owner approved treating both as hard caps.
+- **Decision:**
+  - School Basic enforces **200** students; School Standard enforces **500**; both are hard caps at student creation.
+  - The count is performed server-side against the approved D62 definition; no client-supplied count or plan is trusted.
+  - Premium remains unlimited; the Coaching Center plan remains unset per D55.
+  - A cap applies to new student creation only; it never mutates existing records.
+- **Consequences:** Boundary tests at `limit-1`, `limit` and `limit+1` are required. The counting definition is now approved as D62, unblocking enforcement. Upstream open question OQ-014 is superseded by this decision without rewriting D05.
+
+### D57 & OCE-50: Student-Limit Enforcement, Downgrade and Lapse Behaviour
+
+- **Context:** OQ-015, D05 §10.3, D02 WF-010/WF-012, D06 DB-OQ-015 and D11 R-016 require a decision on over-limit behaviour, plan transitions and lapse. D05 explicitly forbids deleting records or disabling historical reads as an invented response. The owner approved a non-destructive, block-on-create policy.
+- **Decision:**
+  - At or over a hard cap, student creation returns **409 `STUDENT_LIMIT_REACHED`**. No partial creation, deletion, archiving or silent reassignment occurs.
+  - Archiving, withdrawal and graduation are never blocked and may reduce the count under D62.
+  - A downgrade below current usage preserves every record; reads and updates continue; only new creation is blocked until usage falls below the cap.
+  - Plan assignment is manual and remains `ACTIVE` until the owner supersedes it. There is **no automatic expiry, grace period or lapse automation** in Release One.
+  - No read lockout, data deletion or feature shutdown follows a downgrade.
+- **Consequences:** Assignment rows use only `ACTIVE`/`SUPERSEDED` and take effect immediately. Billing stays manual; no payment or renewal entities are introduced. OQ-015 is resolved for Release One without rewriting upstream documents.
+
+### D58 & OCE-50: Platform-Owner Identity and Plan-Control Authorization Boundary
+
+- **Context:** OQ-016, API-OQ-014, D07 §4.12 and D11 mark the owner identity and owner API as unresolved and blocked. D04 AUTHZ-010 already reserves `plan.manage` for superusers/staff and isolates it from institution roles. The owner approved reusing that boundary instead of building a separate login.
+- **Decision:**
+  - `plan.manage` remains the single owner capability and is granted only to Django **superusers or staff**.
+  - Owner endpoints live under `/api/v1/platform/…`; they require `plan.manage`, are evaluated before tenant resolution, and ignore `X-Institution-ID`.
+  - No institution role—including Head Teacher, Coaching Director or Authorized Staff—can create/edit plans, change entitlements, configure limits or assign plans.
+  - No separate owner login, role or permission model is introduced in Release One.
+  - The owner UI remains out of scope for OCE-50; D07's "blocked by owner auth decision" status is superseded for backend implementation only.
+- **Consequences:** Platform events are audited with `institution_id = NULL`. A future owner UI can reuse the same capability. The owner identity model can still be revisited without schema changes to subscriptions.
+
+### D59 & OCE-50: No Per-Plan Storage or File-Upload Limits in Release One
+
+- **Context:** OQ-017, D05 §10.3, D06 DB-OQ-017 and D11 R-025 leave storage limits open and warn against inferring them. The owner approved keeping storage rules flat for Release One.
+- **Decision:**
+  - Plan entitlements do **not** include storage or file-upload limits. Existing platform-wide storage validation remains unchanged.
+  - No quota fields, usage counters or upload-size variations are added by OCE-50.
+- **Consequences:** OQ-017 is resolved as "no per-plan storage limits in Release One" without rewriting D05/D06. Revisiting it later requires a new decision and additive schema, not a breaking change.
+
+### D60 & OCE-50: Backend Contract for Lower-Plan AI Access
+
+- **Context:** OQ-018 and D05 §11 ask whether non-Premium AI features are hidden or shown with an upgrade message. The backend must remain authoritative regardless of UI (BR-PL-007, PERM-T015).
+- **Decision:**
+  - AI operations continue to require both the role permission (`ai.tools.use`) and the `ai_tools` entitlement.
+  - When the entitlement is missing, the backend returns **403 `ENTITLEMENT_REQUIRED`** with `details.required_entitlement = "ai_tools"`.
+  - Feature modules must call the shared entitlement helper; plan-name comparisons are forbidden.
+  - Hiding versus showing an upgrade prompt is a frontend concern and is deferred.
+- **Consequences:** M5.18 (OCE-54) can build against a stable error contract. The frontend can render either hidden or upsell states without backend changes. OQ-018 is resolved for the backend only.
+
+### D61 & OCE-50: Institution Subscription Entitlement Read Access
+
+- **Context:** The canonical frontend registers `GET /subscriptions/entitlements/` as `PENDING_BACKEND_M5` with dependency OCE-50 (`frontend/src/lib/api/endpoints.ts`). Feature gating is needed across roles, not only leadership, while edits must stay owner-only.
+- **Decision:**
+  - `GET /api/v1/subscriptions/entitlements/` is **read-only** and available to any authenticated user with an active membership in the resolved institution, regardless of role.
+  - The response exposes plan code/name/price/limit state, the six entitlement flags, current student usage and assignment start.
+  - Non-members, suspended institutions and unauthenticated callers are denied; no institution role can edit plans or entitlements.
+  - No new institution permission key is introduced.
+- **Consequences:** All roles can gate features consistently without leaking another tenant's data. The endpoint registry entry can move to `VERIFIED_AVAILABLE` after merge. Owner-only mutation remains governed by D58.
+
+### D62 & OCE-50: Student Counting Definition for Plan Limits
+
+- **Context:** D56 makes Basic (200) and Standard (500) hard caps, but D05 §10.3, D02 WF-012 and D06 leave the count definition open: "whether inactive/withdrawn students count" is explicitly unresolved. `StudentProfile` (`backend/apps/students/models.py`) has six statuses plus an independent `is_archived` flag, and `Enrollment` rows are historical academic records. The owner approved the proposed counting rule so enforcement can be enabled without guessing.
+- **Decision:**
+  - The count is the number of `StudentProfile` rows in the institution where `is_archived = False` **and** `status ∈ {ACTIVE, INACTIVE, SUSPENDED}`.
+  - `GRADUATED`, `WITHDRAWN` and `ARCHIVED` (`is_archived=True`) do **not** count.
+  - `Enrollment` records are never counted; they remain historical records only.
+  - Archiving a student frees a seat without deleting history (DEC-05 preserved).
+  - The count is computed server-side using this definition; clients cannot supply a count.
+- **Consequences:** Limit enforcement is unblocked. Boundary tests must cover inactive, suspended, graduated, withdrawn and archived profiles. Archiving may reduce usage below a cap. Any future lifecycle status must be classified in this decision before it can affect limits. D05/D02 are resolved for Release One without being rewritten.
+
+### D63 & OCE-50: Explicit Unlimited vs Unset Student-Limit Representation
+
+- **Context:** D06 §11.1 warns that a `NULL` `student_limit` may represent unlimited only after semantics are confirmed, while D55 requires the Coaching Center limit to remain unset and Premium to be unlimited. A single nullable column cannot express both states safely.
+- **Decision:**
+  - `subscription_plans.unlimited_students` (Boolean, default `FALSE`) is added to the D06 schema.
+  - Premium: `student_limit = NULL`, `unlimited_students = TRUE`.
+  - Coaching Center: `student_limit = NULL`, `unlimited_students = FALSE` (not configured).
+  - Capped plans: `student_limit` non-null, `unlimited_students = FALSE`.
+  - Database check constraint: `student_limit IS NULL OR unlimited_students = FALSE`.
+  - The read API exposes both fields; "unset" never blocks creation, "unlimited" never blocks creation, and only a configured cap enforces D56/D57.
+- **Consequences:** The two limit states are unambiguous in storage, API and tests. D06's warning is satisfied without reinterpreting `NULL`. Future plans must declare one of the three states explicitly.
+
+### D64 & OCE-50: Plan Assignment Status and Immediate Effective Date
+
+- **Context:** D06 §11.3 leaves assignment status values and effective-date semantics open (DB-OQ-015), while D57 requires manual assignment without automatic expiry. D02 WF-010 also leaves assignment duration and history open.
+- **Decision:**
+  - `institution_plan_assignments.status` supports exactly `ACTIVE` and `SUPERSEDED`.
+  - `effective_from` is set to the assignment timestamp; `effective_to` is set when superseded. Assignment takes effect immediately.
+  - A partial unique index allows at most one `ACTIVE` assignment per institution; creating a new assignment supersedes the previous row in the same transaction.
+  - No `EXPIRED`, `CANCELED`, grace-period or scheduled-future states are introduced in Release One.
+  - History is append-preserved; prior assignments are never deleted.
+- **Consequences:** Plan changes are immediate, auditable and race-safe. Future effective-dated or lapse policies require a new decision and additive schema. DB-OQ-015 is resolved for Release One without rewriting D06.
+
+### D65 & OCE-50: In-Place Plan Editing Without Versioning
+
+- **Context:** OCE-50 requires plan data to be editable without code changes, while D02 WF-009 leaves "impact of edits on existing institutions" and plan versioning open. Building a version table would add scope beyond the approved narrow owner-control area.
+- **Decision:**
+  - Plans are edited in place; `code` is immutable after creation, while `name`, `price_amount`, limit state and `is_active` remain editable.
+  - Edits affect every institution currently assigned to the plan on the next request; there is no draft/publish workflow and no plan version history table.
+  - Every edit writes an audit event with before/after values (D52 pattern, `subscription.plan.updated`).
+  - A plan with `ACTIVE` assignments cannot be deactivated until those institutions are reassigned.
+- **Consequences:** Owner changes are immediate and fully audited. Plan versioning, scheduled pricing and historical price reconstruction are explicitly deferred. D02 WF-009 is resolved for Release One without rewriting D02.
+
+### D66 & OCE-50: Server-Side Enforcement of Mandatory Plan Entitlements
+
+- **Context:** DEC-09 gives the owner control over per-plan SMS rules, but PLAN-003/004/008 (and BR-PL-004/005/006) define product minimums: result SMS, monthly attendance reports, push and email on every plan; immediate absence SMS and AI tools Premium-only; no daily per-student attendance SMS. R4 originally proposed warnings; the owner required server-side enforcement instead of advisory warnings.
+- **Decision:**
+  - **Mandatory entitlements** — `result_sms`, `monthly_attendance_report`, `push_notifications`, `email_notifications` — must be enabled on every plan. The owner API rejects any attempt to disable them with `409 MANDATORY_ENTITLEMENT`; seed and validation enforce this.
+  - **Premium-only entitlements** — `immediate_absence_sms`, `ai_tools` — may only be enabled on the `PREMIUM` plan. Enabling them on any other plan is rejected with `409 PLAN_CONSTRAINT_VIOLATION`. Disabling them on Premium remains an owner choice.
+  - There is no `daily_attendance_sms` entitlement; the API rejects unknown codes.
+  - Constraints are enforced in the service layer and validated on both plan creation and entitlement updates; the client cannot bypass them.
+- **Consequences:** Product rules cannot be violated through owner configuration. The owner retains legitimate control within approved constraints. Tests must cover disabling a mandatory entitlement, enabling a Premium-only entitlement on Basic/Standard/Coaching and unknown codes. This decision supersedes the warning-only approach in the earlier R4 draft.
