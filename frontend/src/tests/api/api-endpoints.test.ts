@@ -84,6 +84,10 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     // M5 timetable (OCE-57)
     expect(availablePaths).toContain('/timetables/');
     expect(availablePaths).toContain('/timetables/:id/');
+
+    // M5 feedback (OCE-53)
+    expect(availablePaths).toContain('/feedback/teacher/');
+    expect(availablePaths).toContain('/feedback/observations/');
   });
 
   it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
@@ -93,7 +97,6 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
       MARKS_RESULTS_APPROVAL: 'OCE-42',
       REPORTS_SUMMARY: 'OCE-49',
       SUBSCRIPTION_ENTITLEMENTS: 'OCE-50',
-      TEACHER_FEEDBACK: 'OCE-53',
     };
 
     for (const [key, expectedIssue] of Object.entries(expectedDependencies)) {

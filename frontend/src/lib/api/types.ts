@@ -1115,3 +1115,77 @@ export interface CreateTimetableAssignmentPayload {
   effective_from?: string | null;
   effective_to?: string | null;
 }
+
+export type FeedbackModerationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface TeacherFeedbackRecord {
+  id: string;
+  teacher_membership_id: number;
+  teacher_name: string;
+  subject_name: string;
+  academic_year_name: string;
+  clarity: number;
+  helpfulness: number;
+  pace: number;
+  conduct: number;
+  effectiveness: number;
+  comment: string;
+  moderation_status: FeedbackModerationStatus;
+  moderation_comment: string;
+  created_at: string;
+  student_name: string;
+}
+
+export interface CreateTeacherFeedbackPayload {
+  teacher_membership_id: number;
+  subject_id: string;
+  academic_year_id: string;
+  clarity: number;
+  helpfulness: number;
+  pace: number;
+  conduct: number;
+  effectiveness: number;
+  comment?: string;
+}
+
+export interface FeedbackSummaryRow {
+  teacher_membership_id: number;
+  teacher_name: string;
+  responses: number;
+  clarity: number;
+  helpfulness: number;
+  pace: number;
+  conduct: number;
+  effectiveness: number;
+}
+
+export interface ClassQualityObservationRecord {
+  id: string;
+  academic_year_name: string;
+  class_id: string;
+  class_name: string;
+  teacher_membership_id: number;
+  teacher_name: string;
+  reviewer_name: string;
+  observation_date: string;
+  regularity_notes: string;
+  punctuality_notes: string;
+  syllabus_progress_notes: string;
+  observations: string;
+  improvement_plan: string;
+  teacher_response: string;
+  responded_at: string | null;
+  created_at: string;
+}
+
+export interface CreateObservationPayload {
+  academic_year_id: string;
+  class_id: string;
+  teacher_membership_id: number;
+  observation_date: string;
+  observations: string;
+  regularity_notes?: string;
+  punctuality_notes?: string;
+  syllabus_progress_notes?: string;
+  improvement_plan?: string;
+}

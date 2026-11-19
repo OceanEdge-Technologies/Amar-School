@@ -22,7 +22,8 @@ export interface NavItem {
     | 'FileText'
     | 'FolderArchive'
     | 'BarChart3'
-    | 'Settings';
+    | 'Settings'
+    | 'MessageSquare';
   roles: UserRole[];
   institutionTypes?: InstitutionType[];
   section: NavSection;
@@ -145,6 +146,16 @@ export const NAVIGATION_ITEMS: NavItem[] = [
     ],
     section: 'academic',
     quickNav: true,
+  },
+  {
+    id: 'feedback',
+    href: '/feedback',
+    titleKey: 'feedback',
+    titleBn: 'প্রতিক্রিয়া ও পর্যবেক্ষণ',
+    titleEn: 'Feedback & Observations',
+    iconName: 'MessageSquare',
+    roles: ['HEAD_TEACHER', 'COACHING_DIRECTOR', 'ASSISTANT_HEAD_TEACHER', 'TEACHER', 'STUDENT'],
+    section: 'academic',
   },
   {
     id: 'exams',
