@@ -2,13 +2,12 @@
 
 import React from 'react';
 import { MetricCard } from '../metric-card';
-import { ScheduleTable } from '../schedule-table';
+import { TodayTimetableTable } from '../today-timetable-table';
 import { PendingApprovals } from '../pending-approvals';
 import { QuickActions } from '../quick-actions';
 import { ActivityFeed } from '../activity-feed';
 import {
   TEACHER_METRICS,
-  TEACHER_TODAY_SCHEDULE,
   TEACHER_PENDING_LEAVES,
   TEACHER_QUICK_ACTIONS,
   SAMPLE_RECENT_ACTIVITIES,
@@ -32,7 +31,7 @@ export function TeacherView({ headingLevel = 'h3' }: TeacherViewProps) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {/* Today's Teaching Schedule */}
-          <ScheduleTable periods={TEACHER_TODAY_SCHEDULE} headingLevel={headingLevel} />
+          <TodayTimetableTable headingLevel={headingLevel} />
 
           {/* Pending Student Leave Requests (from assigned class) */}
           <PendingApprovals initialItems={TEACHER_PENDING_LEAVES} headingLevel={headingLevel} />

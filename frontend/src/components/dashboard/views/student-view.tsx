@@ -6,12 +6,11 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MetricCard } from '../metric-card';
-import { ScheduleTable } from '../schedule-table';
+import { TodayTimetableTable } from '../today-timetable-table';
 import { QuickActions } from '../quick-actions';
 import { ActivityFeed } from '../activity-feed';
 import {
   STUDENT_METRICS,
-  STUDENT_TODAY_ROUTINE,
   STUDENT_EXAM_RESULTS,
   STUDENT_CLASS_NOTES,
   STUDENT_QUICK_ACTIONS,
@@ -44,8 +43,7 @@ export function StudentView({ headingLevel = 'h3' }: StudentViewProps) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {/* Today's Class Routine */}
-          <ScheduleTable
-            periods={STUDENT_TODAY_ROUTINE}
+          <TodayTimetableTable
             title={dict.dashboard.studentRoutine}
             description={dict.dashboard.studentRoutineDesc}
             headingLevel={headingLevel}

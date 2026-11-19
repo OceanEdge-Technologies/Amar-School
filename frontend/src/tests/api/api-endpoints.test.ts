@@ -80,6 +80,10 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     // M5 leave (OCE-46)
     expect(availablePaths).toContain('/leave-applications/');
     expect(availablePaths).toContain('/leave-applications/:id/');
+
+    // M5 timetable (OCE-57)
+    expect(availablePaths).toContain('/timetables/');
+    expect(availablePaths).toContain('/timetables/:id/');
   });
 
   it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
@@ -90,7 +94,6 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
       REPORTS_SUMMARY: 'OCE-49',
       SUBSCRIPTION_ENTITLEMENTS: 'OCE-50',
       TEACHER_FEEDBACK: 'OCE-53',
-      TIMETABLE_SCHEDULE: 'OCE-57',
     };
 
     for (const [key, expectedIssue] of Object.entries(expectedDependencies)) {

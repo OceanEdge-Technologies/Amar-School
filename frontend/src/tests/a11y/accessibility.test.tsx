@@ -87,6 +87,7 @@ import {
   BatchesWorkflow,
   AcademicWorkflow,
   LeavesWorkflow,
+  TimetableWorkflow,
   ExamsWorkflow,
   NotesWorkflow,
   DocumentsWorkflow,
@@ -705,6 +706,18 @@ describe('Accessibility (WCAG 2.2 AA Compliance via axe-core)', () => {
       <I18nProvider initialLocale="bn">
         <SessionProvider initialRole="HEAD_TEACHER">
           <ExamsWorkflow />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    const results = await axe.run(container);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('TimetableWorkflow component has no accessibility violations', async () => {
+    const { container } = render(
+      <I18nProvider initialLocale="bn">
+        <SessionProvider initialRole="HEAD_TEACHER">
+          <TimetableWorkflow />
         </SessionProvider>
       </I18nProvider>,
     );

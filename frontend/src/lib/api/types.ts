@@ -1082,3 +1082,36 @@ export interface CreateLeavePayload {
   end_date: string;
   reason: string;
 }
+
+export interface TimetableAssignmentRecord {
+  id: string;
+  academic_year_id: string;
+  academic_year_name: string;
+  class_id: string;
+  class_name: string;
+  subject_id: string;
+  subject_name: string;
+  teacher_membership_id: number;
+  teacher_name: string;
+  period: string;
+  period_name: string;
+  period_number: number | null;
+  start_time: string;
+  end_time: string;
+  weekday: number;
+  effective_from: string | null;
+  effective_to: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTimetableAssignmentPayload {
+  academic_year_id: string;
+  class_id: string;
+  subject_id: string;
+  teacher_membership_id: number;
+  period_id: string;
+  weekday: number;
+  effective_from?: string | null;
+  effective_to?: string | null;
+}

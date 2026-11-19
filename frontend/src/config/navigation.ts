@@ -119,6 +119,16 @@ export const NAVIGATION_ITEMS: NavItem[] = [
     section: 'academic',
   },
   {
+    id: 'timetable',
+    href: '/timetable',
+    titleKey: 'timetable',
+    titleBn: 'শ্রেণি রুটিন',
+    titleEn: 'Timetable',
+    iconName: 'CalendarDays',
+    roles: ['HEAD_TEACHER', 'COACHING_DIRECTOR', 'ASSISTANT_HEAD_TEACHER', 'TEACHER', 'STUDENT'],
+    section: 'academic',
+  },
+  {
     id: 'attendance',
     href: '/attendance',
     titleKey: 'attendance',
