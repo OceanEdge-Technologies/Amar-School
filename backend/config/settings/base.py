@@ -304,8 +304,27 @@ AWS_QUERYSTRING_EXPIRE = 900  # 15 minutes presigned URL lifetime
 # ------------------------------------------------------------------------------
 # External Provider Abstractions & Zero-Cost Local Mocks
 # ------------------------------------------------------------------------------
+SMS_BACKEND = env("SMS_BACKEND", default="console")
+MUTHOSMS_API_URL = env("MUTHOSMS_API_URL", default="")
 SMS_PROVIDER_TYPE = env("SMS_PROVIDER_TYPE", default="mock")
-EMAIL_BACKEND_TYPE = env("EMAIL_BACKEND_TYPE", default="console")
+
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@oceanedgetech.com")
+EMAIL_BACKEND_TYPE = env("EMAIL_BACKEND_TYPE", default="smtp" if EMAIL_HOST else "console")
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    default=(
+        "django.core.mail.backends.smtp.EmailBackend"
+        if EMAIL_BACKEND_TYPE in {"smtp", "brevo"}
+        else "django.core.mail.backends.console.EmailBackend"
+    ),
+)
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
+
 PUSH_PROVIDER_TYPE = env("PUSH_PROVIDER_TYPE", default="mock")
 AI_PROVIDER_TYPE = env("AI_PROVIDER_TYPE", default="mock")
 
