@@ -36,7 +36,10 @@ CELERY_TASK_EAGER_PROPAGATES = True
 
 # Deterministic zero-cost local test mocks
 STORAGE_BACKEND_TYPE = "local"
+SMS_BACKEND = "console"
+MUTHOSMS_API_URL = ""
 SMS_PROVIDER_TYPE = "mock"
 AI_PROVIDER_TYPE = "mock"
 PUSH_PROVIDER_TYPE = "mock"
 EMAIL_BACKEND_TYPE = "locmem"
+EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
