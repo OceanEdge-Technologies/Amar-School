@@ -349,3 +349,27 @@ def test_empty_inputs_are_rejected(premium_institution, premium_teacher):
             user=premium_teacher,
             note_text="  ",
         )
+
+
+def test_cross_tenant_ai_calls_are_denied(premium_institution, basic_teacher):
+    """A member of another institution cannot invoke AI against this tenant."""
+    with pytest.raises(PermissionDenied):
+        AIService.generate_questions(
+            institution=premium_institution,
+            user=basic_teacher,
+            topic="গণিত",
+            class_level="নবম শ্রেণি",
+        )
+    with pytest.raises(PermissionDenied):
+        AIService.generate_short_answers(
+            institution=premium_institution,
+            user=basic_teacher,
+            topic="গণিত",
+            class_level="নবম শ্রেণি",
+        )
+    with pytest.raises(PermissionDenied):
+        AIService.analyze_note(
+            institution=premium_institution,
+            user=basic_teacher,
+            note_text="পাঠের নোট",
+        )
