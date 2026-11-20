@@ -205,9 +205,19 @@ class StudentProfile(TenantScopedModel):
 
     @property
     def active_enrollment(self):
-        """Return the current active enrollment record for this student."""
+        """Return the current active enrollment, using a prefetched relation when available."""
         from apps.academic.constants import EnrollmentStatus
         from apps.academic.models import Enrollment
+
+        cache = getattr(self.user, "_prefetched_objects_cache", {})
+        if "academic_enrollments" in cache:
+            for enrollment in cache["academic_enrollments"]:
+                if (
+                    enrollment.institution_id == self.institution_id
+                    and enrollment.status == EnrollmentStatus.ACTIVE
+                ):
+                    return enrollment
+            return None
 
         return (
             Enrollment.all_objects.filter(
@@ -228,6 +238,17 @@ class StudentProfile(TenantScopedModel):
             institution_id=self.institution_id,
             student_id=self.user_id,
         ).select_related("guardian")
+
+    def guardian_links_list(self):
+        """Return guardian links, using a prefetched relation when available."""
+        cache = getattr(self.user, "_prefetched_objects_cache", {})
+        if "guardian_links" in cache:
+            return [
+                link
+                for link in cache["guardian_links"]
+                if link.institution_id == self.institution_id
+            ]
+        return list(self.guardian_links)
 
     def clean(self) -> None:
         super().clean()

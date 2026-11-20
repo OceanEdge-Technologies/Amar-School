@@ -85,8 +85,14 @@ class StudentListCreateView(BaseStudentView):
             raise PermissionDenied("You do not have an active membership in this institution.")
 
         with tenant_context(tenant.id):
-            qs = StudentProfile.all_objects.filter(institution=tenant).select_related(
-                "user", "membership"
+            qs = (
+                StudentProfile.all_objects.filter(institution=tenant)
+                .select_related("user", "membership")
+                .prefetch_related(
+                    "user__academic_enrollments__class_grade",
+                    "user__academic_enrollments__academic_year",
+                    "user__guardian_links__guardian",
+                )
             )
 
             # Enforce Student self-only boundary (PERM-T001)
@@ -223,8 +229,14 @@ class StudentDetailView(BaseStudentView):
     def _get_profile(self, request, identifier: str) -> StudentProfile:
         tenant = request.tenant
         with tenant_context(tenant.id):
-            qs = StudentProfile.all_objects.filter(institution=tenant).select_related(
-                "user", "membership"
+            qs = (
+                StudentProfile.all_objects.filter(institution=tenant)
+                .select_related("user", "membership")
+                .prefetch_related(
+                    "user__academic_enrollments__class_grade",
+                    "user__academic_enrollments__academic_year",
+                    "user__guardian_links__guardian",
+                )
             )
             # Try UUID lookup first, then student_id lookup
             try:

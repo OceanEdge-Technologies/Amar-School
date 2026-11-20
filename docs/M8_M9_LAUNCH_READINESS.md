@@ -12,7 +12,7 @@
 | Frontend type/lint/format/build | `tsc`, ESLint, Prettier, `next build` pass |
 | Ruff / migrations | Clean; no drift |
 | CI | PRs #63–#72 green; main CI green |
-| Query regression | Monthly report fixed-query test passes (OCE-85) |
+| Query regression | Monthly report fixed-query test passes; student list 148→13 queries for 20 students; teacher directory 9 queries (OCE-85) |
 
 ## 2. M8 issue status against code
 
