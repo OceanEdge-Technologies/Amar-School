@@ -17,7 +17,11 @@ from apps.users.permissions import (
 )
 
 from .factory import get_ai_provider
-from .interface import NoteAnalysisResult, QuestionGenerationResult
+from .interface import (
+    NoteAnalysisResult,
+    QuestionGenerationResult,
+    ShortAnswerGenerationResult,
+)
 
 
 class AIServiceError(Exception):
@@ -65,6 +69,42 @@ class AIService:
             raise AIServiceError("AI question generation failed.")
 
         cls._validate_questions(result)
+        return result
+
+    @classmethod
+    def generate_short_answers(
+        cls,
+        *,
+        institution: Institution,
+        user: User,
+        topic: str,
+        class_level: str,
+        count: int = 5,
+        difficulty: str = "medium",
+    ) -> ShortAnswerGenerationResult:
+        """Generate short-answer questions for a teacher with AI tools access."""
+        cls._authorize(institution=institution, user=user)
+
+        clean_topic = cls._require_text(topic, "topic")
+        clean_class_level = cls._require_text(class_level, "class_level")
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            raise ValidationError({"count": _("Count must be at least 1.")})
+
+        try:
+            provider = get_ai_provider()
+            result = provider.generate_short_answers(
+                topic=clean_topic,
+                class_level=clean_class_level,
+                count=count,
+                difficulty=difficulty,
+            )
+        except Exception:
+            raise AIServiceError("AI short-answer generation failed.") from None
+
+        if not getattr(result, "success", False):
+            raise AIServiceError("AI short-answer generation failed.")
+
+        cls._validate_short_answers(result)
         return result
 
     @classmethod
@@ -138,6 +178,21 @@ class AIService:
                 or not 0 <= correct_option_index < len(options)
             ):
                 raise AIServiceError("AI provider returned an invalid question set.")
+
+    @staticmethod
+    def _validate_short_answers(result: ShortAnswerGenerationResult) -> None:
+        questions = getattr(result, "questions", None)
+        if not isinstance(questions, list | tuple) or not questions:
+            raise AIServiceError("AI provider returned an invalid short-answer set.")
+
+        for question in questions:
+            question_text = getattr(question, "question_text", None)
+            if not isinstance(question_text, str) or not question_text.strip():
+                raise AIServiceError("AI provider returned an invalid short-answer set.")
+
+            expected_answer = getattr(question, "expected_answer", None)
+            if not isinstance(expected_answer, str) or not expected_answer.strip():
+                raise AIServiceError("AI provider returned an invalid short-answer set.")
 
     @staticmethod
     def _validate_note_analysis(result: NoteAnalysisResult) -> None:

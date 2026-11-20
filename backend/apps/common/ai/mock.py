@@ -7,6 +7,8 @@ from .interface import (
     NoteAnalysisResult,
     QuestionGenerationResult,
     QuestionItem,
+    ShortAnswerGenerationResult,
+    ShortAnswerItem,
 )
 
 logger = logging.getLogger(__name__)
@@ -112,6 +114,80 @@ class DeterministicBanglaMockAIProvider(BaseAIProvider):
         )
 
         return QuestionGenerationResult(
+            success=True,
+            topic=topic,
+            class_level=class_level,
+            questions=selected,
+            provider="mock",
+        )
+
+    def generate_short_answers(
+        self,
+        topic: str,
+        class_level: str,
+        count: int = 5,
+        difficulty: str = "medium",
+    ) -> ShortAnswerGenerationResult:
+        if self.simulate_failure:
+            return ShortAnswerGenerationResult(
+                success=False,
+                topic=topic,
+                class_level=class_level,
+                provider="mock",
+                error_message="Simulated AI provider API timeout or quota exhaustion.",
+            )
+
+        catalog = [
+            ShortAnswerItem(
+                question_text=f"'{topic}' এর মূল ধারণাটি সংক্ষেপে ব্যাখ্যা কর।",
+                expected_answer=(
+                    f"{topic} হলো {class_level} পর্যায়ের একটি গুরুত্বপূর্ণ বিষয়, "
+                    "যা মূল নীতি ও বাস্তব প্রয়োগের সমন্বয়ে গঠিত।"
+                ),
+                explanation="মূল সংজ্ঞা ও উদ্দেশ্য স্পষ্টভাবে উল্লেখ করা প্রয়োজন।",
+                difficulty=difficulty,
+            ),
+            ShortAnswerItem(
+                question_text=f"{class_level} স্তরে '{topic}' অধ্যয়নের গুরুত্ব লেখ।",
+                expected_answer=(
+                    f"{topic} অধ্যয়নের মাধ্যমে শিক্ষার্থীরা তাত্ত্বিক জ্ঞান ও " "ব্যবহারিক দক্ষতা অর্জন করে।"
+                ),
+                explanation="জ্ঞান, দক্ষতা ও দৈনন্দিন জীবনে প্রয়োগের দিকগুলো উল্লেখ করতে হবে।",
+                difficulty=difficulty,
+            ),
+            ShortAnswerItem(
+                question_text=f"বাস্তব জীবনে '{topic}' এর দুইটি প্রয়োগ উদাহরণসহ লেখ।",
+                expected_answer=(f"দৈনন্দিন সমস্যা সমাধান ও সিদ্ধান্ত গ্রহণে {topic} সহায়ক ভূমিকা পালন করে।"),
+                explanation="প্রতিটি প্রয়োগের সঙ্গে সংক্ষিপ্ত বাস্তব উদাহরণ দেওয়া আবশ্যক।",
+                difficulty=difficulty,
+            ),
+            ShortAnswerItem(
+                question_text=f"'{topic}' সম্পর্কে শিক্ষার্থীদের সাধারণ ভুল দুটি চিহ্নিত কর।",
+                expected_answer=(
+                    "মূল কারণ না বুঝে মুখস্থ করা এবং প্রয়োগভিত্তিক অনুশীলনের অভাব " "সাধারণ ভুল হিসেবে দেখা যায়।"
+                ),
+                explanation="ভুলের কারণ ও তা এড়ানোর উপায় সংক্ষেপে উল্লেখ করতে হবে।",
+                difficulty=difficulty,
+            ),
+            ShortAnswerItem(
+                question_text=f"'{topic}' বিষয়ে একটি সিদ্ধান্ত গ্রহণের ধাপগুলো সংক্ষেপে লেখ।",
+                expected_answer=(
+                    "প্রথমে তথ্য সংগ্রহ ও পর্যালোচনা, এরপর যুক্তি বিশ্লেষণ করে " "সিদ্ধান্তে পৌঁছানো উচিত।"
+                ),
+                explanation="ধাপগুলো ক্রমানুসারে ও সংক্ষেপে উপস্থাপন করতে হবে।",
+                difficulty=difficulty,
+            ),
+        ]
+
+        selected = [catalog[index % len(catalog)] for index in range(count)]
+        logger.info(
+            "[MOCK AI] Generated %d Bangla short-answer questions for '%s' (%s)",
+            len(selected),
+            topic,
+            class_level,
+        )
+
+        return ShortAnswerGenerationResult(
             success=True,
             topic=topic,
             class_level=class_level,

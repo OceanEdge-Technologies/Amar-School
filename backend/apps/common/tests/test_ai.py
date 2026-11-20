@@ -31,6 +31,27 @@ class AIProviderTests(SimpleTestCase):
             self.assertTrue(len(q.explanation) > 0)
             self.assertEqual(q.difficulty, "medium")
 
+    def test_generate_short_answers_bangla_mock(self):
+        """Mock AI returns the requested number of Bangla short-answer items."""
+        provider = DeterministicBanglaMockAIProvider()
+        result = provider.generate_short_answers(
+            topic="পীথাগোরাসের উপপাদ্য",
+            class_level="অষ্টম শ্রেণি",
+            count=7,
+            difficulty="hard",
+        )
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.topic, "পীথাগোরাসের উপপাদ্য")
+        self.assertEqual(result.class_level, "অষ্টম শ্রেণি")
+        self.assertEqual(len(result.questions), 7)
+
+        for q in result.questions:
+            self.assertTrue(any("\u0980" <= ch <= "\u09ff" for ch in q.question_text))
+            self.assertTrue(any("\u0980" <= ch <= "\u09ff" for ch in q.expected_answer))
+            self.assertTrue(q.explanation)
+            self.assertEqual(q.difficulty, "hard")
+
     def test_analyze_note_bangla_mock(self):
         """Mock AI extracts structured summary and key concepts from lesson notes."""
         provider = DeterministicBanglaMockAIProvider()
@@ -52,6 +73,10 @@ class AIProviderTests(SimpleTestCase):
         res_n = provider.analyze_note("কিছু পাঠ্য")
         self.assertFalse(res_n.success)
         self.assertIn("Simulated AI provider", res_n.error_message)
+
+        res_s = provider.generate_short_answers("ত্রিকোণমিতি", "নবম শ্রেণি")
+        self.assertFalse(res_s.success)
+        self.assertIn("Simulated AI provider", res_s.error_message)
 
     def test_get_ai_provider_factory(self):
         """get_ai_provider() returns DeterministicBanglaMockAIProvider."""
