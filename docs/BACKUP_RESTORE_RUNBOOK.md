@@ -21,6 +21,15 @@ export CONFIRM_BACKUP=YES
 
 Produces a custom-format dump and `.sha256` checksum. Store off the application volume with encryption and retention approved by the owner.
 
+## Verify archive without restoring
+
+```bash
+export BACKUP_FILE=/secure/off-volume/backups/amar-school-....dump
+./scripts/verify_backup.sh
+```
+
+This checks the checksum and reads the `pg_restore` catalogue only. It is not a restore drill.
+
 ## Restore drill (staging/non-production only)
 
 1. Create a separate empty restore database.
