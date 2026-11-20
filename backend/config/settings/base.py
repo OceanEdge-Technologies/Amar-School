@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import environ
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 REPO_ROOT = BASE_DIR.parent
@@ -50,6 +51,7 @@ LOCAL_APPS = [
     "apps.students.apps.StudentsConfig",
     "apps.teachers.apps.TeachersConfig",
     "apps.subscriptions.apps.SubscriptionsConfig",
+    "apps.communications.apps.CommunicationsConfig",
     "apps.notes.apps.NotesConfig",
     "apps.documents.apps.DocumentsConfig",
     "apps.attendance.apps.AttendanceConfig",
@@ -273,6 +275,14 @@ CELERY_BEAT_SCHEDULE = {
     "sweep-pending-outbox-messages-every-minute": {
         "task": "apps.common.outbox.tasks.sweep_pending_outbox_messages",
         "schedule": 60.0,
+    },
+    "evaluate-absence-sms-every-5-minutes": {
+        "task": "apps.communications.tasks.evaluate_absence_sms",
+        "schedule": 300.0,
+    },
+    "send-monthly-attendance-sms-first-day-0900": {
+        "task": "apps.communications.tasks.send_monthly_attendance_sms",
+        "schedule": crontab(day_of_month=1, hour=9, minute=0),
     },
 }
 

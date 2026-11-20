@@ -15,6 +15,7 @@ from rest_framework.exceptions import PermissionDenied
 from apps.academic.constants import EnrollmentStatus
 from apps.academic.models import AcademicClass, AcademicYear, Enrollment, Subject
 from apps.common.audit.services import record_audit_event
+from apps.common.outbox.dispatcher import publish_outbox_event
 from apps.institutions.models import Institution
 from apps.users.models import InstitutionMembership, User, UserRole
 
@@ -627,6 +628,12 @@ class MarksService:
                 "subject_id": str(exam.subject_id),
                 "published_at": exam.published_at.isoformat(),
             },
+        )
+        publish_outbox_event(
+            institution_id=exam.institution_id,
+            event_type="result.published",
+            payload={"exam_id": str(exam.id)},
+            idempotency_key=f"result.published:{exam.id}",
         )
         return exam, True
 
