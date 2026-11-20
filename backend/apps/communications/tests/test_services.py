@@ -18,6 +18,7 @@ from apps.communications.tests.conftest import auth_client
 from apps.exams.models import Exam, ExamMark, ExamStatus, ExamType
 from apps.leaves.models import LeaveApplicantType, LeaveApplication, LeaveStatus
 from apps.reports.services import ReportService
+from apps.timetables.models import TimetableAssignment
 from apps.users.models import InstitutionMembership
 
 
@@ -136,6 +137,36 @@ class TestAbsenceCommunications:
         assert AuditEvent.all_objects.filter(
             institution=institution, action_code="communication.result.batch_completed"
         ).exists()
+
+    def test_last_period_mode_becomes_due_after_scheduled_period(
+        self, institution, head_teacher, academic_year, class_ten, period, student
+    ):
+        setting = CommunicationSetting.all_objects.get_or_create(institution=institution)[0]
+        setting.absence_sms_mode = AbsenceSMSMode.LAST_PERIOD_PLUS_15
+        setting.save(update_fields=["absence_sms_mode"])
+
+        subject = Subject.objects.create(institution=institution, name="Science", code="SCI")
+        membership = InstitutionMembership.all_objects.get(
+            institution=institution, user=head_teacher
+        )
+        TimetableAssignment.all_objects.create(
+            institution=institution,
+            academic_year=academic_year,
+            academic_class=class_ten,
+            subject=subject,
+            teacher_membership=membership,
+            period=period,
+            weekday=0,
+        )
+        attendance_date = datetime.date(2026, 1, 5)  # Monday
+        end = datetime.datetime.combine(attendance_date, period.end_time)
+        end = timezone.make_aware(end, timezone.get_current_timezone())
+        assert not CommunicationService.absence_is_due(
+            institution, end + datetime.timedelta(minutes=14)
+        )
+        assert CommunicationService.absence_is_due(
+            institution, end + datetime.timedelta(minutes=15)
+        )
 
     def test_settings_api_requires_auth_and_updates_mode(self, institution, head_teacher):
         client = auth_client(head_teacher, institution)
