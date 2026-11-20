@@ -105,6 +105,19 @@ class TestMuthoSMSProvider:
     def test_factory_selects_muthosms(self):
         assert isinstance(get_sms_provider(), MuthoSMSProvider)
 
+    @override_settings(MUTHOSMS_API_URL=SECRET_URL, SMS_BACKEND="muthosms")
+    def test_bulk_sends_each_recipient_with_exact_parameters(self):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"result": "Success"}
+        with patch("apps.common.notifications.muthosms.requests.get", return_value=response) as get:
+            results = MuthoSMSProvider().send_bulk_sms(["01712345678", "01812345678"], "hello")
+        assert len(results) == 2
+        assert all(result.success for result in results)
+        assert get.call_count == 2
+        tonos = [call.kwargs["params"]["tono"] for call in get.call_args_list]
+        assert tonos == ["8801712345678", "8801812345678"]
+
     @override_settings(SMS_BACKEND="console")
     def test_factory_selects_console_mock(self):
         assert isinstance(get_sms_provider(), MockSMSProvider)

@@ -32,7 +32,9 @@ class TestAbsenceCommunications:
 
         assert sent_first >= 1
         assert sent_second == 0
-        assert SMSMessage.all_objects.filter(institution=institution).count() == 1
+        sms = SMSMessage.all_objects.get(institution=institution)
+        assert sms.recipient_phone == guardian.phone_number
+        assert sms.recipient_phone != student["user"].phone_number
         assert (
             CommunicationDispatch.all_objects.get(
                 institution=institution, event_type="ABSENCE", event_key="2026-01-05"
