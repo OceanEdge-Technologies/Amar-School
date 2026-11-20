@@ -37,6 +37,19 @@ from .constants import BloodGroup, Gender, StudentStatus
 from .models import StudentProfile
 
 
+def _normalize_optional_phone(value: str, field: str) -> str:
+    """Normalize an optional student contact phone; blank remains blank."""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return ""
+    try:
+        return normalize_phone_number(cleaned)
+    except Exception as exc:
+        raise ValidationError(
+            {field: _("Enter a valid Bangladeshi mobile number or leave this field blank.")}
+        ) from exc
+
+
 class StudentService:
     """Service handling student profile creation, updates, archival, and relations."""
 
@@ -58,6 +71,7 @@ class StudentService:
         status: str = StudentStatus.ACTIVE,
         user: User | None = None,
         phone_number: str = "",
+        contact_phone: str = "",
         class_grade_id: str | None = None,
         academic_year_id: str | None = None,
         roll_number: str = "",
@@ -106,6 +120,8 @@ class StudentService:
                     )
                 }
             )
+
+        clean_contact_phone = _normalize_optional_phone(contact_phone, "contact_phone")
 
         # 3. Resolve or create user account
         student_user = user
@@ -167,6 +183,7 @@ class StudentService:
             date_of_birth=date_of_birth,
             gender=gender,
             blood_group=blood_group,
+            contact_phone=clean_contact_phone,
             emergency_contact=emergency_contact.strip(),
             address=address.strip(),
             status=status,
@@ -254,6 +271,7 @@ class StudentService:
                 "name_bn": profile.name_bn,
                 "name_en": profile.name_en,
                 "status": profile.status,
+                "contact_phone": profile.contact_phone,
                 "user_id": student_user.id,
             },
         )
@@ -279,6 +297,7 @@ class StudentService:
             "name_bn": profile.name_bn,
             "name_en": profile.name_en,
             "status": profile.status,
+            "contact_phone": profile.contact_phone,
             "emergency_contact": profile.emergency_contact,
         }
 
@@ -321,9 +340,15 @@ class StudentService:
                     )
                 profile.admission_number = new_adm
 
+        if "contact_phone" in update_fields:
+            update_fields["contact_phone"] = _normalize_optional_phone(
+                update_fields["contact_phone"], "contact_phone"
+            )
+
         allowed_fields = [
             "name_bn",
             "name_en",
+            "contact_phone",
             "date_of_birth",
             "gender",
             "blood_group",
@@ -357,6 +382,7 @@ class StudentService:
                 "name_bn": profile.name_bn,
                 "name_en": profile.name_en,
                 "status": profile.status,
+                "contact_phone": profile.contact_phone,
                 "emergency_contact": profile.emergency_contact,
             },
         )

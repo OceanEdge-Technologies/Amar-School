@@ -101,6 +101,15 @@ class StudentProfile(TenantScopedModel):
         blank=True,
         verbose_name=_("Blood Group"),
     )
+    contact_phone = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        verbose_name=_("Student Contact Phone"),
+        help_text=_(
+            "Optional student contact number. Not used for authentication or guardian notifications."
+        ),
+    )
     emergency_contact = models.CharField(
         max_length=30,
         blank=True,

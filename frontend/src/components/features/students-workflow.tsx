@@ -58,6 +58,7 @@ function mapProfileToStudentRecord(profile: StudentProfileRecord): StudentRecord
       : (profile.status as 'ACTIVE' | 'INACTIVE' | 'PROMOTED' | 'WITHDRAWN') || 'ACTIVE',
     guardianName: profile.primary_guardian_name || '',
     guardianPhone: profile.primary_guardian_phone || profile.emergency_contact || '',
+    contactPhone: profile.contact_phone || '',
     enrollmentDate: profile.created_at ? profile.created_at.slice(0, 10) : '2026-01-10',
   };
 }
@@ -95,6 +96,7 @@ export function StudentsWorkflow() {
     classNameBn: '১০ম শ্রেণি',
     guardianName: '',
     guardianPhone: '',
+    contactPhone: '',
     enrollmentDate: '2026-01-10',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -223,6 +225,11 @@ export function StudentsWorkflow() {
         ? 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)'
         : 'Valid 11-digit mobile number required (e.g. 017XXXXXXXX)';
     }
+    if (formData.contactPhone.trim() && !/^01[3-9]\d{8}$/.test(formData.contactPhone.trim())) {
+      errors.contactPhone = isBn
+        ? 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন অথবা খালি রাখুন'
+        : 'Valid 11-digit mobile number required, or leave blank';
+    }
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -242,6 +249,7 @@ export function StudentsWorkflow() {
       status: 'ACTIVE',
       guardianName: formData.guardianName.trim(),
       guardianPhone: formData.guardianPhone.trim(),
+      contactPhone: formData.contactPhone.trim(),
       enrollmentDate: formData.enrollmentDate,
     };
 
@@ -253,6 +261,7 @@ export function StudentsWorkflow() {
         roll_number: String(fallbackStudent.rollNumber),
         guardian_name: fallbackStudent.guardianName,
         guardian_phone: fallbackStudent.guardianPhone,
+        contact_phone: fallbackStudent.contactPhone || '',
       });
       const record = mapProfileToStudentRecord(created);
       setStudents((prev) => [record, ...prev]);
@@ -281,6 +290,7 @@ export function StudentsWorkflow() {
       classNameBn: '১০ম শ্রেণি',
       guardianName: '',
       guardianPhone: '',
+      contactPhone: '',
       enrollmentDate: '2026-01-10',
     });
     setFormErrors({});
@@ -706,6 +716,15 @@ export function StudentsWorkflow() {
                     {selectedStudent.guardianPhone}
                   </p>
                 </div>
+
+                <div className="space-y-1 rounded-lg border border-slate-100 p-3 dark:border-slate-800">
+                  <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+                    {isBn ? 'শিক্ষার্থীর মোবাইল (ঐচ্ছিক)' : 'Student Mobile (Optional)'}
+                  </span>
+                  <p className="font-mono text-sm font-medium text-slate-800 dark:text-slate-200">
+                    {selectedStudent.contactPhone || '—'}
+                  </p>
+                </div>
               </div>
 
               {/* Verified Promotion & History Actions */}
@@ -902,6 +921,26 @@ export function StudentsWorkflow() {
                 />
                 {formErrors.guardianPhone && (
                   <p className="mt-1 text-xs text-rose-600">{formErrors.guardianPhone}</p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="add-student-contact-phone"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {isBn ? 'শিক্ষার্থীর মোবাইল (ঐচ্ছিক)' : 'Student Mobile (Optional)'}
+                </label>
+                <Input
+                  id="add-student-contact-phone"
+                  type="tel"
+                  value={formData.contactPhone}
+                  onChange={(e) => handleInputChange('contactPhone', e.target.value)}
+                  placeholder={isBn ? 'খালি রাখা যাবে' : 'May be left blank'}
+                  error={formErrors.contactPhone}
+                />
+                {formErrors.contactPhone && (
+                  <p className="mt-1 text-xs text-rose-600">{formErrors.contactPhone}</p>
                 )}
               </div>
             </div>
@@ -1139,8 +1178,8 @@ export function StudentsWorkflow() {
             <DialogTitle>{isBn ? 'শিক্ষার্থী CSV আমদানি' : 'Student CSV Import'}</DialogTitle>
             <DialogDescription>
               {isBn
-                ? 'কলাম: student_id, name_bn, name_en, class_code, admission_number, phone_number, roll_number, guardian_name, guardian_phone, address'
-                : 'Columns: student_id, name_bn, name_en, class_code, admission_number, phone_number, roll_number, guardian_name, guardian_phone, address'}
+                ? 'কলাম: student_id, name_bn, name_en, class_code, admission_number, phone_number, contact_phone, roll_number, guardian_name, guardian_phone, address'
+                : 'Columns: student_id, name_bn, name_en, class_code, admission_number, phone_number, contact_phone, roll_number, guardian_name, guardian_phone, address'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">

@@ -31,6 +31,7 @@ from .models import StudentProfile
 from .permissions import StudentPermission
 from .serializers import (
     StudentArchiveSerializer,
+    StudentContactPhoneSerializer,
     StudentCreateSerializer,
     StudentDetailSerializer,
     StudentProfileSerializer,
@@ -190,6 +191,7 @@ class StudentListCreateView(BaseStudentView):
                     name_en=vd.get("name_en", ""),
                     admission_number=vd.get("admission_number", ""),
                     phone_number=vd.get("phone_number", ""),
+                    contact_phone=vd.get("contact_phone", ""),
                     date_of_birth=vd.get("date_of_birth"),
                     gender=vd.get("gender"),
                     blood_group=vd.get("blood_group"),
@@ -370,4 +372,49 @@ class StudentImportCommitView(BaseStudentView):
         return Response(
             result,
             status=status.HTTP_201_CREATED if not result["errors"] else status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class StudentSelfContactPhoneView(BaseStudentView):
+    """Allow an authenticated student to update only their own optional contact phone."""
+
+    permission_classes = [IsAuthenticated]
+
+    def _get_self_profile(self, request):
+        membership = get_active_membership(request.user, request.tenant)
+        if not membership or membership.role != UserRole.STUDENT:
+            raise PermissionDenied("Only an authenticated student may use this endpoint.")
+        with tenant_context(request.tenant.id):
+            profile = StudentProfile.all_objects.filter(
+                institution=request.tenant, user=request.user
+            ).first()
+        if not profile:
+            raise generics.Http404("Student profile not found.")
+        return profile, membership
+
+    def get(self, request, *args, **kwargs):
+        profile, _membership = self._get_self_profile(request)
+        return Response(
+            {"contact_phone": profile.contact_phone},
+            status=status.HTTP_200_OK,
+        )
+
+    def patch(self, request, *args, **kwargs):
+        profile, membership = self._get_self_profile(request)
+        serializer = StudentContactPhoneSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        if "contact_phone" not in serializer.validated_data:
+            return Response({"contact_phone": profile.contact_phone}, status=status.HTTP_200_OK)
+        with tenant_context(request.tenant.id):
+            updated = StudentService.update_student(
+                profile,
+                contact_phone=serializer.validated_data["contact_phone"],
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        return Response(
+            {"contact_phone": updated.contact_phone},
+            status=status.HTTP_200_OK,
         )

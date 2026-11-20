@@ -44,5 +44,6 @@ export interface StudentRecord {
   status: 'ACTIVE' | 'INACTIVE' | 'PROMOTED' | 'WITHDRAWN';
   guardianName: string;
   guardianPhone: string;
+  contactPhone?: string;
   enrollmentDate: string;
 }

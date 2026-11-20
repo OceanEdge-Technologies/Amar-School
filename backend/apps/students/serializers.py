@@ -12,6 +12,7 @@ from rest_framework import serializers
 
 from apps.academic.models import Enrollment
 from apps.users.models import GuardianRelationship, StudentGuardian
+from apps.users.validators import normalize_phone_number
 
 from .constants import BloodGroup, Gender, StudentStatus
 from .models import StudentProfile
@@ -59,6 +60,21 @@ class StudentGuardianBriefSerializer(serializers.ModelSerializer):
         ]
 
 
+def _normalize_contact_phone(value: str) -> str:
+    """Normalize an optional student contact phone; blank remains blank."""
+    if value is None:
+        return ""
+    cleaned = str(value).strip()
+    if not cleaned:
+        return ""
+    try:
+        return normalize_phone_number(cleaned)
+    except Exception as exc:
+        raise serializers.ValidationError(
+            "Enter a valid Bangladeshi mobile number or leave this field blank."
+        ) from exc
+
+
 class StudentProfileSerializer(serializers.ModelSerializer):
     """Public read/list serializer for StudentProfile."""
 
@@ -88,6 +104,7 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "name_en",
             "display_name",
             "phone_number",
+            "contact_phone",
             "date_of_birth",
             "gender",
             "blood_group",
@@ -176,6 +193,9 @@ class StudentCreateSerializer(serializers.Serializer):
     phone_number = serializers.CharField(
         max_length=25, required=False, allow_blank=True, default=""
     )
+    contact_phone = serializers.CharField(
+        max_length=25, required=False, allow_blank=True, default=""
+    )
     date_of_birth = serializers.DateField(required=False, allow_null=True, default=None)
     gender = serializers.ChoiceField(
         choices=Gender.choices, default=Gender.UNSPECIFIED, required=False
@@ -209,6 +229,9 @@ class StudentCreateSerializer(serializers.Serializer):
         max_length=50, required=False, allow_blank=True, default=GuardianRelationship.LEGAL_GUARDIAN
     )
 
+    def validate_contact_phone(self, value):
+        return _normalize_contact_phone(value)
+
     def validate(self, attrs):
         if not attrs.get("name_bn") and not attrs.get("name_en"):
             raise serializers.ValidationError(
@@ -227,12 +250,27 @@ class StudentUpdateSerializer(serializers.Serializer):
     date_of_birth = serializers.DateField(required=False, allow_null=True)
     gender = serializers.ChoiceField(choices=Gender.choices, required=False)
     blood_group = serializers.ChoiceField(choices=BloodGroup.choices, required=False)
+    contact_phone = serializers.CharField(max_length=25, required=False, allow_blank=True)
     emergency_contact = serializers.CharField(max_length=30, required=False, allow_blank=True)
     address = serializers.CharField(required=False, allow_blank=True)
     status = serializers.ChoiceField(choices=StudentStatus.choices, required=False)
+
+    def validate_contact_phone(self, value):
+        return _normalize_contact_phone(value)
 
 
 class StudentArchiveSerializer(serializers.Serializer):
     """Input serializer for archiving a student profile."""
 
     reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+
+class StudentContactPhoneSerializer(serializers.Serializer):
+    """Self-service optional contact phone update."""
+
+    contact_phone = serializers.CharField(
+        max_length=25, required=False, allow_blank=True, default=""
+    )
+
+    def validate_contact_phone(self, value):
+        return _normalize_contact_phone(value)
