@@ -147,15 +147,17 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         return active_enr.roll_number if active_enr else None
 
     def get_primary_guardian_name(self, obj: StudentProfile) -> str | None:
-        first_guard = (
-            obj.guardian_links.filter(is_primary=True).first() or obj.guardian_links.first()
-        )
+        links = obj.guardian_links_list()
+        first_guard = next((link for link in links if link.is_primary), None)
+        if first_guard is None and links:
+            first_guard = links[0]
         return first_guard.guardian.name if first_guard else None
 
     def get_primary_guardian_phone(self, obj: StudentProfile) -> str | None:
-        first_guard = (
-            obj.guardian_links.filter(is_primary=True).first() or obj.guardian_links.first()
-        )
+        links = obj.guardian_links_list()
+        first_guard = next((link for link in links if link.is_primary), None)
+        if first_guard is None and links:
+            first_guard = links[0]
         return first_guard.guardian.phone_number if first_guard else None
 
 
@@ -177,8 +179,7 @@ class StudentDetailSerializer(StudentProfileSerializer):
         return StudentEnrollmentBriefSerializer(enrollments, many=True).data
 
     def get_guardians(self, obj: StudentProfile) -> list[dict]:
-        links = obj.guardian_links
-        return StudentGuardianBriefSerializer(links, many=True).data
+        return StudentGuardianBriefSerializer(obj.guardian_links_list(), many=True).data
 
 
 class StudentCreateSerializer(serializers.Serializer):
