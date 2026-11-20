@@ -27,6 +27,8 @@ class TestAbsenceCommunications:
     def test_absence_sends_once_and_is_idempotent(
         self, institution, student, guardian, attendance_absent
     ):
+        student["profile"].contact_phone = "+8801811119999"
+        student["profile"].save(update_fields=["contact_phone"])
         sent_first = CommunicationService.dispatch_absence(institution, datetime.date(2026, 1, 5))
         sent_second = CommunicationService.dispatch_absence(institution, datetime.date(2026, 1, 5))
 
@@ -35,6 +37,7 @@ class TestAbsenceCommunications:
         sms = SMSMessage.all_objects.get(institution=institution)
         assert sms.recipient_phone == guardian.phone_number
         assert sms.recipient_phone != student["user"].phone_number
+        assert "8801811119999" not in (sms.idempotency_key or "")
         assert (
             CommunicationDispatch.all_objects.get(
                 institution=institution, event_type="ABSENCE", event_key="2026-01-05"

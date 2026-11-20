@@ -13,6 +13,7 @@ from apps.academic.models import AcademicClass, AcademicYear
 from apps.common.audit.services import record_audit_event
 from apps.institutions.models import Institution
 from apps.users.models import User
+from apps.users.validators import normalize_phone_number
 
 from .models import StudentProfile
 from .services import StudentService
@@ -21,6 +22,7 @@ REQUIRED_COLUMNS = ("student_id", "name_bn", "name_en", "class_code")
 OPTIONAL_COLUMNS = (
     "admission_number",
     "phone_number",
+    "contact_phone",
     "roll_number",
     "guardian_name",
     "guardian_phone",
@@ -98,6 +100,13 @@ def _validate_rows(institution: Institution, rows: list[dict]) -> tuple[list[dic
         if not class_value:
             row_errors.append("class_code is required")
 
+        contact_phone = row.get("contact_phone", "").strip()
+        if contact_phone:
+            try:
+                contact_phone = normalize_phone_number(contact_phone)
+            except Exception:
+                row_errors.append("contact_phone is not a valid Bangladeshi mobile number")
+
         admission = row.get("admission_number", "")
         if admission:
             if admission in seen_admissions:
@@ -136,6 +145,7 @@ def _validate_rows(institution: Institution, rows: list[dict]) -> tuple[list[dic
                 "class_name": academic_class.name,
                 "admission_number": admission,
                 "phone_number": row.get("phone_number", ""),
+                "contact_phone": contact_phone,
                 "roll_number": row.get("roll_number", ""),
                 "guardian_name": row.get("guardian_name", ""),
                 "guardian_phone": row.get("guardian_phone", ""),
@@ -187,6 +197,7 @@ class StudentImportService:
                 name_en=row["name_en"],
                 admission_number=row["admission_number"],
                 phone_number=row["phone_number"],
+                contact_phone=row["contact_phone"],
                 class_grade_id=row["class_id"],
                 academic_year_id=str(active_year.id),
                 roll_number=row["roll_number"],

@@ -636,6 +636,7 @@ export interface StudentProfileRecord {
   name_en: string;
   display_name: string;
   phone_number: string;
+  contact_phone?: string;
   date_of_birth: string | null;
   gender: string;
   blood_group: string;
@@ -665,6 +666,7 @@ export interface CreateStudentPayload {
   name_en?: string;
   admission_number?: string;
   phone_number?: string;
+  contact_phone?: string;
   date_of_birth?: string | null;
   gender?: string;
   blood_group?: string;
@@ -684,6 +686,7 @@ export interface UpdateStudentPayload {
   name_bn?: string;
   name_en?: string;
   admission_number?: string;
+  contact_phone?: string;
   date_of_birth?: string | null;
   gender?: string;
   blood_group?: string;

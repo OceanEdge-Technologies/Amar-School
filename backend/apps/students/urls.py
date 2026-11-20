@@ -8,6 +8,7 @@ from .views import (
     StudentImportCommitView,
     StudentImportPreviewView,
     StudentListCreateView,
+    StudentSelfContactPhoneView,
 )
 
 app_name = "students"
@@ -25,6 +26,11 @@ urlpatterns = [
         StudentImportCommitView.as_view(),
         name="student-import-commit",
     ),
+    path(
+        "students/me/contact-phone/",
+        StudentSelfContactPhoneView.as_view(),
+        name="student-self-contact-phone",
+    ),
     path("students/<str:id>/", StudentDetailView.as_view(), name="student-detail"),
     path("students/<str:id>/archive/", StudentArchiveView.as_view(), name="student-archive"),
     # Institution URL-scoped routes
@@ -32,6 +38,11 @@ urlpatterns = [
         "institutions/<str:institution_id>/students/",
         StudentListCreateView.as_view(),
         name="inst-student-list-create",
+    ),
+    path(
+        "institutions/<str:institution_id>/students/me/contact-phone/",
+        StudentSelfContactPhoneView.as_view(),
+        name="inst-student-self-contact-phone",
     ),
     path(
         "institutions/<str:institution_id>/students/<str:id>/",
