@@ -141,6 +141,19 @@ export const authService = {
       skipAuthRefresh: true,
     });
   },
+
+  /**
+   * Reset PIN using an OTP verification token (POST /api/v1/users/reset-pin/)
+   */
+  async resetPin(payload: {
+    phone_number: string;
+    new_pin: string;
+    verification_token: string;
+  }): Promise<{ message: string }> {
+    return apiClient.post<{ message: string }>(API_ENDPOINTS.USERS_RESET_PIN.path, payload, {
+      skipAuthRefresh: true,
+    });
+  },
 };
 
 // Wire apiClient silent refresh to authService

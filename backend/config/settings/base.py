@@ -5,6 +5,7 @@ from pathlib import Path
 
 import environ
 from celery.schedules import crontab
+from corsheaders.defaults import default_headers
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 REPO_ROOT = BASE_DIR.parent
@@ -24,6 +25,9 @@ else:
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="django-insecure-bootstrap-key-for-dev-only")
 
 DEBUG = False
+
+# Custom tenant header used by the Next.js client for every institution-scoped call.
+CORS_ALLOW_HEADERS = (*default_headers, "x-institution-id")
 
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["127.0.0.1", "localhost"])
 
@@ -336,6 +340,9 @@ OTP_EXPIRY_SECONDS = env.int("OTP_EXPIRY_SECONDS", default=300)  # 5 minutes
 OTP_RESEND_COOLDOWN_SECONDS = env.int("OTP_RESEND_COOLDOWN_SECONDS", default=60)  # 60 seconds
 OTP_MAX_ATTEMPTS = env.int("OTP_MAX_ATTEMPTS", default=5)  # 5 attempts lockout
 OTP_TOKEN_EXPIRY_SECONDS = env.int("OTP_TOKEN_EXPIRY_SECONDS", default=900)  # 15 minutes
+# Development-only: echo the OTP in the request response so a tester can
+# complete the UI flow without reading backend logs. Keep False in production.
+OTP_DEV_ECHO = env.bool("OTP_DEV_ECHO", default=False)
 
 # ------------------------------------------------------------------------------
 # Authentication, Session & Token Lifecycle Configuration (AUTH-006, SEC-004, SEC-006, D08)

@@ -154,7 +154,12 @@ describe('Notification, SMS, Audit & AI Service (OCE-83)', () => {
 
       const result = await notificationService.sendSms(1, payload);
 
-      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', payload);
+      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', {
+        recipient_phone: '01712345678',
+        message_text: payload.content,
+        purpose: 'GENERAL_ANNOUNCEMENT',
+        student_id: undefined,
+      });
       expect(result.status).toBe('QUEUED');
       expect(result.recipient_phone).toBe('01712345678');
     });
@@ -171,7 +176,11 @@ describe('Notification, SMS, Audit & AI Service (OCE-83)', () => {
 
       const result = await notificationService.sendBulkSms(1, payload);
 
-      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', payload);
+      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', {
+        recipient_phones: payload.recipient_phones,
+        message_text: payload.content,
+        purpose: 'GENERAL_ANNOUNCEMENT',
+      });
       expect(result.queued_count).toBe(2);
     });
   });

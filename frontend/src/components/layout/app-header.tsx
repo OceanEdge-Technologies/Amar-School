@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n/context';
+import { useOptionalSession } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
 import { InstitutionType } from '@/types/institutions';
 import { ROLE_THEME_TOKENS } from '@/lib/tokens';
@@ -37,6 +38,8 @@ export function AppHeader({
   isMobileMenuOpen = false,
 }: AppHeaderProps) {
   const { locale, setLocale, dict } = useI18n();
+  const session = useOptionalSession();
+  const logout = session?.logout;
   const isBn = locale === 'bn';
 
   const roleTheme = ROLE_THEME_TOKENS[currentRole];
@@ -174,7 +177,7 @@ export function AppHeader({
                 <span>{dict.navigation.profile}</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem destructive>
+              <DropdownMenuItem destructive onClick={() => void logout?.()}>
                 <LogOut className="mr-2 h-4 w-4" />
                 <span>{dict.navigation.logout}</span>
               </DropdownMenuItem>

@@ -338,34 +338,153 @@ vi.mock('@/lib/api/note-service', () => ({
 
 vi.mock('@/lib/api/student-service', () => ({
   studentService: {
-    getStudents: vi.fn().mockResolvedValue({ count: 0, results: [] }),
-    createStudent: vi.fn(),
-    updateStudent: vi.fn(),
-    archiveStudent: vi.fn(),
+    getStudents: vi.fn().mockResolvedValue({
+      count: 2,
+      results: [
+        {
+          id: 'profile-1',
+          institution_id: 1,
+          user_id: 11,
+          student_id: 'ST-2026-1001',
+          admission_number: 'ADM-001',
+          name_bn: 'আব্দুর রহমান',
+          name_en: 'Abdur Rahman',
+          display_name: 'আব্দুর রহমান',
+          phone_number: '+8801900000011',
+          date_of_birth: null,
+          gender: 'MALE',
+          blood_group: 'UNKNOWN',
+          emergency_contact: '',
+          address: '',
+          status: 'ACTIVE',
+          is_archived: false,
+          archived_at: null,
+          archived_reason: '',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          academic_year_id: 'year-1',
+          academic_year_name: '2026',
+          roll_number: '01',
+          primary_guardian_name: 'মোঃ করিম',
+          primary_guardian_phone: '01811000101',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'profile-2',
+          institution_id: 1,
+          user_id: 12,
+          student_id: 'ST-2026-1002',
+          admission_number: 'ADM-002',
+          name_bn: 'ফাতেমা আক্তার',
+          name_en: 'Fatema Akter',
+          display_name: 'ফাতেমা আক্তার',
+          phone_number: '+8801900000012',
+          date_of_birth: null,
+          gender: 'FEMALE',
+          blood_group: 'UNKNOWN',
+          emergency_contact: '',
+          address: '',
+          status: 'ACTIVE',
+          is_archived: false,
+          archived_at: null,
+          archived_reason: '',
+          class_id: 'class-1',
+          class_name: '১০ম শ্রেণি (ক শাখা)',
+          academic_year_id: 'year-1',
+          academic_year_name: '2026',
+          roll_number: '02',
+          primary_guardian_name: 'মোঃ রহিম',
+          primary_guardian_phone: '01811000102',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    }),
+    createStudent: vi.fn().mockResolvedValue({
+      id: 'profile-new',
+      user_id: 99,
+      student_id: 'ST-2026-1099',
+      name_bn: 'নতুন শিক্ষার্থী',
+      name_en: 'New Student',
+      created_at: '2026-01-01T00:00:00Z',
+    }),
+    updateStudent: vi.fn().mockResolvedValue({ id: 'profile-1', status: 'INACTIVE' }),
+    archiveStudent: vi.fn().mockResolvedValue({ message: 'archived' }),
   },
 }));
 
-vi.mock('@/lib/api/academic-service', () => ({
-  academicService: {
-    getClasses: vi
-      .fn()
-      .mockResolvedValue([
-        { id: 'class-1', name: '১০ম শ্রেণি (ক শাখা)', academic_year: 'year-1', is_active: true },
+vi.mock('@/lib/api/academic-service', () => {
+  const enrollmentRows = [
+    {
+      id: 'enr-1',
+      student: 11,
+      student_name: 'আব্দুর রহমান',
+      academic_year: 'year-1',
+      class_grade: 'class-1',
+      class_name: '১০ম শ্রেণি (ক শাখা)',
+      roll_number: '01',
+      status: 'ACTIVE',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      id: 'enr-2',
+      student: 12,
+      student_name: 'ফাতেমা আক্তার',
+      academic_year: 'year-1',
+      class_grade: 'class-1',
+      class_name: '১০ম শ্রেণি (ক শাখা)',
+      roll_number: '02',
+      status: 'ACTIVE',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+  ];
+  return {
+    academicService: {
+      getClasses: vi.fn().mockResolvedValue([
+        {
+          id: 'class-1',
+          name: '১০ম শ্রেণি (ক শাখা)',
+          academic_year: 'year-1',
+          is_active: true,
+        },
       ]),
-    getAcademicYears: vi.fn().mockResolvedValue([
-      {
-        id: 'year-1',
-        name: '2026',
-        start_date: '2026-01-01',
-        end_date: '2026-12-31',
+      getAcademicYears: vi.fn().mockResolvedValue([
+        {
+          id: 'year-1',
+          name: '2026',
+          start_date: '2026-01-01',
+          end_date: '2026-12-31',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ]),
+      getEnrollments: vi.fn().mockResolvedValue(enrollmentRows),
+      promoteStudent: vi.fn().mockResolvedValue({ id: 'enr-new', status: 'ACTIVE' }),
+      bulkPromote: vi.fn().mockResolvedValue({ promoted: 2 }),
+      withdrawStudent: vi.fn().mockResolvedValue({ id: 'enr-1', status: 'WITHDRAWN' }),
+      createClass: vi.fn().mockResolvedValue({
+        id: 'class-new',
+        name: '৭ম শ্রেণি',
+        academic_year: 'year-1',
+        capacity: 45,
+        sort_order: 7,
         is_active: true,
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2026-01-01T00:00:00Z',
-      },
-    ]),
-    getEnrollments: vi.fn().mockResolvedValue([]),
-  },
-}));
+      }),
+      archiveClass: vi.fn().mockResolvedValue({ id: 'class-1', is_active: false }),
+      createHoliday: vi.fn().mockResolvedValue({}),
+      deleteHoliday: vi.fn().mockResolvedValue({}),
+      createAcademicYear: vi.fn().mockResolvedValue({}),
+      activateAcademicYear: vi.fn().mockResolvedValue({}),
+      archiveAcademicYear: vi.fn().mockResolvedValue({}),
+      getInstitutionMemberships: vi.fn().mockResolvedValue([]),
+      getPendingMemberships: vi.fn().mockResolvedValue([]),
+      approveMembership: vi.fn().mockResolvedValue({}),
+      rejectMembership: vi.fn().mockResolvedValue({}),
+    },
+  };
+});
 
 vi.mock('@/lib/api/teacher-service', () => {
   const rows = [
@@ -462,9 +581,10 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.queryByText('আব্দুর রহমান')).not.toBeInTheDocument();
     });
 
-    it('opens student details drawer and toggles status', () => {
+    it('opens student details drawer and toggles status', async () => {
       renderWithProviders(<StudentsWorkflow />);
 
+      await screen.findByText(/ST-2026-1001/);
       const detailsButtons = screen.getAllByText('বিস্তারিত');
       fireEvent.click(detailsButtons[0]);
 
@@ -472,7 +592,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getByText('নিষ্ক্রিয় করুন')).toBeInTheDocument();
 
       fireEvent.click(screen.getByText('নিষ্ক্রিয় করুন'));
-      expect(screen.getByText('সক্রিয় করুন')).toBeInTheDocument();
+      expect(await screen.findByText('সক্রিয় করুন')).toBeInTheDocument();
     });
 
     it('validates required fields in student enrollment form', () => {
@@ -485,9 +605,10 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getAllByText('শিক্ষার্থীর বাংলা নাম আবশ্যক').length).toBeGreaterThan(0);
     });
 
-    it('promotes student to next class and target academic year (OCE-80)', () => {
+    it('promotes student to next class and target academic year (OCE-80)', async () => {
       renderWithProviders(<StudentsWorkflow />);
 
+      await screen.findByText(/ST-2026-1001/);
       const detailsButtons = screen.getAllByText('বিস্তারিত');
       fireEvent.click(detailsButtons[0]);
 
@@ -499,12 +620,13 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       const confirmBtn = screen.getByText('প্রমোশন সম্পন্ন করুন');
       fireEvent.click(confirmBtn);
 
-      expect(screen.getByText(/সফলভাবে.*উত্তীর্ণ ও প্রমোশন করা হয়েছে/)).toBeInTheDocument();
+      expect(await screen.findByText(/সফলভাবে.*উত্তীর্ণ ও প্রমোশন করা হয়েছে/)).toBeInTheDocument();
     });
 
-    it('withdraws student enrollment and updates status (OCE-80)', () => {
+    it('withdraws student enrollment and updates status (OCE-80)', async () => {
       renderWithProviders(<StudentsWorkflow />);
 
+      await screen.findByText(/ST-2026-1001/);
       const detailsButtons = screen.getAllByText('বিস্তারিত');
       fireEvent.click(detailsButtons[0]);
 
@@ -512,11 +634,11 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       fireEvent.click(withdrawBtn);
 
       expect(
-        screen.getByText(/ভর্তি রেকর্ড প্রত্যাহার \(Withdrawn\) হিসেবে চিহ্নিত হয়েছে/),
+        await screen.findByText(/ভর্তি রেকর্ড প্রত্যাহার \(Withdrawn\) হিসেবে চিহ্নিত হয়েছে/),
       ).toBeInTheDocument();
     });
 
-    it('performs bulk cohort promotion across academic years (OCE-80)', () => {
+    it('performs bulk cohort promotion across academic years (OCE-80)', async () => {
       renderWithProviders(<StudentsWorkflow />);
 
       const bulkBtn = screen.getByText('ব্যাচ প্রমোশন');
@@ -528,7 +650,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       fireEvent.click(confirmBulkBtn);
 
       expect(
-        screen.getByText(/হতে সকল সক্রিয় শিক্ষার্থীকে.*ব্যাচ প্রমোশন সম্পন্ন হয়েছে/),
+        await screen.findByText(/হতে সকল সক্রিয় শিক্ষার্থীকে.*ব্যাচ প্রমোশন সম্পন্ন হয়েছে/),
       ).toBeInTheDocument();
     });
   });
@@ -587,13 +709,13 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getAllByText(/আসন সক্ষমতা/).length).toBeGreaterThan(0);
     });
 
-    it('archives an active class and updates status (OCE-80)', () => {
+    it('archives an active class and updates status (OCE-80)', async () => {
       renderWithProviders(<ClassesWorkflow />);
 
       const archiveButtons = screen.getAllByText('আর্কাইভ');
       fireEvent.click(archiveButtons[0]);
 
-      expect(screen.getByText('শ্রেণি সফলভাবে আর্কাইভ করা হয়েছে।')).toBeInTheDocument();
+      expect(await screen.findByText('শ্রেণি সফলভাবে আর্কাইভ করা হয়েছে।')).toBeInTheDocument();
     });
   });
 

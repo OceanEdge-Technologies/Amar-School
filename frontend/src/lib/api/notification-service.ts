@@ -19,6 +19,23 @@ import {
   SmsRecord,
 } from './types';
 
+const SMS_PURPOSE_MAP: Record<string, string> = {
+  ANNOUNCEMENT: 'GENERAL_ANNOUNCEMENT',
+  GENERAL: 'GENERAL_ANNOUNCEMENT',
+  ATTENDANCE: 'ATTENDANCE_ALERT',
+  ATTENDANCE_ALERT: 'ATTENDANCE_ALERT',
+  RESULT: 'RESULT_NOTICE',
+  RESULT_NOTICE: 'RESULT_NOTICE',
+  EMERGENCY: 'EMERGENCY',
+  SYSTEM: 'SYSTEM',
+  OTP: 'OTP',
+};
+
+function mapSmsPurpose(purpose?: string): string {
+  if (!purpose) return 'GENERAL_ANNOUNCEMENT';
+  return SMS_PURPOSE_MAP[purpose.toUpperCase()] || 'GENERAL_ANNOUNCEMENT';
+}
+
 export const notificationService = {
   // ============================================================================
   // In-App Notifications (M4.4)
@@ -103,7 +120,12 @@ export const notificationService = {
    */
   async sendSms(institutionId: number | string, payload: SendSmsPayload): Promise<SmsRecord> {
     const path = resolveEndpointPath(API_ENDPOINTS.SMS_SEND.path, { institutionId });
-    return apiClient.post<SmsRecord>(path, payload);
+    return apiClient.post<SmsRecord>(path, {
+      recipient_phone: payload.recipient_phone,
+      message_text: payload.content,
+      purpose: mapSmsPurpose(payload.purpose),
+      student_id: payload.student_id,
+    });
   },
 
   /**
@@ -114,7 +136,11 @@ export const notificationService = {
     payload: SendBulkSmsPayload,
   ): Promise<{ total: number; queued_count: number }> {
     const path = resolveEndpointPath(API_ENDPOINTS.SMS_SEND.path, { institutionId });
-    return apiClient.post<{ total: number; queued_count: number }>(path, payload);
+    return apiClient.post<{ total: number; queued_count: number }>(path, {
+      recipient_phones: payload.recipient_phones,
+      message_text: payload.content,
+      purpose: mapSmsPurpose(payload.purpose),
+    });
   },
 
   // ============================================================================

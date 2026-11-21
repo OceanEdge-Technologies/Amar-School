@@ -343,25 +343,29 @@ class OTPRequestView(APIView):
             inst = generics.get_object_or_404(Institution, id=inst_id)
 
         try:
-            challenge, _ = create_otp_challenge(
+            challenge, raw_otp_code = create_otp_challenge(
                 phone_number=serializer.validated_data["phone_number"],
                 purpose=serializer.validated_data["purpose"],
                 institution=inst,
                 actor=getattr(request, "user", None),
             )
+            data = {
+                "challenge_id": str(challenge.id),
+                "phone_number": challenge.phone_number,
+                "purpose": challenge.purpose,
+                "expires_in_seconds": getattr(settings, "OTP_EXPIRY_SECONDS", 300),
+                "resend_cooldown_seconds": getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 60),
+            }
+            # Development-only convenience so the UI can be exercised without
+            # tailing server logs. Never enabled by default outside development.
+            if getattr(settings, "OTP_DEV_ECHO", False):
+                data["dev_otp_code"] = raw_otp_code
+
             return Response(
                 {
                     "success": True,
                     "message": "Verification code sent successfully.",
-                    "data": {
-                        "challenge_id": str(challenge.id),
-                        "phone_number": challenge.phone_number,
-                        "purpose": challenge.purpose,
-                        "expires_in_seconds": getattr(settings, "OTP_EXPIRY_SECONDS", 300),
-                        "resend_cooldown_seconds": getattr(
-                            settings, "OTP_RESEND_COOLDOWN_SECONDS", 60
-                        ),
-                    },
+                    "data": data,
                 },
                 status=status.HTTP_200_OK,
             )

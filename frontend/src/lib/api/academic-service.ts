@@ -212,4 +212,45 @@ export const academicService = {
   ): Promise<InstitutionMembershipRecord[]> {
     return this.getInstitutionMemberships(institutionId, 'TEACHER');
   },
+
+  /**
+   * List pending membership registrations awaiting administrator approval (DEC-07).
+   */
+  async getPendingMemberships(
+    institutionId?: string | number | null,
+  ): Promise<InstitutionMembershipRecord[]> {
+    const memberships = await this.getInstitutionMemberships(institutionId);
+    return memberships.filter(
+      (membership) => membership.status === 'PENDING' || membership.status === 'PENDING_APPROVAL',
+    );
+  },
+
+  /**
+   * Approve a pending institution membership (POST .../memberships/:id/approve/).
+   */
+  async approveMembership(
+    institutionId: string | number,
+    membershipId: number,
+  ): Promise<InstitutionMembershipRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.MEMBERSHIP_APPROVE.path, {
+      institutionId: String(institutionId),
+      id: String(membershipId),
+    });
+    return apiClient.post<InstitutionMembershipRecord>(path, {}, { institutionId });
+  },
+
+  /**
+   * Reject a pending institution membership (POST .../memberships/:id/reject/).
+   */
+  async rejectMembership(
+    institutionId: string | number,
+    membershipId: number,
+    reason = '',
+  ): Promise<InstitutionMembershipRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.MEMBERSHIP_REJECT.path, {
+      institutionId: String(institutionId),
+      id: String(membershipId),
+    });
+    return apiClient.post<InstitutionMembershipRecord>(path, { reason }, { institutionId });
+  },
 };

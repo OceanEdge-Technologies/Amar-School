@@ -27,6 +27,10 @@ export interface RegistrationFormProps {
   errorMessage?: string | null;
   onClearError?: () => void;
   onLogin?: () => void;
+  institutionOptions?: Array<{ value: string; label: string }>;
+  initialValues?: Partial<RegistrationFormData>;
+  lockPhone?: boolean;
+  submitLabel?: string;
   className?: string;
 }
 
@@ -38,19 +42,49 @@ export function RegistrationForm({
   errorMessage,
   onClearError,
   onLogin,
+  institutionOptions,
+  initialValues,
+  lockPhone = false,
+  submitLabel,
   className,
 }: RegistrationFormProps) {
   const { dict, locale } = useI18n();
   const isBn = locale === 'bn';
 
-  const [formData, setFormData] = React.useState<RegistrationFormData>({
-    fullNameBn: '',
-    fullNameEn: '',
-    phone: '',
-    role: 'TEACHER',
-    institutionId: 'inst-001',
-    pin: '',
-    confirmPin: '',
+  const resolvedInstitutionOptions =
+    institutionOptions && institutionOptions.length > 0
+      ? institutionOptions
+      : [
+          { value: '1', label: 'আদর্শ উচ্চ বিদ্যালয় (Adarsha High School)' },
+          { value: '2', label: 'অগ্রণী একাডেমি (Agrani Academy)' },
+          { value: '3', label: 'উচ্চতর গণিত ও বিজ্ঞান কোচিং (Coaching Center)' },
+        ];
+
+  const [formData, setFormData] = React.useState<RegistrationFormData>(() => {
+    const merged: RegistrationFormData = {
+      fullNameBn: '',
+      fullNameEn: '',
+      phone: '',
+      role: 'TEACHER',
+      institutionId: resolvedInstitutionOptions[0]?.value ?? '',
+      pin: '',
+      confirmPin: '',
+      ...initialValues,
+    };
+    // Guard against query/draft values that are empty or the literal string
+    // "undefined" (which can happen when a stale link is shared).
+    if (
+      !merged.role ||
+      !['TEACHER', 'AUTHORIZED_STAFF', 'STUDENT', 'HEAD_TEACHER', 'COACHING_DIRECTOR'].includes(
+        merged.role,
+      )
+    ) {
+      merged.role = 'TEACHER';
+    }
+    if (!merged.institutionId) {
+      merged.institutionId = resolvedInstitutionOptions[0]?.value ?? '';
+    }
+    return merged;
   });
 
   const [errors, setErrors] = React.useState<Partial<Record<keyof RegistrationFormData, string>>>(
@@ -84,6 +118,18 @@ export function RegistrationForm({
     // PIN validation
     if (!/^\d{6}$/.test(formData.pin)) {
       newErrors.pin = dict.auth.invalidPin;
+    } else if (new Set(formData.pin).size === 1) {
+      newErrors.pin = isBn
+        ? 'পিনে একই সংখ্যা বারবার ব্যবহার করা যাবে না (যেমন ১১১১১১)।'
+        : 'PIN cannot repeat the same digit (e.g. 111111).';
+    } else if ('0123456789'.includes(formData.pin) || '9876543210'.includes(formData.pin)) {
+      newErrors.pin = isBn
+        ? 'পিনটি ক্রমিক সংখ্যা হতে পারবে না (যেমন ১২৩৪৫৬)। অন্য পিন দিন।'
+        : 'PIN cannot be sequential (e.g. 123456). Choose a different PIN.';
+    }
+
+    if (!formData.institutionId) {
+      newErrors.institutionId = isBn ? 'প্রতিষ্ঠান নির্বাচন করুন' : 'Please select an institution';
     }
 
     // Confirm PIN validation
@@ -170,7 +216,14 @@ export function RegistrationForm({
           }}
           leftIcon={<Phone className="h-4 w-4 text-slate-400" aria-hidden="true" />}
           error={errors.phone}
-          disabled={isLoading}
+          disabled={isLoading || lockPhone}
+          helperText={
+            lockPhone
+              ? isBn
+                ? 'এই নম্বরটি OTP দিয়ে যাচাই করা হয়েছে।'
+                : 'This number was verified with OTP.'
+              : undefined
+          }
           required
         />
       </div>
@@ -181,13 +234,14 @@ export function RegistrationForm({
           id="reg-institution"
           label={dict.auth.institutionLabel}
           value={formData.institutionId}
-          onChange={(e) => setFormData({ ...formData, institutionId: e.target.value })}
-          options={[
-            { value: 'inst-001', label: 'আদর্শ উচ্চ বিদ্যালয় (Adarsha High School)' },
-            { value: 'inst-002', label: 'অগ্রণী একাডেমি (Agrani Academy)' },
-            { value: 'inst-003', label: 'উচ্চতর গণিত ও বিজ্ঞান কোচিং (Coaching Center)' },
-          ]}
+          onChange={(e) => {
+            setFormData({ ...formData, institutionId: e.target.value });
+            if (errors.institutionId) setErrors({ ...errors, institutionId: undefined });
+          }}
+          options={resolvedInstitutionOptions}
+          error={errors.institutionId}
           disabled={isLoading}
+          required
         />
       </div>
 
@@ -229,6 +283,11 @@ export function RegistrationForm({
           }}
           leftIcon={<Lock className="h-4 w-4 text-slate-400" aria-hidden="true" />}
           error={errors.pin}
+          helperText={
+            isBn
+              ? '৬ সংখ্যার পিন। ১২৩৪৫৬ বা ১১১১১১-এর মতো সহজ পিন ব্যবহার করবেন না।'
+              : '6-digit PIN. Do not use simple PINs like 123456 or 111111.'
+          }
           disabled={isLoading}
           required
         />
@@ -265,7 +324,7 @@ export function RegistrationForm({
           isLoading={isLoading}
           className="h-11 w-full text-base font-semibold shadow-md"
         >
-          <span>{dict.auth.registerButton}</span>
+          <span>{submitLabel ?? dict.auth.registerButton}</span>
           <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
         </Button>
       </div>

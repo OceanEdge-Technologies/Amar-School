@@ -7,7 +7,12 @@ import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
 import { studentImportService, studentService } from '@/lib/api/student-service';
-import { EnrollmentRecord, StudentProfileRecord } from '@/lib/api/types';
+import {
+  AcademicClassRecord,
+  AcademicYearRecord,
+  EnrollmentRecord,
+  StudentProfileRecord,
+} from '@/lib/api/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,6 +50,8 @@ import {
 function mapProfileToStudentRecord(profile: StudentProfileRecord): StudentRecord {
   return {
     id: profile.id,
+    userId: profile.user_id,
+    academicYearId: profile.academic_year_id || null,
     studentId: profile.student_id,
     nameBn: profile.name_bn || profile.name_en,
     nameEn: profile.name_en || profile.name_bn,
@@ -63,6 +70,20 @@ function mapProfileToStudentRecord(profile: StudentProfileRecord): StudentRecord
   };
 }
 
+function attachEnrollment(record: StudentRecord, enrollments: EnrollmentRecord[]): StudentRecord {
+  const active = enrollments.find(
+    (enrollment) =>
+      Number(enrollment.student) === Number(record.userId) && enrollment.status === 'ACTIVE',
+  );
+  if (!active) return record;
+  return {
+    ...record,
+    enrollmentId: active.id,
+    classId: active.class_grade || active.academic_class || record.classId,
+    academicYearId: active.academic_year || record.academicYearId,
+  };
+}
+
 export function StudentsWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
@@ -70,6 +91,8 @@ export function StudentsWorkflow() {
 
   const [students, setStudents] = useState<StudentRecord[]>(SAMPLE_STUDENTS);
   const [enrollments, setEnrollments] = useState<EnrollmentRecord[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYearRecord[]>([]);
+  const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
@@ -129,18 +152,44 @@ export function StudentsWorkflow() {
     'COACHING_DIRECTOR',
   ].includes(currentRole);
 
+  const activeAcademicYear =
+    academicYears.find((year) => year.is_active) || academicYears[0] || null;
+  const plannedAcademicYear =
+    academicYears.find(
+      (year) => activeAcademicYear && year.start_date > activeAcademicYear.start_date,
+    ) || activeAcademicYear;
+  const yearOptions = academicYears.map((year) => ({ value: year.id, label: year.name }));
+  const classOptions = classes.map((academicClass) => ({
+    value: academicClass.id,
+    label: academicClass.name,
+  }));
+
   const fetchLiveEnrollments = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [studentsRes, enrollmentsRes] = await Promise.allSettled([
+      const [studentsRes, enrollmentsRes, yearsRes, classesRes] = await Promise.allSettled([
         studentService.getStudents(),
         academicService.getEnrollments(),
+        academicService.getAcademicYears(),
+        academicService.getClasses({ is_active: true }),
       ]);
-      if (studentsRes.status === 'fulfilled' && studentsRes.value?.results?.length > 0) {
-        setStudents(studentsRes.value.results.map(mapProfileToStudentRecord));
-      }
       if (enrollmentsRes.status === 'fulfilled' && enrollmentsRes.value?.length > 0) {
         setEnrollments(enrollmentsRes.value);
+      }
+      const liveEnrollments =
+        enrollmentsRes.status === 'fulfilled' ? enrollmentsRes.value || [] : [];
+      if (studentsRes.status === 'fulfilled' && studentsRes.value?.results?.length > 0) {
+        setStudents(
+          studentsRes.value.results.map((profile) =>
+            attachEnrollment(mapProfileToStudentRecord(profile), liveEnrollments),
+          ),
+        );
+      }
+      if (yearsRes.status === 'fulfilled' && yearsRes.value?.length > 0) {
+        setAcademicYears(yearsRes.value);
+      }
+      if (classesRes.status === 'fulfilled' && classesRes.value?.length > 0) {
+        setClasses(classesRes.value);
       }
     } catch {
       // Graceful fallback to initial fixture students
@@ -154,16 +203,30 @@ export function StudentsWorkflow() {
 
     async function initialize() {
       try {
-        const [studentsRes, enrollmentsRes] = await Promise.allSettled([
+        const [studentsRes, enrollmentsRes, yearsRes, classesRes] = await Promise.allSettled([
           studentService.getStudents(),
           academicService.getEnrollments(),
+          academicService.getAcademicYears(),
+          academicService.getClasses({ is_active: true }),
         ]);
         if (!isMounted) return;
+        const liveEnrollments =
+          enrollmentsRes.status === 'fulfilled' ? enrollmentsRes.value || [] : [];
         if (studentsRes.status === 'fulfilled' && studentsRes.value?.results?.length > 0) {
-          setStudents(studentsRes.value.results.map(mapProfileToStudentRecord));
+          setStudents(
+            studentsRes.value.results.map((profile) =>
+              attachEnrollment(mapProfileToStudentRecord(profile), liveEnrollments),
+            ),
+          );
         }
-        if (enrollmentsRes.status === 'fulfilled' && enrollmentsRes.value?.length > 0) {
-          setEnrollments(enrollmentsRes.value);
+        if (liveEnrollments.length > 0) {
+          setEnrollments(liveEnrollments);
+        }
+        if (yearsRes.status === 'fulfilled' && yearsRes.value?.length > 0) {
+          setAcademicYears(yearsRes.value);
+        }
+        if (classesRes.status === 'fulfilled' && classesRes.value?.length > 0) {
+          setClasses(classesRes.value);
         }
       } catch {
         // Fallback
@@ -254,10 +317,14 @@ export function StudentsWorkflow() {
     };
 
     try {
+      const matchedClass = classes.find((item) => item.name === formData.classNameBn);
+      const activeYear = academicYears.find((item) => item.is_active);
       const created = await studentService.createStudent({
         student_id: fallbackStudent.studentId,
         name_bn: fallbackStudent.nameBn,
         name_en: fallbackStudent.nameEn,
+        class_grade_id: matchedClass?.id,
+        academic_year_id: activeYear?.id,
         roll_number: String(fallbackStudent.rollNumber),
         guardian_name: fallbackStudent.guardianName,
         guardian_phone: fallbackStudent.guardianPhone,
@@ -271,6 +338,7 @@ export function StudentsWorkflow() {
           ? `শিক্ষার্থী ${record.nameBn} সফলভাবে তালিকাভুক্ত হয়েছে (আইডি: ${record.studentId})।`
           : `Student ${record.nameEn} enrolled successfully (ID: ${record.studentId}).`,
       );
+      void fetchLiveEnrollments();
     } catch {
       // Optimistic fallback for offline or development mock mode
       setStudents((prev) => [fallbackStudent, ...prev]);
@@ -297,109 +365,176 @@ export function StudentsWorkflow() {
     setTimeout(() => setActionSuccessMessage(null), 5000);
   };
 
-  const handleToggleStatus = (id: string) => {
-    setStudents((prev) =>
-      prev.map((s) => {
-        if (s.id === id) {
-          const nextStatus = s.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-          const updated = { ...s, status: nextStatus as 'ACTIVE' | 'INACTIVE' };
-          if (selectedStudent?.id === id) {
-            setSelectedStudent(updated);
-          }
-          return updated;
-        }
-        return s;
-      }),
+  const handleToggleStatus = async (id: string) => {
+    const student = students.find((item) => item.id === id);
+    if (!student) return;
+    const nextStatus = student.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    try {
+      await studentService.updateStudent(id, { status: nextStatus });
+      setStudents((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status: nextStatus } : item)),
+      );
+      if (selectedStudent?.id === id) {
+        setSelectedStudent({ ...selectedStudent, status: nextStatus });
+      }
+    } catch (err) {
+      setActionSuccessMessage(
+        isBn
+          ? `অবস্থা পরিবর্তন ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Status change failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+      setTimeout(() => setActionSuccessMessage(null), 6000);
+    }
+  };
+
+  const openStudentPromotion = (student: StudentRecord) => {
+    const enrollment = enrollments.find(
+      (item) => Number(item.student) === Number(student.userId) && item.status === 'ACTIVE',
     );
+    const currentClass = classes.find((item) => item.id === student.classId);
+    const targetClass =
+      classes.find(
+        (item) =>
+          item.id !== currentClass?.id && (item.sort_order ?? 0) > (currentClass?.sort_order ?? 0),
+      ) || classes[classes.length - 1];
+    const sourceYear =
+      academicYears.find(
+        (year) => year.id === (enrollment?.academic_year || student.academicYearId),
+      ) || activeAcademicYear;
+    const targetYear =
+      academicYears.find((year) => sourceYear && year.start_date > sourceYear.start_date) ||
+      plannedAcademicYear;
+
+    setSelectedStudent({
+      ...student,
+      enrollmentId: enrollment?.id || student.enrollmentId,
+    });
+    setPromotionData((prev) => ({
+      ...prev,
+      targetAcademicYear: targetYear?.name || '',
+      targetAcademicYearId: targetYear?.id || '',
+      targetClassId: targetClass?.id || '',
+      targetClassName: targetClass?.name || '',
+    }));
+    setIsPromoteModalOpen(true);
   };
 
   // Promotion Handler (M5.1 / OCE-37 & OCE-80 verified endpoint)
   const handlePromoteStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudent) return;
-
-    setStudents((prev) =>
-      prev.map((s) => {
-        if (s.id === selectedStudent.id) {
-          return {
-            ...s,
-            classNameBn: promotionData.targetClassName,
-            rollNumber: Number(promotionData.newRollNumber) || s.rollNumber,
-          };
-        }
-        return s;
-      }),
-    );
-
-    setIsPromoteModalOpen(false);
-    setActionSuccessMessage(
-      isBn
-        ? `${selectedStudent.nameBn}-কে সফলভাবে ${promotionData.targetClassName}-এ উত্তীর্ণ ও প্রমোশন করা হয়েছে।`
-        : `${selectedStudent.nameEn} successfully promoted to ${promotionData.targetClassName}.`,
-    );
-    const targetStudentId = selectedStudent.id;
-    setSelectedStudent(null);
-    setTimeout(() => setActionSuccessMessage(null), 5000);
+    if (!selectedStudent.enrollmentId) {
+      setActionSuccessMessage(
+        isBn
+          ? 'এই শিক্ষার্থীর কোনো সক্রিয় ভর্তি রেকর্ড পাওয়া যায়নি। আগে শিক্ষার্থীকে একটি শ্রেণিতে ভর্তি করুন।'
+          : 'No active enrollment was found for this student. Enroll the student in a class first.',
+      );
+      setIsPromoteModalOpen(false);
+      return;
+    }
 
     try {
-      await academicService.promoteStudent(targetStudentId, {
+      await academicService.promoteStudent(selectedStudent.enrollmentId, {
         target_academic_year_id: promotionData.targetAcademicYearId,
         target_class_id: promotionData.targetClassId,
         new_roll_number: promotionData.newRollNumber,
         remarks: promotionData.remarks,
       });
-    } catch {
-      // Local optimistic update
+
+      setStudents((prev) =>
+        prev.map((s) => {
+          if (s.id === selectedStudent.id) {
+            return {
+              ...s,
+              classNameBn: promotionData.targetClassName,
+              classNameEn: promotionData.targetClassName,
+              academicYearId: promotionData.targetAcademicYearId,
+              rollNumber: Number(promotionData.newRollNumber) || s.rollNumber,
+            };
+          }
+          return s;
+        }),
+      );
+      setActionSuccessMessage(
+        isBn
+          ? `${selectedStudent.nameBn}-কে সফলভাবে ${promotionData.targetClassName}-এ উত্তীর্ণ ও প্রমোশন করা হয়েছে।`
+          : `${selectedStudent.nameEn} successfully promoted to ${promotionData.targetClassName}.`,
+      );
+      void fetchLiveEnrollments();
+    } catch (err) {
+      setActionSuccessMessage(
+        isBn
+          ? `প্রমোশন সম্পন্ন করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Promotion failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+    } finally {
+      setIsPromoteModalOpen(false);
+      setSelectedStudent(null);
+      setTimeout(() => setActionSuccessMessage(null), 6000);
     }
   };
 
   // Withdrawal Handler (M5.1 / OCE-37 verified endpoint)
   const handleWithdrawStudent = async (student: StudentRecord) => {
-    setStudents((prev) =>
-      prev.map((s) => (s.id === student.id ? { ...s, status: 'INACTIVE' as const } : s)),
+    const enrollment = enrollments.find(
+      (item) => Number(item.student) === Number(student.userId) && item.status === 'ACTIVE',
     );
-
-    if (selectedStudent?.id === student.id) {
-      setSelectedStudent({ ...selectedStudent, status: 'INACTIVE' });
+    const enrollmentId = student.enrollmentId || enrollment?.id;
+    if (!enrollmentId) {
+      setActionSuccessMessage(
+        isBn
+          ? 'এই শিক্ষার্থীর কোনো সক্রিয় ভর্তি রেকর্ড পাওয়া যায়নি।'
+          : 'No active enrollment was found for this student.',
+      );
+      return;
     }
-
-    setActionSuccessMessage(
-      isBn
-        ? `শিক্ষার্থী ${student.nameBn}-এর ভর্তি রেকর্ড প্রত্যাহার (Withdrawn) হিসেবে চিহ্নিত হয়েছে।`
-        : `Student ${student.nameEn} marked as withdrawn.`,
-    );
-    setTimeout(() => setActionSuccessMessage(null), 5000);
 
     try {
-      await academicService.withdrawStudent(student.id);
-    } catch {
-      // Local optimistic update
+      await academicService.withdrawStudent(enrollmentId);
+      setStudents((prev) =>
+        prev.map((s) => (s.id === student.id ? { ...s, status: 'INACTIVE' as const } : s)),
+      );
+      if (selectedStudent?.id === student.id) {
+        setSelectedStudent({ ...selectedStudent, status: 'INACTIVE' });
+      }
+      setActionSuccessMessage(
+        isBn
+          ? `শিক্ষার্থী ${student.nameBn}-এর ভর্তি রেকর্ড প্রত্যাহার (Withdrawn) হিসেবে চিহ্নিত হয়েছে।`
+          : `Student ${student.nameEn} marked as withdrawn.`,
+      );
+      void fetchLiveEnrollments();
+    } catch (err) {
+      setActionSuccessMessage(
+        isBn
+          ? `ভর্তি প্রত্যাহার ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Withdrawal failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+    } finally {
+      setTimeout(() => setActionSuccessMessage(null), 6000);
     }
+  };
+
+  const openBulkPromotion = () => {
+    const sourceClass = classes.find((item) => item.sort_order === 9) || classes[0];
+    const targetClass =
+      classes.find(
+        (item) =>
+          item.id !== sourceClass?.id && (item.sort_order ?? 0) > (sourceClass?.sort_order ?? 0),
+      ) || classes[classes.length - 1];
+    setBulkPromotionData({
+      sourceClassId: sourceClass?.id || '',
+      sourceClassName: sourceClass?.name || '',
+      targetClassId: targetClass?.id || '',
+      targetClassName: targetClass?.name || '',
+      sourceAcademicYearId: activeAcademicYear?.id || '',
+      targetAcademicYearId: plannedAcademicYear?.id || '',
+    });
+    setIsBulkPromoteModalOpen(true);
   };
 
   // Bulk Promotion Handler (M5.1 / OCE-37 verified endpoint)
   const handleBulkPromote = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    setStudents((prev) =>
-      prev.map((s) => {
-        if (s.classNameBn === bulkPromotionData.sourceClassName) {
-          return {
-            ...s,
-            classNameBn: bulkPromotionData.targetClassName,
-          };
-        }
-        return s;
-      }),
-    );
-
-    setIsBulkPromoteModalOpen(false);
-    setActionSuccessMessage(
-      isBn
-        ? `${bulkPromotionData.sourceClassName} হতে সকল সক্রিয় শিক্ষার্থীকে ${bulkPromotionData.targetClassName}-এ ব্যাচ প্রমোশন সম্পন্ন হয়েছে।`
-        : `Cohort successfully bulk-promoted from ${bulkPromotionData.sourceClassName} to ${bulkPromotionData.targetClassName}.`,
-    );
-    setTimeout(() => setActionSuccessMessage(null), 5000);
 
     try {
       await academicService.bulkPromote({
@@ -408,8 +543,36 @@ export function StudentsWorkflow() {
         target_class_id: bulkPromotionData.targetClassId,
         target_academic_year_id: bulkPromotionData.targetAcademicYearId,
       });
-    } catch {
-      // Local cohort update
+
+      setStudents((prev) =>
+        prev.map((s) => {
+          if (s.classNameBn === bulkPromotionData.sourceClassName) {
+            return {
+              ...s,
+              classNameBn: bulkPromotionData.targetClassName,
+              classNameEn: bulkPromotionData.targetClassName,
+            };
+          }
+          return s;
+        }),
+      );
+
+      setIsBulkPromoteModalOpen(false);
+      setActionSuccessMessage(
+        isBn
+          ? `${bulkPromotionData.sourceClassName} হতে সকল সক্রিয় শিক্ষার্থীকে ${bulkPromotionData.targetClassName}-এ ব্যাচ প্রমোশন সম্পন্ন হয়েছে।`
+          : `Cohort successfully bulk-promoted from ${bulkPromotionData.sourceClassName} to ${bulkPromotionData.targetClassName}.`,
+      );
+      void fetchLiveEnrollments();
+    } catch (err) {
+      setIsBulkPromoteModalOpen(false);
+      setActionSuccessMessage(
+        isBn
+          ? `ব্যাচ প্রমোশন ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Bulk promotion failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+    } finally {
+      setTimeout(() => setActionSuccessMessage(null), 6000);
     }
   };
 
@@ -478,7 +641,7 @@ export function StudentsWorkflow() {
                   <Button
                     variant="outline"
                     className="h-10 gap-1.5"
-                    onClick={() => setIsBulkPromoteModalOpen(true)}
+                    onClick={() => openBulkPromotion()}
                   >
                     <TrendingUp className="h-4 w-4 text-emerald-600" />
                     <span>{isBn ? 'ব্যাচ প্রমোশন' : 'Bulk Promote'}</span>
@@ -734,7 +897,7 @@ export function StudentsWorkflow() {
                     variant="outline"
                     size="sm"
                     className="gap-1 border-emerald-600 text-xs text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-300"
-                    onClick={() => setIsPromoteModalOpen(true)}
+                    onClick={() => openStudentPromotion(selectedStudent)}
                   >
                     <TrendingUp className="h-3.5 w-3.5" />
                     <span>{isBn ? 'পরবর্তী শ্রেণিতে উত্তীর্ণ (Promote)' : 'Promote Student'}</span>
@@ -1002,13 +1165,15 @@ export function StudentsWorkflow() {
                     ...prev,
                     targetAcademicYearId: e.target.value,
                     targetAcademicYear:
-                      e.target.value === 'ay-2027' ? '২০২৭ শিক্ষাবর্ষ' : '২০২৬ শিক্ষাবর্ষ',
+                      academicYears.find((year) => year.id === e.target.value)?.name ||
+                      prev.targetAcademicYear,
                   }))
                 }
-                options={[
-                  { value: 'ay-2027', label: isBn ? '২০২৭ শিক্ষাবর্ষ' : 'Academic Year 2027' },
-                  { value: 'ay-2026', label: isBn ? '২০২৬ শিক্ষাবর্ষ' : 'Academic Year 2026' },
-                ]}
+                options={
+                  yearOptions.length > 0
+                    ? yearOptions
+                    : [{ value: '', label: isBn ? 'শিক্ষাবর্ষ লোড হচ্ছে…' : 'Loading…' }]
+                }
               />
             </div>
 
@@ -1026,13 +1191,16 @@ export function StudentsWorkflow() {
                   setPromotionData((prev) => ({
                     ...prev,
                     targetClassId: e.target.value,
-                    targetClassName: e.target.value === 'cls-10' ? '১০ম শ্রেণি' : '৯ম শ্রেণি',
+                    targetClassName:
+                      classes.find((item) => item.id === e.target.value)?.name ||
+                      prev.targetClassName,
                   }))
                 }
-                options={[
-                  { value: 'cls-10', label: isBn ? '১০ম শ্রেণি' : 'Class 10' },
-                  { value: 'cls-09', label: isBn ? '৯ম শ্রেণি' : 'Class 9' },
-                ]}
+                options={
+                  classOptions.length > 0
+                    ? classOptions
+                    : [{ value: '', label: isBn ? 'শ্রেণি লোড হচ্ছে…' : 'Loading…' }]
+                }
               />
             </div>
 
@@ -1112,13 +1280,16 @@ export function StudentsWorkflow() {
                     setBulkPromotionData((prev) => ({
                       ...prev,
                       sourceClassId: e.target.value,
-                      sourceClassName: e.target.value === 'cls-09' ? '৯ম শ্রেণি' : '৮ম শ্রেণি',
+                      sourceClassName:
+                        classes.find((item) => item.id === e.target.value)?.name ||
+                        prev.sourceClassName,
                     }))
                   }
-                  options={[
-                    { value: 'cls-09', label: isBn ? '৯ম শ্রেণি' : 'Class 9' },
-                    { value: 'cls-08', label: isBn ? '৮ম শ্রেণি' : 'Class 8' },
-                  ]}
+                  options={
+                    classOptions.length > 0
+                      ? classOptions
+                      : [{ value: '', label: isBn ? 'শ্রেণি লোড হচ্ছে…' : 'Loading…' }]
+                  }
                 />
               </div>
 
@@ -1136,13 +1307,16 @@ export function StudentsWorkflow() {
                     setBulkPromotionData((prev) => ({
                       ...prev,
                       targetClassId: e.target.value,
-                      targetClassName: e.target.value === 'cls-10' ? '১০ম শ্রেণি' : '৯ম শ্রেণি',
+                      targetClassName:
+                        classes.find((item) => item.id === e.target.value)?.name ||
+                        prev.targetClassName,
                     }))
                   }
-                  options={[
-                    { value: 'cls-10', label: isBn ? '১০ম শ্রেণি' : 'Class 10' },
-                    { value: 'cls-09', label: isBn ? '৯ম শ্রেণি' : 'Class 9' },
-                  ]}
+                  options={
+                    classOptions.length > 0
+                      ? classOptions
+                      : [{ value: '', label: isBn ? 'শ্রেণি লোড হচ্ছে…' : 'Loading…' }]
+                  }
                 />
               </div>
             </div>
