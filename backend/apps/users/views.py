@@ -188,12 +188,20 @@ class UserDetailView(APIView):
 
 
 class ChangePinView(APIView):
-    """Change PIN verifying existing PIN first."""
+    """Change the signed-in user's PIN after verifying the existing PIN.
 
-    permission_classes = [AllowAny]
+    Self-service only: the authenticated user may change only their own PIN.
+    Administrative resets must use the OTP-verified reset flow. Rate limiting
+    prevents brute-forcing the existing four-digit PIN.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [LoginRateThrottle]
 
     def post(self, request, id):
-        user = generics.get_object_or_404(User, id=id)
+        if request.user.pk != int(id):
+            raise NotFound("User not found.")
+        user = request.user
         serializer = ChangePinSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
