@@ -22,6 +22,26 @@ describe('ApiClient (M7.1 / OCE-78)', () => {
     );
   });
 
+  it('prefers NEXT_PUBLIC_API_BASE_URL and falls back to NEXT_PUBLIC_API_URL', () => {
+    const originalBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+    const originalLegacy = process.env.NEXT_PUBLIC_API_URL;
+    try {
+      process.env.NEXT_PUBLIC_API_BASE_URL = 'https://api.example.com/api/v1';
+      process.env.NEXT_PUBLIC_API_URL = 'https://legacy.example.com/api/v1';
+      expect(new ApiClient().buildUrl('/classes/')).toBe('https://api.example.com/api/v1/classes/');
+
+      delete process.env.NEXT_PUBLIC_API_BASE_URL;
+      expect(new ApiClient().buildUrl('/classes/')).toBe(
+        'https://legacy.example.com/api/v1/classes/',
+      );
+    } finally {
+      if (originalBase === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+      else process.env.NEXT_PUBLIC_API_BASE_URL = originalBase;
+      if (originalLegacy === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+      else process.env.NEXT_PUBLIC_API_URL = originalLegacy;
+    }
+  });
+
   it('preserves external absolute URLs in buildUrl', () => {
     const client = new ApiClient({ baseUrl: '/api/v1' });
     expect(client.buildUrl('https://custom.backend.internal/api/v1/health')).toBe(

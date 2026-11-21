@@ -22,7 +22,10 @@ export class ApiClient {
   private onSessionExpired?: () => void;
 
   constructor(config: ApiClientConfig = {}) {
-    const envBase = typeof process !== 'undefined' ? process.env?.NEXT_PUBLIC_API_URL : undefined;
+    const envBase =
+      typeof process !== 'undefined'
+        ? process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL
+        : undefined;
     this.baseUrl = (config.baseUrl || envBase || '/api/v1').replace(/\/+$/, '');
     this.defaultTimeoutMs = config.defaultTimeoutMs ?? 15000;
     this.maxRetries = config.maxRetries ?? 0;

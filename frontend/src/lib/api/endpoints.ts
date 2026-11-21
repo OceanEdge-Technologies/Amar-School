@@ -617,14 +617,6 @@ export const API_ENDPOINTS = {
     linearDependency: 'OCE-42',
     description: 'Published results for the signed-in student',
   },
-  MARKS_RESULTS_APPROVAL: {
-    path: '/results/approval/',
-    method: 'POST',
-    status: 'PENDING_BACKEND_M5',
-    module: 'M5_PENDING',
-    linearDependency: 'OCE-42',
-    description: 'Marks entry submission, Head Teacher review gate, and publication',
-  },
   LEAVE_APPLICATIONS: {
     path: '/leave-applications/',
     method: 'GET',
@@ -732,8 +724,8 @@ export const API_ENDPOINTS = {
   SUBSCRIPTION_ENTITLEMENTS: {
     path: '/subscriptions/entitlements/',
     method: 'GET',
-    status: 'PENDING_BACKEND_M5',
-    module: 'M5_PENDING',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
     linearDependency: 'OCE-50',
     description: 'Institution subscription plan details, student limits, and feature flags',
   },

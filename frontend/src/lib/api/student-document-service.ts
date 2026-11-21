@@ -28,7 +28,7 @@ export interface StudentDocumentListParams extends Record<
 }
 
 function apiBaseUrl(): string {
-  const base = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+  const base = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || '/api/v1';
   return base.replace(/\/+$/, '');
 }
 
