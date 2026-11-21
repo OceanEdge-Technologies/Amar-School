@@ -27,6 +27,7 @@ urlpatterns = [
     path("health/services", shared_services_health_check, name="health-services"),
     path("health/services/", shared_services_health_check),
     path("", include("apps.common.urls")),
+    path("", include("apps.common.ai.urls")),
     path("", include("apps.institutions.urls")),
     path("", include("apps.users.urls")),
     path("", include("apps.academic.urls")),

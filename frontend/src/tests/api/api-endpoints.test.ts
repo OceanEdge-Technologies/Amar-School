@@ -100,6 +100,10 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     // M5 reports (OCE-49)
     expect(availablePaths).toContain('/reports/summary/');
     expect(availablePaths).toContain('/reports/attendance/monthly/');
+
+    // M5 AI tools (OCE-54)
+    expect(availablePaths).toContain('/ai/questions/');
+    expect(availablePaths).toContain('/ai/notes/analyze/');
   });
 
   it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {

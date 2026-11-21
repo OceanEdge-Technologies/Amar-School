@@ -137,29 +137,33 @@ export const notificationService = {
   // ============================================================================
 
   /**
-   * Generate multiple-choice quiz questions using development AI endpoint (POST /api/v1/dev/ai/)
+   * Generate multiple-choice questions with the production AI endpoint
+   * (POST /api/v1/ai/questions/). Server enforces Premium entitlement.
    */
   async generateAiQuestions(params: {
     topic: string;
     class_level?: string;
     count?: number;
+    difficulty?: 'easy' | 'medium' | 'hard';
   }): Promise<AiQuestionGenerationResponse> {
     const payload: GenerateQuestionsPayload = {
-      action: 'generate_questions',
+      type: 'mcq',
       topic: params.topic,
       class_level: params.class_level,
       count: params.count ?? 3,
+      difficulty: params.difficulty ?? 'medium',
     };
-    return apiClient.post<AiQuestionGenerationResponse>(API_ENDPOINTS.DEV_AI_PREVIEW.path, payload);
+    return apiClient.post<AiQuestionGenerationResponse>(API_ENDPOINTS.AI_QUESTIONS.path, payload);
   },
 
   /**
-   * Analyze classroom note text and extract summary & concepts (POST /api/v1/dev/ai/)
+   * Analyze teacher-authored lesson text (POST /api/v1/ai/notes/analyze/).
+   * Server enforces Premium entitlement and prompt privacy checks.
    */
-  async analyzeNoteWithAi(noteText: string): Promise<AiNoteAnalysisResponse> {
-    return apiClient.post<AiNoteAnalysisResponse>(API_ENDPOINTS.DEV_AI_PREVIEW.path, {
-      action: 'analyze_note',
+  async analyzeNoteWithAi(noteText: string, subject?: string): Promise<AiNoteAnalysisResponse> {
+    return apiClient.post<AiNoteAnalysisResponse>(API_ENDPOINTS.AI_NOTE_ANALYSIS.path, {
       note_text: noteText,
+      ...(subject ? { subject } : {}),
     });
   },
 };
