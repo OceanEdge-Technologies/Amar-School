@@ -1,0 +1,158 @@
+# Amar School production-shaped stack (OCE-89).
+# Single-host Compose deployment: Caddy (TLS) -> Next.js + Gunicorn,
+# PostgreSQL 16, split Redis broker/cache, Celery worker/beat.
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Never commit the real .env. See docs/DEPLOYMENT_VPS.md.
+
+name: amar-school
+
+x-backend-common: &backend-common
+  image: amar-school-backend:${IMAGE_TAG:-latest}
+  build:
+    context: ../backend
+    dockerfile: Dockerfile.prod
+  env_file:
+    - ./providers.env
+  environment:
+    DJANGO_SETTINGS_MODULE: config.settings.production
+    DJANGO_DEBUG: "False"
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY is required}
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?DJANGO_ALLOWED_HOSTS is required}
+    DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+    DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    REDIS_BROKER_URL: redis://redis_broker:6379/0
+    REDIS_CACHE_URL: redis://redis_cache:6379/1
+    STORAGE_BACKEND_TYPE: ${STORAGE_BACKEND_TYPE:-local}
+    DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-no-reply@localhost}
+    SMS_BACKEND: ${SMS_BACKEND:-console}
+    EMAIL_BACKEND_TYPE: ${EMAIL_BACKEND_TYPE:-mock}
+    AI_PROVIDER_TYPE: ${AI_PROVIDER_TYPE:-mock}
+    PYTHONUNBUFFERED: "1"
+  depends_on:
+    db:
+      condition: service_healthy
+    redis_broker:
+      condition: service_healthy
+    redis_cache:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-amar_school}
+      POSTGRES_USER: ${POSTGRES_USER:-amar_school}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis_broker:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --save 60 1 --maxmemory-policy noeviction
+    volumes:
+      - redis_broker_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis_cache:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    <<: *backend-common
+    container_name: amar_prod_backend
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DJANGO_DEBUG: "False"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY is required}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?DJANGO_ALLOWED_HOSTS is required}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_BROKER_URL: redis://redis_broker:6379/0
+      REDIS_CACHE_URL: redis://redis_cache:6379/1
+      STORAGE_BACKEND_TYPE: ${STORAGE_BACKEND_TYPE:-local}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-no-reply@localhost}
+      SMS_BACKEND: ${SMS_BACKEND:-console}
+      EMAIL_BACKEND_TYPE: ${EMAIL_BACKEND_TYPE:-mock}
+      AI_PROVIDER_TYPE: ${AI_PROVIDER_TYPE:-mock}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
+    volumes:
+      - static:/app/staticfiles
+      - media:/app/media
+      - private_media:/app/private_media
+
+  celery_worker:
+    <<: *backend-common
+    container_name: amar_prod_celery_worker
+    command: celery -A config worker --concurrency=${CELERY_CONCURRENCY:-2} -l INFO -Q high_priority,default,bulk,batch
+    volumes:
+      - media:/app/media
+      - private_media:/app/private_media
+
+  celery_beat:
+    <<: *backend-common
+    container_name: amar_prod_celery_beat
+    command: celery -A config beat -l INFO
+    volumes:
+      - media:/app/media
+      - private_media:/app/private_media
+
+  frontend:
+    image: amar-school-frontend:${IMAGE_TAG:-latest}
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_BASE_URL}/api/v1
+        NEXT_PUBLIC_API_URL: ${PUBLIC_BASE_URL}/api/v1
+        NEXT_PUBLIC_ENABLE_MOCK_FIXTURES: "false"
+    container_name: amar_prod_frontend
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: amar_prod_caddy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - static:/srv/static:ro
+      - media:/srv/media:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redis_broker_data:
+  static:
+  media:
+  private_media:
+  caddy_data:
+  caddy_config:

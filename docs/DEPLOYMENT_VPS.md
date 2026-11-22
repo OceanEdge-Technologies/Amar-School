@@ -1,0 +1,117 @@
+# VPS Deployment Runbook (OCE-89 / OCE-91)
+
+**Host:** `160.25.5.66` (`amarschool`), Ubuntu 24.04, 2 vCPU / 3.9 GB RAM / 50 GB disk.
+**Hostname:** `160-25-5-66.sslip.io` until a real domain is pointed at the host.
+**Status:** single-host, no HA. Daily backups; restore drill required before go-live.
+
+## 1. What runs where
+
+```
+Caddy :80/:443  ──►  /api,/health,/admin  ──►  Gunicorn (Django, 3 workers)
+                ──►  /static, /media     ──►  shared volumes
+                ──►  everything else     ──►  Next.js :3000
+
+db (PostgreSQL 16) · redis_broker · redis_cache · celery_worker · celery_beat
+```
+
+Ports 5432/6379/8000/3000 are **not** published to the host. Only 22/80/443 are open.
+
+## 2. First-time setup
+
+```bash
+ssh -i ~/.ssh/amar_vps root@160.25.5.66
+
+apt-get update
+apt-get install -y docker.io docker-compose-v2 ufw fail2ban rsync jq
+systemctl enable --now docker
+
+ufw default deny incoming && ufw allow 22,80,443/tcp && ufw --force enable
+
+mkdir -p /opt/amar-school /var/backups/amar-school
+# copy the repository to /opt/amar-school (rsync from a workstation)
+```
+
+## 3. Configuration
+
+```bash
+cd /opt/amar-school/deploy
+cp env.production.example .env
+chmod 600 .env
+# set DJANGO_SECRET_KEY (>=50 chars), POSTGRES_PASSWORD, hosts, PUBLIC_BASE_URL
+
+# provider credentials only, never committed:
+cat > providers.env <<'EOF'
+EMAIL_HOST=...
+EMAIL_PORT=587
+EMAIL_USE_TLS=True
+EMAIL_HOST_USER=...
+EMAIL_HOST_PASSWORD=...
+MUTHOSMS_API_URL=...
+EOF
+chmod 600 providers.env
+```
+
+Generate the secret:
+
+```bash
+openssl rand -base64 48 | tr -d '\n' | sed 's/^/DJANGO_SECRET_KEY=/'
+```
+
+## 4. Build and start
+
+```bash
+cd /opt/amar-school/deploy
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+docker compose -f docker-compose.prod.yml ps
+```
+
+Frontend `NEXT_PUBLIC_*` values are compiled at build time — changing
+`PUBLIC_BASE_URL` or the domain requires rebuilding the `frontend` image.
+
+## 5. Migrate, seed, verify
+
+```bash
+cd /opt/amar-school/deploy
+docker compose -f docker-compose.prod.yml exec backend python manage.py migrate
+docker compose -f docker-compose.prod.yml exec backend python manage.py check_production_environment
+docker compose -f docker-compose.prod.yml exec backend python manage.py seed_loadtest_data --code loadtest-school --students 50
+
+curl -s -o /dev/null -w '%{http_code}\n' https://160-25-5-66.sslip.io/health/ready
+```
+
+## 6. Backups and restore drills
+
+```bash
+install -m 0644 deploy/systemd/amar-school-backup.* /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now amar-school-backup.timer
+
+/opt/amar-school/deploy/backup.sh
+/opt/amar-school/deploy/restore_drill.sh     # scratch DB, measured, then dropped
+```
+
+Backups land in `/var/backups/amar-school`, retention 14 days, checksummed and
+structure-verified with `pg_restore --list`. Copy them off-host for real
+disaster recovery (see the runbook in `docs/BACKUP_RESTORE_RUNBOOK.md`).
+
+## 7. Release and rollback
+
+```bash
+git -C /opt/amar-school fetch origin && git -C /opt/amar-school checkout <sha>
+cd /opt/amar-school/deploy
+./backup.sh                                   # pre-deploy backup
+docker compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.prod.yml exec backend python manage.py migrate --plan
+docker compose -f docker-compose.prod.yml exec backend python manage.py migrate
+docker compose -f docker-compose.prod.yml up -d
+curl -fsS https://160-25-5-66.sslip.io/health/services
+```
+
+Rollback: check out the previous commit, rebuild/`up -d`; restore the pre-deploy
+backup only if the new schema is incompatible. No destructive reverse migrations.
+
+## 8. Security notes
+
+- SSH is key-only; the deploy key is `~/.ssh/amar_vps` on the owner workstation.
+- Rotate the provider-console root password; it was shared in chat.
+- Secrets live only in `deploy/.env` and `deploy/providers.env` (mode 600).
+- `check_production_environment` validates names only; it never prints values.
