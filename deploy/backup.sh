@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
-# Nightly PostgreSQL backup for the Compose production stack (OCE-88/OCE-92).
-# Runs on the host; dumps through the running db container (no credentials printed).
+# Nightly PostgreSQL backup for the Compose stack (OCE-88/OCE-92).
+# Writes directly into the mounted backup volume and verifies the archive.
 set -euo pipefail
 umask 077
 
 COMPOSE_FILE="$(cd "$(dirname "$0")" && pwd)/docker-compose.prod.yml"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/amar-school}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+name="amar-school-${stamp}.dump"
 
 mkdir -p "$BACKUP_DIR"
-stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-file="$BACKUP_DIR/amar-school-${stamp}.dump"
 
-docker compose -f "$COMPOSE_FILE" exec -T db \
-  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner --no-acl' > "$file"
+docker compose -f "$COMPOSE_FILE" --env-file "$(dirname "$COMPOSE_FILE")/.env" run --rm -T \
+  -e STAMP="$stamp" db_tools sh -c \
+  'pg_dump -U "$PGUSER" -d "$PGDATABASE" --format=custom --no-owner --no-acl -f "/backups/amar-school-${STAMP}.dump"'
 
-sha256sum "$file" > "$file.sha256"
+sha256sum "$BACKUP_DIR/$name" > "$BACKUP_DIR/$name.sha256"
 
-# Structural verification: the archive must list objects without a restore.
-if ! docker compose -f "$COMPOSE_FILE" exec -T db sh -c "pg_restore --list /dev/stdin" < "$file" >/dev/null; then
-  echo "Backup verification failed: $file" >&2
-  exit 1
-fi
+docker compose -f "$COMPOSE_FILE" --env-file "$(dirname "$COMPOSE_FILE")/.env" run --rm -T db_tools \
+  pg_restore --list "/backups/$name" >/dev/null
 
 find "$BACKUP_DIR" -name 'amar-school-*.dump' -type f -mtime "+${RETENTION_DAYS}" -delete
 find "$BACKUP_DIR" -name 'amar-school-*.dump.sha256' -type f -mtime "+${RETENTION_DAYS}" -delete
 
-echo "Backup verified: $file"
+echo "Backup verified: $BACKUP_DIR/$name"

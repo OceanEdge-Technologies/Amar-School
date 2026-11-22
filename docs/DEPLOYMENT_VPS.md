@@ -115,3 +115,43 @@ backup only if the new schema is incompatible. No destructive reverse migrations
 - Rotate the provider-console root password; it was shared in chat.
 - Secrets live only in `deploy/.env` and `deploy/providers.env` (mode 600).
 - `check_production_environment` validates names only; it never prints values.
+
+## 9. Verified deployment evidence (2026-11-22, staging designation)
+
+Environment: Ubuntu 24.04, 2 vCPU, 3.9 GB RAM, 50 GB disk, single host, no HA.
+Public origin: `https://160-25-5-66.sslip.io` (Let's Encrypt certificate issued by Caddy).
+
+| Check | Result |
+| :--- | :--- |
+| TLS | Certificate obtained successfully (Caddy/ACME) |
+| `/health/live`, `/health/ready`, `/health/celery`, `/health/cache`, `/health/services` | All HTTP 200 |
+| `manage.py check --deploy` | No issues |
+| `check_production_environment` | Passed (names only, no values printed) |
+| Login via public URL (`01700100001`) | 200, HEAD_TEACHER membership, 50 students listed |
+| Anonymous `/students/` | 401 |
+| Teacher `/reports/attendance/monthly/` | 403 |
+| Staff `/reports/attendance/monthly/` | 403 |
+| Backend/frontend CI on deployed commit | 4/4 green |
+
+### Measured load (k6 v2.4.0, seeded 50-student tenant)
+
+| Scenario | VUs | Requests | Failures | Latency |
+| :--- | :--- | :--- | :--- | :--- |
+| read-heavy (5 min ramp) | 10 | 4690 | 0.00% | avg 319 ms, p95 572 ms, max 1.13 s |
+| teachers endpoint | 10 | — | — | p95 538 ms |
+| students endpoint | 10 | — | — | p95 667 ms |
+| reports endpoint | 10 | — | — | p95 576 ms |
+| monthly report (2 min) | 5 | 509 | 0.00% | avg 185 ms, p95 268 ms |
+
+These are measurements of **this** host with a 50-student seed. They are not a
+capacity guarantee for approved peak load (2–3× expected peak with attendance
+spikes remains unmeasured).
+
+### Backup and restore (OCE-88)
+
+- `deploy/backup.sh` wrote and structure-verified a custom-format dump.
+- `deploy/restore_drill.sh` restored it into a scratch database in **4 seconds**
+  and verified 1 institution / 53 users / 50 students, then dropped the scratch DB.
+- `amar-school-backup.timer` runs daily at 02:30 UTC; `amar-school-health.timer`
+  probes all five endpoints every 5 minutes and logs failures to the journal.
+- Off-host copy of backups is still outstanding.

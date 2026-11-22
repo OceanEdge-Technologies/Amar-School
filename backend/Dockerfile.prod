@@ -25,8 +25,11 @@ USER app
 
 EXPOSE 8000
 
+# The proxy header keeps the probe on HTTP internally (production redirects
+# plain HTTP to HTTPS). The backend port is never published, so only the
+# reverse proxy can reach it.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')" || exit 1
+    CMD python -c "import urllib.request as u; r=u.Request('http://127.0.0.1:8000/health/live', headers={'X-Forwarded-Proto':'https','Host':'160-25-5-66.sslip.io'}); u.urlopen(r, timeout=4)" || exit 1
 
 # Static collection is cheap and idempotent; running it at start keeps the
 # shared /staticfiles volume in sync with the deployed commit.

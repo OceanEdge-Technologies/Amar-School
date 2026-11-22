@@ -11,9 +11,6 @@ name: amar-school
 
 x-backend-common: &backend-common
   image: amar-school-backend:${IMAGE_TAG:-latest}
-  build:
-    context: ../backend
-    dockerfile: Dockerfile.prod
   env_file:
     - ./providers.env
   environment:
@@ -57,6 +54,22 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # One-off PostgreSQL client for backups and restore drills.
+  # Not started by `up`; invoked with `docker compose run --rm db_tools ...`.
+  db_tools:
+    image: postgres:16-alpine
+    profiles: ["tools"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-amar_school}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PGDATABASE: ${POSTGRES_DB:-amar_school}
+    volumes:
+      - ${BACKUP_HOST_DIR:-/var/backups/amar-school}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
   redis_broker:
     image: redis:7-alpine
     command: redis-server --appendonly yes --save 60 1 --maxmemory-policy noeviction
@@ -82,6 +95,9 @@ services:
   backend:
     <<: *backend-common
     container_name: amar_prod_backend
+    build:
+      context: ../backend
+      dockerfile: Dockerfile.prod
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.production
       DJANGO_DEBUG: "False"
@@ -106,6 +122,8 @@ services:
     <<: *backend-common
     container_name: amar_prod_celery_worker
     command: celery -A config worker --concurrency=${CELERY_CONCURRENCY:-2} -l INFO -Q high_priority,default,bulk,batch
+    healthcheck:
+      disable: true
     volumes:
       - media:/app/media
       - private_media:/app/private_media
@@ -114,6 +132,8 @@ services:
     <<: *backend-common
     container_name: amar_prod_celery_beat
     command: celery -A config beat -l INFO
+    healthcheck:
+      disable: true
     volumes:
       - media:/app/media
       - private_media:/app/private_media
