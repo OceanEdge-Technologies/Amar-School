@@ -155,3 +155,29 @@ spikes remains unmeasured).
 - `amar-school-backup.timer` runs daily at 02:30 UTC; `amar-school-health.timer`
   probes all five endpoints every 5 minutes and logs failures to the journal.
 - Off-host copy of backups is still outstanding.
+
+### Notification scenario (mock provider)
+
+| Metric | Result |
+| :--- | :--- |
+| Accepted dispatches | 20 (the configured `sms_dispatch` limit of 20/hour) |
+| Remaining requests | HTTP 429, retry after ~59 minutes |
+| Accepted-request latency | avg 104 ms, p95 158 ms |
+| Real messages sent | none (`SMS_BACKEND=console`) |
+
+The 429s are the rate limiter working as designed, not a provider failure.
+Provider throughput and failure handling remain unmeasured.
+
+### Rollback rehearsal
+
+| Step | Result |
+| :--- | :--- |
+| Tag current release as `release-2` | done |
+| Deploy previous commit image (`release-1`, 0898a39) | 71 s to containers up |
+| Health after switching back | 301 redirect loop |
+| Switch back to `release-2` | ready 200 in 15 s; login 200 |
+
+The previous commit predates the forwarded-proto settings, so behind the TLS
+proxy it redirect-loops. **Rollback targets must include that fix.** The switch
+mechanism itself (tagged images, `up -d`, health gate) is verified; future
+pairwise rollbacks between TLS-era releases still need a rehearsal.

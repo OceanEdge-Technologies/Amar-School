@@ -44,3 +44,25 @@ Do not run this against a shared/staging system without owner coordination.
 - Backup/restore drill (OCE-88).
 
 No new application defects were found in the local suite; the remaining evidence requires a representative staging environment.
+
+## Staging failure drill (2026-11-22, VPS)
+
+Executed on the deployed host against the seeded tenant; no production data.
+
+| Step | `/health/ready` | `/health/celery` | `/health/cache` | `/health/services` | `GET /students/` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Baseline | 200 | 200 | 200 | 200 | 200 |
+| Redis broker stopped | 200 | 503 | 200 | timeout (000) | 200 |
+| Celery worker stopped (broker still down) | 200 | 503 | 200 | timeout (000) | 200 |
+| Broker + worker restarted | 200 | 200 | 200 | 200 | 200 |
+
+Findings:
+
+- Web reads stayed available while the queue was down — the split broker/cache
+  design behaves as intended.
+- `/health/cache` remained 200 with the broker stopped, proving the two Redis
+  roles are independent.
+- `/health/celery` correctly reported 503 for both broker loss and worker loss.
+- Recovery required no manual intervention beyond restarting the containers.
+- Not exercised: object-storage loss, SMS/email provider outage, database
+  failover (single-host deployment has no standby).
