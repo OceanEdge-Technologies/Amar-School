@@ -64,7 +64,7 @@ export function AttendanceWorkflow() {
   const canRecord = RECORD_ROLES.includes(currentRole);
   const canManagePeriods = PERIOD_MANAGE_ROLES.includes(currentRole);
 
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = useState('');
   const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
   const [periods, setPeriods] = useState<AttendancePeriodRecord[]>([]);
   const [selectedClass, setSelectedClass] = useState('');
@@ -103,7 +103,13 @@ export function AttendanceWorkflow() {
     }
   }, []);
 
-  // Load classes and periods once.
+  // Load classes and periods once. The attendance date is set after mount so
+  // server prerendering and the browser cannot disagree on "today".
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDate(todayIso());
+  }, []);
+
   useEffect(() => {
     let ignore = false;
     async function loadBasics() {
@@ -129,7 +135,7 @@ export function AttendanceWorkflow() {
   }, []);
 
   const loadRoster = useCallback(async () => {
-    if (!selectedClass || !selectedPeriod || isStudent) return;
+    if (!selectedClass || !selectedPeriod || !date || isStudent) return;
     setIsLoading(true);
     try {
       const [enrollmentsResult, recordsResult] = await Promise.allSettled([

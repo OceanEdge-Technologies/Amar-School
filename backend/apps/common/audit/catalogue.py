@@ -241,6 +241,16 @@ AUDIT_EVENT_CATALOGUE: tuple[AuditEventDefinition, ...] = (
             ),
         ),
     ),
+    *_events(
+        "ai",
+        (
+            ("ai.questions.generated", "ai_request", "AI MCQ questions generated"),
+            ("ai.short_answers.generated", "ai_request", "AI short answers generated"),
+            ("ai.note_analyzed", "ai_request", "AI note analysis completed"),
+            ("ai.entitlement_denied", "ai_request", "AI entitlement denied"),
+            ("ai.request.failed", "ai_request", "AI request failed"),
+        ),
+    ),
 )
 
 EVENT_ACTIONS: frozenset[str] = frozenset(event.action for event in AUDIT_EVENT_CATALOGUE)

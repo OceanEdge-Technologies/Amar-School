@@ -288,44 +288,12 @@ export function SettingsWorkflow() {
       });
       setAiQuestionsResult(res);
     } catch {
-      // Provide simulated fallback for development inspection
       setAiEnvNotice(
         isBn
-          ? 'ব্যাকএন্ড প্রিভিউ স্যান্ডবক্স অনুপলব্ধ থাকায় সিমুলেটেড ফলাফল প্রদর্শিত হচ্ছে (SEC-005)।'
-          : 'Showing simulated AI response; backend development sandbox was unreachable (SEC-005).',
+          ? 'এআই সেবা এখন উপলব্ধ নয়। প্রতিষ্ঠানের প্ল্যান ও সংযোগ যাচাই করে আবার চেষ্টা করুন।'
+          : 'AI service is unavailable. Check the institution plan and connection, then try again.',
       );
-      setAiQuestionsResult({
-        success: true,
-        topic: aiTopic,
-        class_level: aiClassLevel,
-        provider: 'Development-Sandbox-Mock',
-        questions: [
-          {
-            id: 'q-1',
-            question_text: `৩/৪ এবং ১/২ এর যোগফল কত?`,
-            options: ['৫/৪ (বা ১ ১/৪)', '৪/৬', '৩/৮', '১'],
-            correct_option_index: 0,
-            explanation: 'সাধারণ হর ৪ বিবেচনা করে ৩/৪ + ২/৪ = ৫/৪ = ১ ১/৪।',
-            difficulty: 'EASY',
-          },
-          {
-            id: 'q-2',
-            question_text: `০.৭৫ কে সাধারণ ভগ্নাংশে প্রকাশ করলে কোনটি সঠিক?`,
-            options: ['১/২', '৩/৪', '৭/৫', '২/৩'],
-            correct_option_index: 1,
-            explanation: '০.৭৫ = ৭৫/১০০ = ৩/৪।',
-            difficulty: 'MEDIUM',
-          },
-          {
-            id: 'q-3',
-            question_text: `একটি বৃত্তাকার পিঠার ২/৫ অংশ এবং ১/১০ অংশ খেলে মোট কত অংশ খাওয়া হলো?`,
-            options: ['৩/১৫', '১/২', '৪/১০', '৩/১০'],
-            correct_option_index: 1,
-            explanation: '২/৫ + ১/১০ = ৪/১০ + ১/১০ = ৫/১০ = ১/২ অংশ।',
-            difficulty: 'MEDIUM',
-          },
-        ],
-      });
+      setAiQuestionsResult(null);
     } finally {
       setIsAiLoading(false);
     }
@@ -341,20 +309,10 @@ export function SettingsWorkflow() {
     } catch {
       setAiEnvNotice(
         isBn
-          ? 'ব্যাকএন্ড প্রিভিউ স্যান্ডবক্স অনুপলব্ধ থাকায় সিমুলেটেড ফলাফল প্রদর্শিত হচ্ছে (SEC-005)।'
-          : 'Showing simulated AI response; backend development sandbox was unreachable (SEC-005).',
+          ? 'এআই সেবা এখন উপলব্ধ নয়। প্রতিষ্ঠানের প্ল্যান ও সংযোগ যাচাই করে আবার চেষ্টা করুন।'
+          : 'AI service is unavailable. Check the institution plan and connection, then try again.',
       );
-      setAiNoteResult({
-        success: true,
-        summary:
-          'বাংলাদেশের ষড়ঋতুর প্রাকৃতিক বৈচিত্র্য এবং ধান ও পাট চাষে বর্ষাকালের পর্যাপ্ত বৃষ্টিপাতের ভূমিকা আলোচনা করা হয়েছে।',
-        key_concepts: ['ষড়ঋতু', 'আবহাওয়া পরিবর্তন', 'নদীমাতৃক বাংলাদেশ', 'ধান ও পাট চাষ'],
-        suggested_questions: [
-          'বাংলাদেশের প্রধান প্রধান ঋতুগুলোর নাম কী?',
-          'কোন ঋতুর বৃষ্টিপাত ধান ও পাট চাষের জন্য সর্বাধিক সহায়ক?',
-        ],
-        provider: 'Development-Sandbox-Mock',
-      });
+      setAiNoteResult(null);
     } finally {
       setIsAiLoading(false);
     }
@@ -964,9 +922,7 @@ export function SettingsWorkflow() {
                     <BrainCircuit className="h-5 w-5 text-emerald-600" />
                     <div>
                       <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
-                        {isBn
-                          ? 'এআই সহায়ক টুলস প্রিভিউ (Development Preview)'
-                          : 'AI Assistant Tools Preview'}
+                        {isBn ? 'প্রিমিয়াম এআই সহায়ক টুলস' : 'Premium AI Assistant Tools'}
                       </CardTitle>
                       <p className="text-xs text-slate-500">
                         {isBn
@@ -976,7 +932,7 @@ export function SettingsWorkflow() {
                     </div>
                   </div>
                   <Badge variant="outline" className="font-mono text-xs text-slate-600">
-                    /api/v1/dev/ai/
+                    /api/v1/ai/
                   </Badge>
                 </div>
               </CardHeader>

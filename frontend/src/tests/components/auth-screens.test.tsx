@@ -261,10 +261,10 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
         target: { value: '01711000001' },
       });
       fireEvent.change(screen.getByLabelText(/^৬ ডিজিটের পিন/i), {
-        target: { value: '123456' },
+        target: { value: '246810' },
       });
       fireEvent.change(screen.getByLabelText(/পিন নিশ্চিত করুন/i), {
-        target: { value: '123456' },
+        target: { value: '246810' },
       });
 
       const submitBtn = screen.getByRole('button', { name: /আবেদন জমা দিন/i });
@@ -275,8 +275,8 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
           fullNameBn: 'সাকিব হাসান',
           fullNameEn: 'Shakib Hasan',
           phone: '01711000001',
-          pin: '123456',
-          confirmPin: '123456',
+          pin: '246810',
+          confirmPin: '246810',
         }),
       );
     });

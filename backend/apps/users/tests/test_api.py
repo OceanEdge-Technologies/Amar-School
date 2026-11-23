@@ -103,6 +103,7 @@ class TestUserAndMembershipAPI:
         assert data["status"] == "ACTIVE"
 
     def test_change_pin_api(self):
+        self._authenticate(self.user)
         payload = {"old_pin": "5829", "new_pin": "9182"}
         response = self.client.post(
             f"/api/v1/users/{self.user.id}/change-pin/", payload, format="json"
@@ -111,11 +112,31 @@ class TestUserAndMembershipAPI:
         assert response.json()["message"] == "PIN changed successfully."
 
     def test_change_pin_api_invalid_old_pin(self):
+        self._authenticate(self.user)
         payload = {"old_pin": "0000", "new_pin": "9182"}
         response = self.client.post(
             f"/api/v1/users/{self.user.id}/change-pin/", payload, format="json"
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_change_pin_requires_authentication(self):
+        payload = {"old_pin": "5829", "new_pin": "9182"}
+        response = self.client.post(
+            f"/api/v1/users/{self.user.id}/change-pin/", payload, format="json"
+        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        self.user.refresh_from_db()
+        assert self.user.check_pin("5829")
+
+    def test_change_pin_rejects_other_accounts(self):
+        self._authenticate(self.user)
+        payload = {"old_pin": "5829", "new_pin": "9182"}
+        response = self.client.post(
+            f"/api/v1/users/{self.admin.id}/change-pin/", payload, format="json"
+        )
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        self.admin.refresh_from_db()
+        assert self.admin.check_pin("5829")
 
     def test_reset_pin_api(self):
         challenge, code = create_otp_challenge("01711223344", purpose=OTPPurpose.PIN_RESET)

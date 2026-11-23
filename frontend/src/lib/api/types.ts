@@ -141,7 +141,14 @@ export interface UserPermissionsResponse {
 
 export interface OtpRequest {
   phone_number: string;
-  purpose: 'REGISTRATION' | 'LOGIN' | 'RESET_PIN' | 'PASSWORD_RESET' | 'PHONE_VERIFICATION';
+  purpose:
+    | 'REGISTRATION'
+    | 'LOGIN'
+    | 'PIN_RESET'
+    | 'RESET_PIN'
+    | 'MEMBERSHIP_REQUEST'
+    | 'PASSWORD_RESET'
+    | 'PHONE_VERIFICATION';
   institution_id?: number | string;
 }
 
@@ -154,13 +161,22 @@ export interface OtpRequestResponse {
     purpose: string;
     expires_in_seconds: number;
     resend_cooldown_seconds: number;
+    /** Development-only convenience; never returned when OTP_DEV_ECHO is off. */
+    dev_otp_code?: string;
   };
 }
 
 export interface OtpVerifyRequest {
   phone_number: string;
   otp_code: string;
-  purpose: 'REGISTRATION' | 'LOGIN' | 'RESET_PIN' | 'PASSWORD_RESET' | 'PHONE_VERIFICATION';
+  purpose:
+    | 'REGISTRATION'
+    | 'LOGIN'
+    | 'PIN_RESET'
+    | 'RESET_PIN'
+    | 'MEMBERSHIP_REQUEST'
+    | 'PASSWORD_RESET'
+    | 'PHONE_VERIFICATION';
   challenge_id?: string;
 }
 
@@ -588,15 +604,16 @@ export interface AiNoteAnalysisResponse {
 }
 
 export interface GenerateQuestionsPayload {
-  action: 'generate_questions';
+  type: 'mcq' | 'short_answer';
   topic: string;
   class_level?: string;
   count?: number;
+  difficulty?: 'easy' | 'medium' | 'hard';
 }
 
 export interface AnalyzeNotePayload {
-  action: 'analyze_note';
   note_text: string;
+  subject?: string;
 }
 
 // ============================================================================

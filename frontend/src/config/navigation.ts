@@ -116,7 +116,13 @@ export const NAVIGATION_ITEMS: NavItem[] = [
     titleBn: 'শিক্ষক ও স্টাফ',
     titleEn: 'Teachers & Staff',
     iconName: 'UserCheck',
-    roles: ['HEAD_TEACHER', 'COACHING_DIRECTOR', 'ASSISTANT_HEAD_TEACHER'],
+    roles: [
+      'HEAD_TEACHER',
+      'COACHING_DIRECTOR',
+      'ASSISTANT_HEAD_TEACHER',
+      'AUTHORIZED_STAFF',
+      'TEACHER',
+    ],
     section: 'academic',
   },
   {

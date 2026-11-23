@@ -184,7 +184,10 @@ export function SessionProvider({
 
   const [currentRole, setCurrentRole] = React.useState<UserRole>(effectiveRole);
   const [institutionType, setInstType] = React.useState<InstitutionType>(effectiveInstType);
-  const [institutionId, setInstId] = React.useState<string | null>(baseSample.institution_id);
+  const [institutionId, setInstId] = React.useState<string | null>(
+    initialUser?.institution_id ??
+      (initialRole ? (SAMPLE_USERS[effectiveRole]?.institution_id ?? null) : null),
+  );
   const [user, setUser] = React.useState<AuthUser>(baseSample);
   const [memberships, setMemberships] = React.useState<InstitutionMembershipRecord[]>([]);
   const [activeMembership, setActiveMembership] =
@@ -521,6 +524,7 @@ export function SessionProvider({
         setPermissions([]);
         setActiveMembership(null);
         setMemberships([]);
+        setInstId(null);
         setIsLoading(false);
         router.push('/login');
       }

@@ -3,6 +3,7 @@
 import React from 'react';
 import { MetricCard } from '../metric-card';
 import { AttendanceChart } from '../attendance-chart';
+import { MembershipApprovals } from '../membership-approvals';
 import { PendingApprovals } from '../pending-approvals';
 import { QuickActions } from '../quick-actions';
 import { ActivityFeed } from '../activity-feed';
@@ -33,6 +34,9 @@ export function HeadTeacherView({ headingLevel = 'h3' }: HeadTeacherViewProps) {
         <div className="space-y-6 lg:col-span-2">
           {/* Class-by-Class Attendance Overview */}
           <AttendanceChart items={SCHOOL_ATTENDANCE_BREAKDOWN} headingLevel={headingLevel} />
+
+          {/* Live registration/membership approvals (DEC-07) */}
+          <MembershipApprovals />
 
           {/* Pending Leave, Exam & Registration Approvals */}
           <PendingApprovals

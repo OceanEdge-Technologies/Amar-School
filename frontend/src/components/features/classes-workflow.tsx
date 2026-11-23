@@ -113,6 +113,7 @@ export function ClassesWorkflow() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [academicYearId, setAcademicYearId] = useState<string>('');
 
   const [formData, setFormData] = useState({
     nameBn: '',
@@ -130,7 +131,12 @@ export function ClassesWorkflow() {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const data = await academicService.getClasses({ class_type: 'CLASS_GRADE' });
+      const [data, years] = await Promise.all([
+        academicService.getClasses({ class_type: 'CLASS_GRADE' }),
+        academicService.getAcademicYears(),
+      ]);
+      const activeYear = years.find((year) => year.is_active) || years[0];
+      if (activeYear) setAcademicYearId(activeYear.id);
       if (data && data.length > 0) {
         setClasses(
           data.map((c, idx) => ({
@@ -159,8 +165,13 @@ export function ClassesWorkflow() {
 
     async function initialize() {
       try {
-        const data = await academicService.getClasses({ class_type: 'CLASS_GRADE' });
+        const [data, years] = await Promise.all([
+          academicService.getClasses({ class_type: 'CLASS_GRADE' }),
+          academicService.getAcademicYears(),
+        ]);
         if (!isMounted) return;
+        const activeYear = years.find((year) => year.is_active) || years[0];
+        if (activeYear) setAcademicYearId(activeYear.id);
         if (data && data.length > 0) {
           setClasses(
             data.map((c, idx) => ({
@@ -217,48 +228,74 @@ export function ClassesWorkflow() {
       isActive: true,
     };
 
-    setClasses((prev) => [newClass, ...prev]);
-    setIsAddModalOpen(false);
-    setSuccessMessage(
-      isBn ? `${newClass.nameBn} সফলভাবে যুক্ত করা হয়েছে।` : `${newClass.nameEn} added successfully.`,
-    );
-
-    setFormData({
-      nameBn: '',
-      nameEn: '',
-      gradeLevel: '10',
-      capacity: '80',
-      classTeacherBn: 'আহমেদ জিয়া',
-      roomNumber: '১০৫',
-    });
-    setFormErrors({});
-    setTimeout(() => setSuccessMessage(null), 5000);
+    if (!academicYearId) {
+      setFormErrors({
+        nameBn: isBn
+          ? 'সক্রিয় শিক্ষাবর্ষ পাওয়া যায়নি। আগে একাডেমিক পেজ থেকে শিক্ষাবর্ষ তৈরি করুন।'
+          : 'No active academic year found. Create one from the Academic page first.',
+      });
+      return;
+    }
 
     try {
-      await academicService.createClass({
+      const created = await academicService.createClass({
         name: newClass.nameBn,
-        code: newClass.roomNumber,
+        code: `C${newClass.gradeLevel}-${String(Date.now()).slice(-4)}`,
         class_type: 'CLASS_GRADE',
-        academic_year: 'ay-active',
+        academic_year: academicYearId,
         sort_order: newClass.gradeLevel,
         capacity: newClass.capacity,
         is_active: true,
       });
-    } catch {
-      // Keep optimistic / local update in fixture / test mode
+      setClasses((prev) => [
+        {
+          ...newClass,
+          id: created.id,
+          nameEn: created.name,
+          gradeLevel: created.sort_order || newClass.gradeLevel,
+          capacity: created.capacity || newClass.capacity,
+          roomNumber: newClass.roomNumber,
+        },
+        ...prev,
+      ]);
+      setIsAddModalOpen(false);
+      setSuccessMessage(
+        isBn
+          ? `${newClass.nameBn} সফলভাবে যুক্ত করা হয়েছে।`
+          : `${newClass.nameEn} added successfully.`,
+      );
+      setFormData({
+        nameBn: '',
+        nameEn: '',
+        gradeLevel: '10',
+        capacity: '80',
+        classTeacherBn: 'আহমেদ জিয়া',
+        roomNumber: '১০৫',
+      });
+      setFormErrors({});
+      setTimeout(() => setSuccessMessage(null), 5000);
+    } catch (err) {
+      setFormErrors({
+        nameBn: isBn
+          ? `শ্রেণি তৈরি ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Class creation failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      });
     }
   };
 
   const handleArchiveClass = async (id: string) => {
-    setClasses((prev) => prev.map((c) => (c.id === id ? { ...c, isActive: false } : c)));
-
-    setSuccessMessage(isBn ? 'শ্রেণি সফলভাবে আর্কাইভ করা হয়েছে।' : 'Class successfully archived.');
-    setTimeout(() => setSuccessMessage(null), 5000);
-
     try {
       await academicService.archiveClass(id);
-    } catch {
-      // Local archive update
+      setClasses((prev) => prev.map((c) => (c.id === id ? { ...c, isActive: false } : c)));
+      setSuccessMessage(isBn ? 'শ্রেণি সফলভাবে আর্কাইভ করা হয়েছে।' : 'Class successfully archived.');
+    } catch (err) {
+      setSuccessMessage(
+        isBn
+          ? `আর্কাইভ ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Archive failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+    } finally {
+      setTimeout(() => setSuccessMessage(null), 6000);
     }
   };
 

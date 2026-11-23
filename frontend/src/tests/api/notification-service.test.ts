@@ -154,7 +154,12 @@ describe('Notification, SMS, Audit & AI Service (OCE-83)', () => {
 
       const result = await notificationService.sendSms(1, payload);
 
-      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', payload);
+      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', {
+        recipient_phone: '01712345678',
+        message_text: payload.content,
+        purpose: 'GENERAL_ANNOUNCEMENT',
+        student_id: undefined,
+      });
       expect(result.status).toBe('QUEUED');
       expect(result.recipient_phone).toBe('01712345678');
     });
@@ -171,7 +176,11 @@ describe('Notification, SMS, Audit & AI Service (OCE-83)', () => {
 
       const result = await notificationService.sendBulkSms(1, payload);
 
-      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', payload);
+      expect(postSpy).toHaveBeenCalledWith('/institutions/1/sms/send/', {
+        recipient_phones: payload.recipient_phones,
+        message_text: payload.content,
+        purpose: 'GENERAL_ANNOUNCEMENT',
+      });
       expect(result.queued_count).toBe(2);
     });
   });
@@ -213,10 +222,10 @@ describe('Notification, SMS, Audit & AI Service (OCE-83)', () => {
   });
 
   // ============================================================================
-  // AI Preview Tools (/api/v1/dev/ai/)
+  // AI Tools (/api/v1/ai/)
   // ============================================================================
 
-  describe('AI Preview Tools (Development Environment)', () => {
+  describe('AI Tools (Premium Entitlement)', () => {
     it('generates multiple-choice quiz questions using dev AI endpoint', async () => {
       const mockAiResponse: AiQuestionGenerationResponse = {
         success: true,
@@ -243,11 +252,12 @@ describe('Notification, SMS, Audit & AI Service (OCE-83)', () => {
         count: 1,
       });
 
-      expect(postSpy).toHaveBeenCalledWith('/dev/ai/', {
-        action: 'generate_questions',
+      expect(postSpy).toHaveBeenCalledWith('/ai/questions/', {
+        type: 'mcq',
         topic: 'ভগ্নাংশ ও দশমিক',
         class_level: 'অষ্টম শ্রেণি',
         count: 1,
+        difficulty: 'medium',
       });
       expect(result.success).toBe(true);
       expect(result.questions).toHaveLength(1);
@@ -269,25 +279,24 @@ describe('Notification, SMS, Audit & AI Service (OCE-83)', () => {
         'আজকের পাঠে আমরা বাংলাদেশের ষড়ঋতু ও তাদের আবহাওয়া পরিবর্তন নিয়ে আলোচনা করেছি।',
       );
 
-      expect(postSpy).toHaveBeenCalledWith('/dev/ai/', {
-        action: 'analyze_note',
+      expect(postSpy).toHaveBeenCalledWith('/ai/notes/analyze/', {
         note_text: 'আজকের পাঠে আমরা বাংলাদেশের ষড়ঋতু ও তাদের আবহাওয়া পরিবর্তন নিয়ে আলোচনা করেছি।',
       });
       expect(result.success).toBe(true);
       expect(result.key_concepts).toContain('ষড়ঋতু');
     });
 
-    it('propagates ApiError when AI preview endpoint is disabled or fails', async () => {
+    it('propagates ApiError when the AI endpoint fails', async () => {
       const error = new ApiError({
-        status: 404,
-        code: 'NOT_FOUND',
-        message: 'Development endpoints are disabled in production.',
+        status: 503,
+        code: 'AI_PROVIDER_UNAVAILABLE',
+        message: 'AI service is temporarily unavailable.',
       });
       vi.spyOn(apiClient, 'post').mockRejectedValue(error);
 
       await expect(
         notificationService.generateAiQuestions({ topic: 'ত্রিকোণমিতি' }),
-      ).rejects.toThrow('Development endpoints are disabled in production.');
+      ).rejects.toThrow('AI service is temporarily unavailable.');
     });
   });
 });

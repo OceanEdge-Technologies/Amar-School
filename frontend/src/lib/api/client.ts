@@ -297,7 +297,7 @@ export class ApiClient {
           headers,
           body: requestBody,
           signal: controller.signal,
-          credentials: options.credentials ?? this.credentials ?? 'same-origin',
+          credentials: options.credentials ?? this.credentials ?? 'include',
         });
       } catch (fetchErr: unknown) {
         if (isTimeout) {

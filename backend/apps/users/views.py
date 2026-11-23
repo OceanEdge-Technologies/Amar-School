@@ -188,12 +188,20 @@ class UserDetailView(APIView):
 
 
 class ChangePinView(APIView):
-    """Change PIN verifying existing PIN first."""
+    """Change the signed-in user's PIN after verifying the existing PIN.
 
-    permission_classes = [AllowAny]
+    Self-service only: the authenticated user may change only their own PIN.
+    Administrative resets must use the OTP-verified reset flow. Rate limiting
+    prevents brute-forcing the existing four-digit PIN.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [LoginRateThrottle]
 
     def post(self, request, id):
-        user = generics.get_object_or_404(User, id=id)
+        if request.user.pk != int(id):
+            raise NotFound("User not found.")
+        user = request.user
         serializer = ChangePinSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -343,25 +351,29 @@ class OTPRequestView(APIView):
             inst = generics.get_object_or_404(Institution, id=inst_id)
 
         try:
-            challenge, _ = create_otp_challenge(
+            challenge, raw_otp_code = create_otp_challenge(
                 phone_number=serializer.validated_data["phone_number"],
                 purpose=serializer.validated_data["purpose"],
                 institution=inst,
                 actor=getattr(request, "user", None),
             )
+            data = {
+                "challenge_id": str(challenge.id),
+                "phone_number": challenge.phone_number,
+                "purpose": challenge.purpose,
+                "expires_in_seconds": getattr(settings, "OTP_EXPIRY_SECONDS", 300),
+                "resend_cooldown_seconds": getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 60),
+            }
+            # Development-only convenience so the UI can be exercised without
+            # tailing server logs. Never enabled by default outside development.
+            if getattr(settings, "OTP_DEV_ECHO", False):
+                data["dev_otp_code"] = raw_otp_code
+
             return Response(
                 {
                     "success": True,
                     "message": "Verification code sent successfully.",
-                    "data": {
-                        "challenge_id": str(challenge.id),
-                        "phone_number": challenge.phone_number,
-                        "purpose": challenge.purpose,
-                        "expires_in_seconds": getattr(settings, "OTP_EXPIRY_SECONDS", 300),
-                        "resend_cooldown_seconds": getattr(
-                            settings, "OTP_RESEND_COOLDOWN_SECONDS", 60
-                        ),
-                    },
+                    "data": data,
                 },
                 status=status.HTTP_200_OK,
             )

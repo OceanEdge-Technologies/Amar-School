@@ -98,6 +98,9 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
 
     // M5 subscriptions (OCE-50)
     expect(availablePaths).toContain('/subscriptions/entitlements/');
+    // M5 AI tools (OCE-54)
+    expect(availablePaths).toContain('/ai/questions/');
+    expect(availablePaths).toContain('/ai/notes/analyze/');
   });
 
   it('has no stale pending M5 endpoints', () => {

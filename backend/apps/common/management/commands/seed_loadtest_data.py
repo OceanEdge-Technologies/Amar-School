@@ -158,7 +158,7 @@ class Command(BaseCommand):
             return user
         return User.objects.create_user(
             phone_number=phone,
-            pin="1357",
+            pin="246810",
             name=name,
             status=UserStatus.ACTIVE,
         )

@@ -1,14 +1,13 @@
 [Unit]
 Description=Amar School PostgreSQL backup
-After=network-online.target
+After=docker.service network-online.target
+Requires=docker.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=amar-school
-Group=amar-school
-EnvironmentFile=/etc/amar-school/backup.env
-ExecStart=/opt/amar-school/scripts/backup_postgres.sh
+WorkingDirectory=/opt/amar-school
+ExecStart=/opt/amar-school/deploy/backup.sh
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7

@@ -275,6 +275,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     UserRole.AUTHORIZED_STAFF: {
         PermissionKey.STUDENT_DOCUMENT_VIEW,  # Confirmed: view restricted documents
         PermissionKey.STUDENT_DOCUMENT_UPLOAD,  # Confirmed: upload restricted documents
+        PermissionKey.ATTENDANCE_VIEW,  # Read-only daily attendance sheet (D04 staff scope)
         PermissionKey.MEMBERSHIP_MANAGE,  # Confirmed: approve/reject memberships (DEC-07)
         PermissionKey.GUARDIAN_VIEW,  # Confirmed: view guardian contacts
         PermissionKey.GUARDIAN_MANAGE,  # Confirmed: manage guardian contacts

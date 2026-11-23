@@ -33,6 +33,9 @@ export interface ActiveFilter {
 
 export interface StudentRecord {
   id: string;
+  userId?: number | string;
+  enrollmentId?: string;
+  academicYearId?: string | null;
   studentId: string;
   nameBn: string;
   nameEn: string;

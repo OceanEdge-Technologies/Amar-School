@@ -96,6 +96,7 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
       expect(hrefs).toContain('/dashboard');
       expect(hrefs).toContain('/classes');
       expect(hrefs).toContain('/students');
+      expect(hrefs).toContain('/teachers');
       expect(hrefs).toContain('/attendance');
       expect(hrefs).toContain('/exams');
       expect(hrefs).toContain('/leaves');
@@ -103,7 +104,6 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
 
       expect(hrefs).not.toContain('/academic');
       expect(hrefs).not.toContain('/batches');
-      expect(hrefs).not.toContain('/teachers');
       expect(hrefs).not.toContain('/documents');
       expect(hrefs).not.toContain('/reports');
       expect(hrefs).not.toContain('/settings');
@@ -116,6 +116,7 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
       expect(hrefs).toContain('/dashboard');
       expect(hrefs).toContain('/batches');
       expect(hrefs).toContain('/students');
+      expect(hrefs).toContain('/teachers');
       expect(hrefs).toContain('/attendance');
       expect(hrefs).toContain('/exams');
       expect(hrefs).toContain('/leaves');
@@ -123,7 +124,6 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
 
       expect(hrefs).not.toContain('/classes');
       expect(hrefs).not.toContain('/academic');
-      expect(hrefs).not.toContain('/teachers');
       expect(hrefs).not.toContain('/documents');
       expect(hrefs).not.toContain('/reports');
       expect(hrefs).not.toContain('/settings');
@@ -135,13 +135,13 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
 
       expect(hrefs).toContain('/dashboard');
       expect(hrefs).toContain('/students');
+      expect(hrefs).toContain('/teachers');
       expect(hrefs).toContain('/attendance');
       expect(hrefs).toContain('/documents');
 
       expect(hrefs).not.toContain('/academic');
       expect(hrefs).not.toContain('/classes');
       expect(hrefs).not.toContain('/batches');
-      expect(hrefs).not.toContain('/teachers');
       expect(hrefs).not.toContain('/exams');
       expect(hrefs).not.toContain('/leaves');
       expect(hrefs).not.toContain('/reports');

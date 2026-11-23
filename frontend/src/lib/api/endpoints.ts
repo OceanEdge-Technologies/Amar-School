@@ -357,12 +357,28 @@ export const API_ENDPOINTS = {
     module: 'M4_SHARED_SERVICES',
     description: 'Query append-only tenant audit log records',
   },
+  AI_QUESTIONS: {
+    path: '/ai/questions/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    linearDependency: 'OCE-54',
+    description: 'Generate entitlement-gated AI questions for Premium institutions',
+  },
+  AI_NOTE_ANALYSIS: {
+    path: '/ai/notes/analyze/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M4_SHARED_SERVICES',
+    linearDependency: 'OCE-54',
+    description: 'Analyze teacher-authored lesson text with AI for Premium institutions',
+  },
   DEV_AI_PREVIEW: {
     path: '/dev/ai/',
     method: 'POST',
     status: 'VERIFIED_AVAILABLE',
     module: 'M4_SHARED_SERVICES',
-    description: 'Test AI question generation and note analysis mocks in development',
+    description: 'Development-only AI sandbox (unavailable when DEBUG=False)',
   },
 
   // ============================================================================

@@ -210,7 +210,7 @@ export function LoginForm({
           </button>
         ) : (
           <Link
-            href="/verify-otp?purpose=PIN_RESET"
+            href="/reset-pin"
             className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline dark:text-emerald-400 dark:hover:text-emerald-300"
           >
             {dict.auth.forgotPin}
