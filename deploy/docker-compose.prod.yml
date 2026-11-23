@@ -131,7 +131,8 @@ services:
   celery_beat:
     <<: *backend-common
     container_name: amar_prod_celery_beat
-    command: celery -A config beat -l INFO
+    # /app is root-owned; the beat schedule file must live in a writable path.
+    command: celery -A config beat -l INFO --schedule=/tmp/celerybeat-schedule
     healthcheck:
       disable: true
     volumes:
