@@ -7,7 +7,7 @@ Derived from:
 
 from __future__ import annotations
 
-import uuid
+import secrets
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Prefetch, Q
@@ -371,7 +371,8 @@ class CheckoutView(APIView):
                 {"detail": "This plan is not available for this institution type."}, status=400
             )
 
-        reference = f"PAY-{uuid.uuid4().hex[:20].upper()}"
+        # EPS requires a unique numeric merchantTransactionId (>= 10 digits).
+        reference = f"{int(timezone.now().timestamp() * 1000)}{secrets.randbelow(10000):04d}"
         transaction = PaymentTransaction.objects.create(
             institution=institution,
             plan=plan,
