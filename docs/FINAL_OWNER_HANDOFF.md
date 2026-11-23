@@ -59,7 +59,10 @@ cp .env.example .env.local
 pnpm dev
 ```
 
-**Known inconsistency:** `api/client.ts` reads `NEXT_PUBLIC_API_URL`, while `.env.example`/`env.ts` reference `NEXT_PUBLIC_API_BASE_URL`. Set both until this is corrected.
+**API base URL:** `api/client.ts` and the document upload service read
+`NEXT_PUBLIC_API_BASE_URL` (the canonical name in `.env.example`). The legacy
+`NEXT_PUBLIC_API_URL` remains supported as a fallback, so existing local
+`.env.local` files keep working.
 
 ---
 
@@ -246,7 +249,7 @@ Release/migration/rollback: `docs/RELEASE_AND_ROLLBACK_RUNBOOK.md`. No deploymen
 - OCE-54 production HTTP contract, privacy/retention and AI audit events unresolved.
 - Student contact phone is separate from authentication; a student without a real auth phone cannot log in.
 - Student CSV export is not implemented; import supports `contact_phone`.
-- Frontend API env-name inconsistency noted above.
+- Frontend API env names are normalized; `NEXT_PUBLIC_API_BASE_URL` is canonical.
 - No external staging/security/UAT/sign-off evidence exists.
 
 ---

@@ -21,11 +21,6 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
       expect(['VERIFIED_AVAILABLE', 'PENDING_BACKEND_M5']).toContain(def.status);
       expect(def.description).toBeDefined();
       expect(def.description.length).toBeGreaterThan(5);
-
-      if (def.status === 'PENDING_BACKEND_M5') {
-        expect(def.linearDependency).toBeDefined();
-        expect(def.linearDependency).toMatch(/^OCE-\d+$/);
-      }
     }
   });
 
@@ -101,26 +96,17 @@ describe('API Endpoints Registry & Backend Availability (M7.1 / OCE-78)', () => 
     expect(availablePaths).toContain('/reports/summary/');
     expect(availablePaths).toContain('/reports/attendance/monthly/');
 
+    // M5 subscriptions (OCE-50)
+    expect(availablePaths).toContain('/subscriptions/entitlements/');
     // M5 AI tools (OCE-54)
     expect(availablePaths).toContain('/ai/questions/');
     expect(availablePaths).toContain('/ai/notes/analyze/');
   });
 
-  it('verifies all pending endpoints trace to actual pending M5 backend issues', () => {
-    const pending = Object.values(API_ENDPOINTS).filter((e) => e.status === 'PENDING_BACKEND_M5');
-
-    const expectedDependencies: Record<string, string> = {
-      MARKS_RESULTS_APPROVAL: 'OCE-42',
-      SUBSCRIPTION_ENTITLEMENTS: 'OCE-50',
-    };
-
-    for (const [key, expectedIssue] of Object.entries(expectedDependencies)) {
-      const endpointDef = API_ENDPOINTS[key as keyof typeof API_ENDPOINTS];
-      expect(endpointDef).toBeDefined();
-      expect(endpointDef.status).toBe('PENDING_BACKEND_M5');
-      if ('linearDependency' in endpointDef) {
-        expect(endpointDef.linearDependency).toBe(expectedIssue);
-      }
-    }
+  it('has no stale pending M5 endpoints', () => {
+    const pending = Object.entries(API_ENDPOINTS).filter(
+      ([, endpoint]) => (endpoint.status as string) === 'PENDING_BACKEND_M5',
+    );
+    expect(pending).toEqual([]);
   });
 });
