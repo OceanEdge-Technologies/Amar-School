@@ -82,3 +82,5 @@ Thumbs.db
 *.env.*.local
 .mcp-auth/
 
+# Ignore symlinked dependency trees as well as directories
+node_modules
