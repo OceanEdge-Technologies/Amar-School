@@ -43,9 +43,15 @@ export interface InstitutionUpdatePayload {
 }
 
 export const academicService = {
-  /** Retrieve the current tenant institution (GET /institutions/current/). */
+  /**
+   * Retrieve the current tenant institution (GET /institutions/current/).
+   * The backend wraps the tenant in `{ data: { tenant } }`.
+   */
   async getCurrentInstitution(): Promise<TenantInstitutionRecord> {
-    return apiClient.get<TenantInstitutionRecord>(API_ENDPOINTS.INSTITUTIONS_CURRENT.path);
+    const res = await apiClient.get<{ data: { tenant: TenantInstitutionRecord } }>(
+      API_ENDPOINTS.INSTITUTIONS_CURRENT.path,
+    );
+    return res.data.tenant;
   },
 
   /** Update institution metadata (PATCH /institutions/:id/). */
