@@ -10,7 +10,7 @@ if [[ ! -f "$BACKUP_FILE" ]]; then
 fi
 
 if [[ -f "$BACKUP_FILE.sha256" ]]; then
-  sha256sum --check "$BACKUP_FILE.sha256"
+  (cd "$(dirname "$BACKUP_FILE")" && sha256sum --check "$(basename "$BACKUP_FILE").sha256")
 else
   echo "Warning: checksum file missing; verification is incomplete." >&2
 fi
