@@ -454,3 +454,51 @@ Gates: Ruff check/format, `makemigrations --check`, backend coverage ≥ 85%, ex
 6. D66 constraints enforced server-side on plan creation and entitlement updates.
 7. Full CI green, coverage ≥ 85%, `main` green after merge.
 8. `SUBSCRIPTION_ENTITLEMENTS` registry entry promoted to `VERIFIED_AVAILABLE` after merge.
+
+---
+
+## Payments (provider-neutral, DEC-04)
+
+Payment gateways were deferred by DEC-04, so the repository ships a
+provider-neutral payment layer with a **mock adapter only**. No real money,
+provider account or production gateway is used.
+
+### Endpoints
+
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| POST | `/api/v1/subscriptions/checkout/` | Head Teacher / Coaching Director | Create a `PENDING` transaction and a hosted-checkout session |
+| POST | `/api/v1/subscriptions/payments/callback/` | Gateway (signature required) | Verify and apply a payment result |
+| GET | `/api/v1/subscriptions/payments/` | Head Teacher / Coaching Director | Payment history for the institution |
+
+### Security properties
+
+- Amount and currency are captured when the transaction is created, so a later
+  price change cannot affect an in-flight payment.
+- The callback is authenticated with HMAC-SHA256 over the raw body using
+  `PAYMENT_WEBHOOK_SECRET`; a missing or wrong signature returns 400.
+- Duplicate callbacks are idempotent: a `PAID` transaction returns
+  `{"idempotent": true}` and no second plan assignment is created.
+- Amount/currency mismatches are rejected and leave the transaction `PENDING`.
+- Only a verified `PAID` callback calls `SubscriptionService.assign_plan`.
+- Plan/institution type mismatches are rejected at checkout.
+
+### Configuration
+
+```
+PAYMENT_GATEWAY=mock
+PAYMENT_WEBHOOK_SECRET=<long random value>
+PAYMENT_CHECKOUT_BASE_URL=https://payments.local/checkout
+```
+
+`PAYMENT_WEBHOOK_SECRET` is empty by default; the checkout endpoint returns 503
+until it is configured. Tests set it explicitly.
+
+### Not implemented
+
+- A real gateway adapter (bKash / SSLCommerz / Stripe) and its dashboard,
+  credentials and reconciliation rules — owner decision.
+- Frontend checkout screens and invoice downloads.
+- Refunds, partial payments and tax handling.
+
+The rest of this document (plans, entitlements, assignment history) is unchanged.

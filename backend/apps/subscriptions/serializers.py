@@ -159,3 +159,28 @@ __all__ = [
     "PlanSerializer",
     "PlanWriteSerializer",
 ]
+
+
+class PaymentTransactionSerializer(serializers.ModelSerializer):
+    plan_code = serializers.CharField(source="plan.code", read_only=True)
+    plan_name = serializers.CharField(source="plan.name", read_only=True)
+
+    class Meta:
+        from .models import PaymentTransaction
+
+        model = PaymentTransaction
+        fields = [
+            "id",
+            "institution",
+            "plan",
+            "plan_code",
+            "plan_name",
+            "provider",
+            "provider_reference",
+            "amount",
+            "currency_code",
+            "status",
+            "paid_at",
+            "created_at",
+        ]
+        read_only_fields = fields

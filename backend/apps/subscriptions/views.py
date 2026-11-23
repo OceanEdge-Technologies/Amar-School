@@ -7,21 +7,24 @@ Derived from:
 
 from __future__ import annotations
 
+import uuid
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Prefetch, Q
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import ValidationError as DRFValidationError
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.api.logging import get_current_request_id
 from apps.institutions.models import Institution
-from apps.users.models import InstitutionMembership, MembershipStatus
+from apps.users.models import InstitutionMembership, MembershipStatus, UserRole
 from apps.users.permissions import get_active_membership
 
-from .constants import AssignmentStatus
+from .constants import AssignmentStatus, PaymentStatus
 from .exceptions import error_envelope
 from .models import InstitutionPlanAssignment, Plan
 from .permissions import IsPlatformOwner
@@ -320,3 +323,166 @@ class InstitutionEntitlementsView(APIView):
             EntitlementSnapshotSerializer(snapshot).data,
             status=status.HTTP_200_OK,
         )
+
+
+# =============================================================================
+# Payments (DEC-04): provider-neutral checkout and signed callbacks
+# =============================================================================
+
+
+def _resolve_institution(request):
+    tenant = getattr(request, "tenant", None)
+    if tenant is not None:
+        return tenant
+    raw = request.headers.get("X-Institution-ID") or request.query_params.get("institution_id")
+    if not raw:
+        return None
+    if str(raw).isdigit():
+        return Institution.objects.filter(id=int(raw)).first()
+    return Institution.objects.filter(code=raw).first()
+
+
+LEADERSHIP_ROLES = (UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR)
+
+
+class CheckoutView(APIView):
+    """Start a plan purchase for the caller's institution."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        from .models import PaymentTransaction
+        from .payments import PaymentGatewayError, get_payment_gateway
+
+        institution = _resolve_institution(request)
+        if institution is None:
+            return Response({"detail": "Institution context required."}, status=400)
+
+        membership = get_active_membership(request.user, institution)
+        if membership is None or membership.role not in LEADERSHIP_ROLES:
+            return Response({"detail": "Institution leadership access required."}, status=403)
+
+        plan_id = request.data.get("plan_id") or request.data.get("plan")
+        plan = Plan.objects.filter(id=plan_id, is_active=True).first() if plan_id else None
+        if plan is None:
+            return Response({"detail": "Unknown or inactive plan."}, status=400)
+        if plan.institution_type != institution.institution_type:
+            return Response(
+                {"detail": "This plan is not available for this institution type."}, status=400
+            )
+
+        reference = f"PAY-{uuid.uuid4().hex[:20].upper()}"
+        transaction = PaymentTransaction.objects.create(
+            institution=institution,
+            plan=plan,
+            provider="mock",
+            provider_reference=reference,
+            amount=plan.price_amount,
+            currency_code=plan.currency_code,
+            created_by=request.user,
+        )
+
+        try:
+            session = get_payment_gateway().create_checkout(
+                reference=reference,
+                amount=transaction.amount,
+                currency=transaction.currency_code,
+            )
+        except PaymentGatewayError:
+            transaction.status = PaymentStatus.FAILED
+            transaction.save(update_fields=["status", "updated_at"])
+            return Response({"detail": "Payment provider is not configured."}, status=503)
+
+        return Response(
+            {
+                "reference": session.reference,
+                "checkout_url": session.checkout_url,
+                "provider": session.provider,
+                "amount": str(transaction.amount),
+                "currency": transaction.currency_code,
+                "status": transaction.status,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PaymentCallbackView(APIView):
+    """Signature-verified, idempotent gateway callback."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request, *args, **kwargs):
+        from django.db import transaction as db_transaction
+
+        from .models import PaymentTransaction
+        from .payments import (
+            InvalidPayloadError,
+            InvalidSignatureError,
+            PaymentGatewayError,
+            get_payment_gateway,
+        )
+        from .services import SubscriptionService
+
+        try:
+            event = get_payment_gateway().parse_callback(headers=request.headers, body=request.body)
+        except (InvalidSignatureError, InvalidPayloadError):
+            return Response({"detail": "Invalid callback."}, status=400)
+        except PaymentGatewayError:
+            return Response({"detail": "Payment provider is not configured."}, status=503)
+
+        with db_transaction.atomic():
+            txn = (
+                PaymentTransaction.objects.select_for_update()
+                .filter(provider_reference=event.reference)
+                .first()
+            )
+            if txn is None:
+                return Response({"detail": "Unknown payment reference."}, status=404)
+
+            if txn.status == PaymentStatus.PAID:
+                return Response({"status": txn.status, "idempotent": True}, status=200)
+
+            if event.amount != txn.amount or event.currency != txn.currency_code:
+                return Response({"detail": "Amount or currency mismatch."}, status=400)
+
+            txn.callback_payload = event.raw
+            if event.status == PaymentStatus.PAID:
+                txn.status = PaymentStatus.PAID
+                txn.paid_at = timezone.now()
+                txn.save(update_fields=["status", "paid_at", "callback_payload", "updated_at"])
+                SubscriptionService.assign_plan(
+                    institution=txn.institution,
+                    plan=txn.plan,
+                    actor_user=txn.created_by,
+                    note=f"Verified payment {txn.provider_reference}",
+                )
+                return Response({"status": txn.status}, status=200)
+
+            if event.status in (PaymentStatus.FAILED, PaymentStatus.CANCELLED):
+                txn.status = event.status
+                txn.save(update_fields=["status", "callback_payload", "updated_at"])
+                return Response({"status": txn.status}, status=200)
+
+            txn.save(update_fields=["callback_payload", "updated_at"])
+            return Response({"status": txn.status}, status=200)
+
+
+class PaymentHistoryView(APIView):
+    """Payment attempts for the caller's institution (leadership only)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        from .models import PaymentTransaction
+        from .serializers import PaymentTransactionSerializer
+
+        institution = _resolve_institution(request)
+        if institution is None:
+            return Response({"detail": "Institution context required."}, status=400)
+        membership = get_active_membership(request.user, institution)
+        if membership is None or membership.role not in LEADERSHIP_ROLES:
+            return Response({"detail": "Institution leadership access required."}, status=403)
+
+        rows = PaymentTransaction.objects.filter(institution=institution).select_related("plan")
+        return Response(PaymentTransactionSerializer(rows, many=True).data)

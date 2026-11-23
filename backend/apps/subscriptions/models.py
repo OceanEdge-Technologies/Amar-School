@@ -18,7 +18,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.institutions.models import InstitutionType
 
-from .constants import AssignmentStatus
+from .constants import AssignmentStatus, PaymentStatus
 
 
 class Plan(models.Model):
@@ -182,3 +182,55 @@ class InstitutionPlanAssignment(models.Model):
 
     def __str__(self) -> str:
         return f"{self.institution_id} -> {self.plan.code} ({self.status})"
+
+
+class PaymentTransaction(models.Model):
+    """Provider-neutral payment attempt for a plan purchase (DEC-04).
+
+    The row is created before the buyer leaves for the hosted checkout and is
+    confirmed only by a signature-verified server callback. Currency and amount
+    are captured at creation time so a later price change cannot affect an
+    in-flight payment.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    institution = models.ForeignKey(
+        "institutions.Institution",
+        on_delete=models.CASCADE,
+        related_name="payment_transactions",
+    )
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="payments")
+    provider = models.CharField(max_length=40, default="mock")
+    provider_reference = models.CharField(max_length=120, unique=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency_code = models.CharField(max_length=3, default="BDT")
+    status = models.CharField(
+        max_length=20,
+        choices=PaymentStatus.choices,
+        default=PaymentStatus.PENDING,
+        db_index=True,
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_transactions",
+    )
+    callback_payload = models.JSONField(default=dict, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "subscription_payments"
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gte=0),
+                name="payment_amount_non_negative",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.provider_reference} ({self.status})"

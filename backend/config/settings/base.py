@@ -356,3 +356,12 @@ AUTH_COOKIE_NAME_REFRESH = "refresh_token"
 AUTH_COOKIE_SAMESITE = "Lax"
 AUTH_COOKIE_SECURE = env.bool("AUTH_COOKIE_SECURE", default=False)
 AUTH_COOKIE_HTTPONLY = True
+
+
+# Payment gateway (DEC-04): provider-neutral. Only the mock adapter exists
+# until the owner selects and contracts a real provider.
+PAYMENT_GATEWAY = env("PAYMENT_GATEWAY", default="mock")
+PAYMENT_WEBHOOK_SECRET = env("PAYMENT_WEBHOOK_SECRET", default="")
+PAYMENT_CHECKOUT_BASE_URL = env(
+    "PAYMENT_CHECKOUT_BASE_URL", default="https://payments.local/checkout"
+)
