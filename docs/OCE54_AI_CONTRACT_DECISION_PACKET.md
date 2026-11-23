@@ -1,6 +1,16 @@
 # OCE-54 — AI Production Contract, Privacy and Audit Decision Packet
 
-**Status:** decision preparation only. Provider-neutral service is implemented; production endpoint and policy decisions remain unapproved.
+**Status:** production endpoints implemented on the recommended options (D-A/A, D-B/A, D-C/A). Provider selection, DPAs and legal/privacy sign-off remain owner/external decisions. No commercial provider or credentials are configured.
+
+**Implemented (OCE-54 follow-up):**
+- `POST /api/v1/ai/questions/` — MCQ (`type=mcq`) and short-answer (`type=short_answer`).
+- `POST /api/v1/ai/notes/analyze/` — lesson-note analysis.
+- Institution mirrors: `/institutions/<id>/ai/questions/` and `/institutions/<id>/ai/notes/analyze/`.
+- Premium `ai_tools` entitlement and `ai.tools.use` permission enforced server-side; Basic/Standard/Coaching receive `403 ENTITLEMENT_REQUIRED`.
+- Obvious phone/email/UUID/`ST-####` identifiers are rejected in prompts; prompts and responses are never persisted or logged.
+- Audit events: `ai.questions.generated`, `ai.short_answers.generated`, `ai.note_analyzed`, `ai.entitlement_denied`, `ai.request.failed` (metadata only; no prompt text).
+- Provider remains the deterministic mock/factory; production provider selection is still open.
+- Legal review, DPAs, consent and retention policy remain owner/external blockers.
 
 ## 1. Implemented and verified
 

@@ -604,15 +604,16 @@ export interface AiNoteAnalysisResponse {
 }
 
 export interface GenerateQuestionsPayload {
-  action: 'generate_questions';
+  type: 'mcq' | 'short_answer';
   topic: string;
   class_level?: string;
   count?: number;
+  difficulty?: 'easy' | 'medium' | 'hard';
 }
 
 export interface AnalyzeNotePayload {
-  action: 'analyze_note';
   note_text: string;
+  subject?: string;
 }
 
 // ============================================================================
