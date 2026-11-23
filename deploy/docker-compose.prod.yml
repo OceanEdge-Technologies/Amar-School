@@ -29,7 +29,7 @@ x-backend-common: &backend-common
     AI_PROVIDER_TYPE: ${AI_PROVIDER_TYPE:-mock}
     PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-mock}
     PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
-    PAYMENT_CHECKOUT_BASE_URL: ${PAYMENT_CHECKOUT_BASE_URL:-https://payments.local/checkout}
+    PAYMENT_CHECKOUT_BASE_URL: "${PAYMENT_CHECKOUT_BASE_URL:-https://payments.local/checkout}"
     PYTHONUNBUFFERED: "1"
   depends_on:
     db:
@@ -117,10 +117,7 @@ services:
       AI_PROVIDER_TYPE: ${AI_PROVIDER_TYPE:-mock}
       PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-mock}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
-      PAYMENT_CHECKOUT_BASE_URL: ${PAYMENT_CHECKOUT_BASE_URL:-https://payments.local/checkout}
-    PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-mock}
-    PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
-    PAYMENT_CHECKOUT_BASE_URL: ${PAYMENT_CHECKOUT_BASE_URL:-https://payments.local/checkout}
+      PAYMENT_CHECKOUT_BASE_URL: "${PAYMENT_CHECKOUT_BASE_URL:-https://payments.local/checkout}"
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
     volumes:
       - static:/app/staticfiles
