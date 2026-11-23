@@ -36,6 +36,15 @@ class EntitlementCode(StrEnum):
     EMAIL_NOTIFICATIONS = "email_notifications"
 
 
+class PaymentStatus(models.TextChoices):
+    """Lifecycle of a provider payment attempt."""
+
+    PENDING = "PENDING", "Pending"
+    PAID = "PAID", "Paid"
+    FAILED = "FAILED", "Failed"
+    CANCELLED = "CANCELLED", "Cancelled"
+
+
 class AssignmentStatus(models.TextChoices):
     """Lifecycle states for an institution plan assignment (D64)."""
 
