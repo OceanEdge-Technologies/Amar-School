@@ -55,7 +55,7 @@ function RegisterContent() {
 
     async function loadInstitutions() {
       try {
-        const records = await apiClient.get<InstitutionRecord[]>('/institutions/', {
+        const records = await apiClient.get<InstitutionRecord[]>('/institutions/public/', {
           skipAuthRefresh: true,
         });
         if (!isMounted) return;

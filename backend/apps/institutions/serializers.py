@@ -37,3 +37,20 @@ class InstitutionSerializer(serializers.ModelSerializer):
                 "Code must contain only lowercase alphanumeric characters and hyphens."
             )
         return code
+
+
+class PublicInstitutionSerializer(serializers.ModelSerializer):
+    """Minimal, privacy-safe directory entry for the registration screen.
+
+    Only active tenants and only public identification fields. Contact details,
+    settings and status history are never exposed anonymously.
+    """
+
+    institution_type_display = serializers.CharField(
+        source="get_institution_type_display", read_only=True
+    )
+
+    class Meta:
+        model = Institution
+        fields = ["id", "name", "institution_type", "institution_type_display"]
+        read_only_fields = fields
