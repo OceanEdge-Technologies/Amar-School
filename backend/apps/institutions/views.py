@@ -4,7 +4,7 @@ import uuid
 
 from rest_framework import generics, status
 from rest_framework.exceptions import NotFound, PermissionDenied
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -12,8 +12,8 @@ from apps.users.models import UserRole
 from apps.users.permissions import get_active_membership
 
 from .context import get_current_tenant, get_current_tenant_id
-from .models import Institution
-from .serializers import InstitutionSerializer
+from .models import Institution, InstitutionStatus
+from .serializers import InstitutionSerializer, PublicInstitutionSerializer
 
 
 def is_platform_staff(user) -> bool:
@@ -124,3 +124,14 @@ class CurrentTenantView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class PublicInstitutionListView(generics.ListAPIView):
+    """Anonymous, privacy-safe list of active tenants for registration."""
+
+    serializer_class = PublicInstitutionSerializer
+    permission_classes = [AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Institution.objects.filter(status=InstitutionStatus.ACTIVE).order_by("name")
