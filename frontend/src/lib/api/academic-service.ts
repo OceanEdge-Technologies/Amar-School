@@ -23,7 +23,39 @@ import {
   PromoteStudentPayload,
 } from './types';
 
+export interface TenantInstitutionRecord {
+  id: number;
+  name: string;
+  code: string;
+  institution_type: string;
+  status: string;
+  contact_phone?: string;
+  contact_email?: string;
+  address?: string;
+  settings?: Record<string, unknown>;
+}
+
+export interface InstitutionUpdatePayload {
+  name?: string;
+  contact_phone?: string;
+  contact_email?: string;
+  address?: string;
+}
+
 export const academicService = {
+  /** Retrieve the current tenant institution (GET /institutions/current/). */
+  async getCurrentInstitution(): Promise<TenantInstitutionRecord> {
+    return apiClient.get<TenantInstitutionRecord>(API_ENDPOINTS.INSTITUTIONS_CURRENT.path);
+  },
+
+  /** Update institution metadata (PATCH /institutions/:id/). */
+  async updateInstitution(
+    id: string | number,
+    payload: InstitutionUpdatePayload,
+  ): Promise<TenantInstitutionRecord> {
+    return apiClient.patch<TenantInstitutionRecord>(`/institutions/${id}/`, payload);
+  },
+
   // ============================================================================
   // Academic Years (D29 Single Active Year Policy)
   // ============================================================================

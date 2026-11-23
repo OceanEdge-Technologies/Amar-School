@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { SAMPLE_STUDENTS } from '@/fixtures/sample-students';
 import { StudentRecord } from '@/types/data-grid';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
@@ -89,7 +88,7 @@ export function StudentsWorkflow() {
   const isBn = locale === 'bn';
   const { currentRole } = useSession();
 
-  const [students, setStudents] = useState<StudentRecord[]>(SAMPLE_STUDENTS);
+  const [students, setStudents] = useState<StudentRecord[]>([]);
   const [enrollments, setEnrollments] = useState<EnrollmentRecord[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYearRecord[]>([]);
   const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
@@ -126,22 +125,22 @@ export function StudentsWorkflow() {
 
   // Promotion Form state (Live backend endpoint integration)
   const [promotionData, setPromotionData] = useState({
-    targetAcademicYear: '২০২৭ শিক্ষাবর্ষ',
-    targetAcademicYearId: 'ay-2027',
-    targetClassId: 'cls-10',
-    targetClassName: '১০ম শ্রেণি',
+    targetAcademicYear: '',
+    targetAcademicYearId: '',
+    targetClassId: '',
+    targetClassName: '',
     newRollNumber: '',
     remarks: '',
   });
 
   // Bulk Promotion Form state
   const [bulkPromotionData, setBulkPromotionData] = useState({
-    sourceClassId: 'cls-09',
-    sourceClassName: '৯ম শ্রেণি',
-    targetClassId: 'cls-10',
-    targetClassName: '১০ম শ্রেণি',
-    sourceAcademicYearId: 'ay-2026',
-    targetAcademicYearId: 'ay-2027',
+    sourceClassId: '',
+    sourceClassName: '',
+    targetClassId: '',
+    targetClassName: '',
+    sourceAcademicYearId: '',
+    targetAcademicYearId: '',
   });
 
   // Allowed to enroll/promote: Head Teacher, Assistant Head Teacher, Authorized Staff
@@ -340,13 +339,10 @@ export function StudentsWorkflow() {
       );
       void fetchLiveEnrollments();
     } catch {
-      // Optimistic fallback for offline or development mock mode
-      setStudents((prev) => [fallbackStudent, ...prev]);
-      setIsAddModalOpen(false);
       setActionSuccessMessage(
         isBn
-          ? `শিক্ষার্থী ${fallbackStudent.nameBn} সফলভাবে তালিকাভুক্ত হয়েছে (আইডি: ${fallbackStudent.studentId})।`
-          : `Student ${fallbackStudent.nameEn} enrolled successfully (ID: ${fallbackStudent.studentId}).`,
+          ? 'শিক্ষার্থী সংরক্ষণ করা যায়নি। ইনপুট যাচাই করে আবার চেষ্টা করুন।'
+          : 'Could not save the student. Check the input and try again.',
       );
     }
 

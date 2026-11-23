@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useLiveDashboardData, withLiveValue } from '@/lib/hooks/use-live-dashboard';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -9,22 +10,21 @@ import { MetricCard } from '../metric-card';
 import { TodayTimetableTable } from '../today-timetable-table';
 import { QuickActions } from '../quick-actions';
 import { ActivityFeed } from '../activity-feed';
-import {
-  STUDENT_METRICS,
-  STUDENT_EXAM_RESULTS,
-  STUDENT_CLASS_NOTES,
-  STUDENT_QUICK_ACTIONS,
-  SAMPLE_RECENT_ACTIVITIES,
-} from '@/fixtures/sample-dashboard';
+import type { ClassNoteItem, StudentExamSummaryItem } from '@/types/dashboard';
+import { STUDENT_METRICS, STUDENT_QUICK_ACTIONS } from '@/fixtures/sample-dashboard';
 import { useI18n } from '@/lib/i18n/context';
 import { toBengaliNumeral } from '@/lib/utils';
 import { Award, FileText, ArrowRight, Download } from 'lucide-react';
+
+const STUDENT_EXAM_RESULTS: StudentExamSummaryItem[] = [];
+const STUDENT_CLASS_NOTES: ClassNoteItem[] = [];
 
 export interface StudentViewProps {
   headingLevel?: 'h2' | 'h3' | 'h4';
 }
 
 export function StudentView({ headingLevel = 'h3' }: StudentViewProps) {
+  const live = useLiveDashboardData();
   const { dict, locale } = useI18n();
   const isBn = locale === 'bn';
 
@@ -35,7 +35,7 @@ export function StudentView({ headingLevel = 'h3' }: StudentViewProps) {
       {/* 4 Summary Metric Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {STUDENT_METRICS.map((metric) => (
-          <MetricCard key={metric.id} metric={metric} />
+          <MetricCard key={metric.id} metric={withLiveValue(metric, live)} />
         ))}
       </div>
 
@@ -78,6 +78,11 @@ export function StudentView({ headingLevel = 'h3' }: StudentViewProps) {
 
             <CardContent>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {STUDENT_EXAM_RESULTS.length === 0 && (
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    {isBn ? 'এখনো কোনো ফলাফল প্রকাশিত হয়নি।' : 'No results published yet.'}
+                  </p>
+                )}
                 {STUDENT_EXAM_RESULTS.map((res) => {
                   const subjectStr = isBn ? res.subjectBn : res.subjectEn;
                   const marksStr = isBn
@@ -133,6 +138,11 @@ export function StudentView({ headingLevel = 'h3' }: StudentViewProps) {
             </CardHeader>
 
             <CardContent className="space-y-3">
+              {STUDENT_CLASS_NOTES.length === 0 && (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  {isBn ? 'এখনো কোনো নোট শেয়ার করা হয়নি।' : 'No class notes shared yet.'}
+                </p>
+              )}
               {STUDENT_CLASS_NOTES.map((note) => {
                 const noteTitle = isBn ? note.titleBn : note.titleEn;
                 const noteTeacher = isBn ? note.teacherNameBn : note.teacherNameEn;
@@ -170,7 +180,7 @@ export function StudentView({ headingLevel = 'h3' }: StudentViewProps) {
           <QuickActions actions={STUDENT_QUICK_ACTIONS} headingLevel={headingLevel} />
 
           {/* Student Activity Timeline */}
-          <ActivityFeed activities={SAMPLE_RECENT_ACTIVITIES.STUDENT} headingLevel={headingLevel} />
+          <ActivityFeed activities={[]} headingLevel={headingLevel} />
         </div>
       </div>
     </div>

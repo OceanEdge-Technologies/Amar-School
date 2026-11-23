@@ -164,7 +164,7 @@ describe('Role-Specific Dashboards & Overview Screens (OCE-101 / M6.5)', () => {
 
       expect(screen.getByText('সক্রিয় ব্যাচ সংখ্যা')).toBeInTheDocument();
       expect(screen.getByText('মোট নিবন্ধিত শিক্ষার্থী')).toBeInTheDocument();
-      expect(screen.getByText('এইচএসসি পদার্থবিজ্ঞান (সকাল ব্যাচ)')).toBeInTheDocument();
+      expect(screen.getByText('আজ কোনো ব্যাচ নির্ধারিত নেই।')).toBeInTheDocument();
       expect(screen.getByText('ব্যাচ হাজিরা গ্রহণ')).toBeInTheDocument();
 
       // Should not contain school-specific classes or certificates
@@ -204,10 +204,9 @@ describe('Role-Specific Dashboards & Overview Screens (OCE-101 / M6.5)', () => {
       renderWithProviders(<StudentView />, { initialRole: 'STUDENT' });
 
       expect(screen.getByText('আমার উপস্থিতি হার')).toBeInTheDocument();
-      expect(screen.getByText('৯৬.২%')).toBeInTheDocument();
       expect(screen.getByText('আজকের ক্লাস রুটিন')).toBeInTheDocument();
-      expect(screen.getAllByText('বাংলা ১ম পত্র').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('সাম্প্রতিক পরীক্ষার ফলাফল')).toBeInTheDocument();
+      expect(screen.getByText('এখনো কোনো ফলাফল প্রকাশিত হয়নি।')).toBeInTheDocument();
       expect(screen.getByText('ক্লাস নোট ও লেকচার শিট')).toBeInTheDocument();
       expect(screen.getByText('ছুটির আবেদন করুন')).toBeInTheDocument();
     });

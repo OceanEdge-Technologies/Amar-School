@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useLiveDashboardData, withLiveValue } from '@/lib/hooks/use-live-dashboard';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +14,6 @@ import {
   AUTHORIZED_STAFF_METRICS,
   AUTHORIZED_STAFF_PENDING_REGISTRATIONS,
   AUTHORIZED_STAFF_QUICK_ACTIONS,
-  SAMPLE_RECENT_ACTIVITIES,
 } from '@/fixtures/sample-dashboard';
 import { useI18n } from '@/lib/i18n/context';
 import { FileCheck, ArrowRight, ShieldCheck } from 'lucide-react';
@@ -23,6 +23,7 @@ export interface AuthorizedStaffViewProps {
 }
 
 export function AuthorizedStaffView({ headingLevel = 'h3' }: AuthorizedStaffViewProps) {
+  const live = useLiveDashboardData();
   const { dict, locale } = useI18n();
   const isBn = locale === 'bn';
 
@@ -33,7 +34,7 @@ export function AuthorizedStaffView({ headingLevel = 'h3' }: AuthorizedStaffView
       {/* 4 Summary Metric Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {AUTHORIZED_STAFF_METRICS.map((metric) => (
-          <MetricCard key={metric.id} metric={metric} />
+          <MetricCard key={metric.id} metric={withLiveValue(metric, live)} />
         ))}
       </div>
 
@@ -42,7 +43,7 @@ export function AuthorizedStaffView({ headingLevel = 'h3' }: AuthorizedStaffView
         <div className="space-y-6 lg:col-span-2">
           {/* Pending Student Registrations Verification */}
           <PendingApprovals
-            initialItems={AUTHORIZED_STAFF_PENDING_REGISTRATIONS}
+            initialItems={[]}
             title={isBn ? 'শিক্ষার্থী ও প্রোফাইল যাচাইকরণ' : 'Student & Profile Verifications'}
             description={
               isBn
@@ -98,10 +99,7 @@ export function AuthorizedStaffView({ headingLevel = 'h3' }: AuthorizedStaffView
           <QuickActions actions={AUTHORIZED_STAFF_QUICK_ACTIONS} headingLevel={headingLevel} />
 
           {/* Activity Feed */}
-          <ActivityFeed
-            activities={SAMPLE_RECENT_ACTIVITIES.AUTHORIZED_STAFF}
-            headingLevel={headingLevel}
-          />
+          <ActivityFeed activities={[]} headingLevel={headingLevel} />
         </div>
       </div>
     </div>
