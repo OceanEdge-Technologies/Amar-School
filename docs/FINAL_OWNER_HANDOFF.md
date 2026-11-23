@@ -144,6 +144,35 @@ See [UI_TEST_WALKTHROUGH.md](UI_TEST_WALKTHROUGH.md) for copy-paste steps and da
 
 Students are created with synthetic authentication identities and guardian contacts; use staff screens to manage them. Do not use these credentials in production.
 
+### Platform owner access (full access)
+
+Owner capabilities (`/platform/plans/`, `/platform/institutions/`, all audit
+logs and every institution) require a Django **superuser or staff** account
+(D58/AUTHZ-010). Create one interactively:
+
+```bash
+cd backend
+python manage.py createsuperuser --phone_number 017XXXXXXXX --name "Owner"
+# Enter a strong 4-8 digit PIN when prompted for the password.
+```
+
+To promote an existing account instead:
+
+```bash
+cd backend
+python manage.py shell -c "
+from apps.users.models import User, UserStatus
+u = User.objects.get(phone_number='+88017XXXXXXXX')
+u.is_staff = True
+u.is_superuser = True
+u.status = UserStatus.ACTIVE
+u.save(update_fields=['is_staff', 'is_superuser', 'status', 'updated_at'])
+"
+```
+
+Never commit owner PINs or production phone numbers. Rotate the PIN after
+first login and enable the deployment's secret/backup controls.
+
 ---
 
 ## 6. Manual workflows by role
