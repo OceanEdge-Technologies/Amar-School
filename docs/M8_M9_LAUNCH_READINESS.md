@@ -100,3 +100,25 @@ Never run against production. Do not claim RPO/RTO until measured.
 - A representative staging environment
 - PostgreSQL backup/restore target
 - Owner-approved template copy and consent/legal policy
+
+## 8. Deployed staging measurements (2026-11-22)
+
+A single-host VPS deployment is live at `https://160-25-5-66.sslip.io` (2 vCPU,
+3.9 GB RAM). It is **staging-designated**: no domain, no off-host backup copy,
+no monitoring vendor and no human UAT sign-off yet.
+
+| Item | Evidence |
+| :--- | :--- |
+| OCE-84 load baseline | read-heavy 10 VUs, 5 min: 4690 requests, 0% failures, p95 572 ms |
+| OCE-85 query work | student list p95 667 ms at `limit=50` on the deployed 50-student tenant |
+| OCE-86 notifications | console/mock only; no provider throughput measured |
+| OCE-87 resilience | local suite evidence only; no staging outage drill yet |
+| OCE-88 backup/restore | nightly timer installed; restore drill 4 s, counts verified (1/53/50) |
+| OCE-89 hosting | decided by owner: this VPS; provider-neutral architecture retained |
+| OCE-90 production config | `check_production_environment` + `check --deploy` clean |
+| OCE-91 release | commit-tagged images, pre-deploy backup, health verification |
+| OCE-92 monitoring | health timer every 5 min; journal-only alerting |
+| OCE-93 UAT | not executed; checklist ready |
+
+Remaining before production: real domain + DNS, off-host backups, provider
+throughput/failure drills, human UAT and security sign-off, go/no-go.

@@ -2,7 +2,9 @@
 
 **Repository:** `OceanEdge-Technologies/Amar-School`
 **Verified main:** `d01ad9f` (M9 local artifacts merged)
-**Status:** Repository/local automation ready for personal UAT; **not staging-verified and not production-ready**.
+**Status:** Deployed to a staging-designated VPS at `https://160-25-5-66.sslip.io`.
+Measured load, health checks and a real restore drill pass. Not yet production:
+no domain/DNS, no off-host backups, no provider failure drills, no human UAT/security sign-off.
 
 No hosting provider, paid resource, production credential, real SMS/email or paid AI provider is configured or used by this handoff.
 
@@ -269,11 +271,16 @@ Reproducible: yes/no
 
 ## 13. Start testing now
 
+**Deployed staging:** open `https://160-25-5-66.sslip.io`, institution
+`loadtest-school`, phone `01700100001`, PIN `246810`.
+
+**Local:**
 ```bash
 # backend + dependencies
 docker compose up -d
 docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py seed_loadtest_data --code loadtest-school --students 50
+```
 
 # frontend
 cd frontend && cp .env.example .env.local
@@ -282,3 +289,16 @@ pnpm dev
 ```
 
 Log in at the frontend with `01700100001` / `246810`, institution `loadtest-school`, and begin the P0 checklist. Keep SMS in console mode; never send real messages during initial UAT.
+
+## 14. Deployed staging status (2026-11-22)
+
+- URL: `https://160-25-5-66.sslip.io` (Let's Encrypt TLS, Caddy)
+- Host: 2 vCPU / 3.9 GB / 50 GB, Ubuntu 24.04, single host (no HA)
+- Health: all five probes 200; `check --deploy` clean
+- Load: 10 VUs, 5 min — 4690 requests, 0% failures, p95 572 ms
+- Backup: nightly 02:30 UTC timer; restore drill 4 s, verified 1/53/50 rows
+- Monitoring: 5-minute health timer, journal logging only
+- Credentials: seed PIN is `246810`
+
+Not done: real domain, off-host backups, staging outage/provider drills,
+SMS/email provider throughput, human UAT, security sign-off, go/no-go.

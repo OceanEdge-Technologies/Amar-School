@@ -73,3 +73,17 @@ No launch may proceed while any required row is Pending or Failed.
 - First 24–72 hours: error rate, latency, queues, provider failures, backups, support tickets.
 - Rollback authority and communication channel recorded.
 - Defects triaged with severity/owner; no silent production data edits.
+
+## 7. Evidence recorded on the deployed staging host (2026-11-22)
+
+| Area | Evidence | Result |
+| :--- | :--- | :--- |
+| Tenant isolation / auth | anonymous `/students/` 401; teacher and staff `/reports/...` 403 | Partial — role denial verified, cross-tenant not possible with one seeded tenant |
+| Backup/restore | `deploy/restore_drill.sh`: 4 s, 1 institution / 53 users / 50 students, scratch DB dropped | Passed |
+| Monitoring | `/health/*` all 200; 5-minute timer logging failures to journal | Partial — no paging channel |
+| Release/rollback | commit-tagged images, pre-deploy backup, health verification | Partial — rollback not rehearsed |
+| Functional UAT | not executed | Pending |
+| Privacy/legal/consent | not executed | Pending |
+| Go/No-Go | not signed | Pending |
+
+Any row marked Partial or Pending blocks go-live.

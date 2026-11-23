@@ -1,0 +1,46 @@
+{
+	admin off
+}
+
+# Staging hostname for the VPS. Replace with the real domain when DNS is ready;
+# Caddy obtains and renews the certificate automatically over HTTP-01.
+160-25-5-66.sslip.io {
+	encode zstd gzip
+
+	# Django static (admin, DRF) served straight from the shared volume
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+	}
+
+	# Public media (non-sensitive uploads)
+	handle_path /media/* {
+		root * /srv/media
+		file_server
+	}
+
+	handle /health/* {
+		reverse_proxy backend:8000
+	}
+
+	handle /admin/* {
+		reverse_proxy backend:8000
+	}
+
+	# API, including authenticated private media downloads
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

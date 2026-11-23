@@ -45,6 +45,13 @@ if "sqlite" in db_engine:
         "A valid PostgreSQL DATABASE_URL must be configured."
     )
 
+# Behind a TLS-terminating reverse proxy (Caddy), Django must trust the
+# forwarded scheme so is_secure()/CSRF checks behave correctly.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Origins allowed to submit unsafe requests over HTTPS (comma-separated env).
+CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])  # noqa: F405
+
 # Security hardening headers and cookies
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
