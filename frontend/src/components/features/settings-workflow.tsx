@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { SAMPLE_INSTITUTION_PROFILE } from '@/fixtures/sample-features';
 import { InstitutionProfile } from '@/types/features';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { notificationService } from '@/lib/api/notification-service';
+import { academicService } from '@/lib/api/academic-service';
 import {
   AiNoteAnalysisResponse,
   AiQuestionGenerationResponse,
@@ -48,72 +48,6 @@ import {
   Check,
 } from 'lucide-react';
 
-const FALLBACK_SMS_LOGS: SmsRecord[] = [
-  {
-    id: 'sms-fallback-1',
-    recipient_phone: '01712345678',
-    message_text: 'আপনার সন্তান আজ বিদ্যালয়ে উপস্থিত হয়নি। - আমার স্কুল',
-    purpose: 'ATTENDANCE',
-    status: 'DELIVERED',
-    created_at: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
-  },
-  {
-    id: 'sms-fallback-2',
-    recipient_phone: '01812345679',
-    message_text: 'আগামীকাল মহান একুশে ফেব্রুয়ারি উপলক্ষে প্রতিষ্ঠান বন্ধ থাকবে।',
-    purpose: 'ANNOUNCEMENT',
-    status: 'DELIVERED',
-    created_at: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-  },
-  {
-    id: 'sms-fallback-3',
-    recipient_phone: '01912345680',
-    message_text: '১ম সাময়িক পরীক্ষার প্রবেশপত্র বিতরণ শুরু হয়েছে।',
-    purpose: 'ACADEMIC',
-    status: 'SENT',
-    created_at: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
-  },
-];
-
-const FALLBACK_AUDIT_LOGS: AuditLogRecord[] = [
-  {
-    id: 'audit-fallback-1',
-    institution_id: 1,
-    actor_label: 'প্রধান শিক্ষক',
-    action_code: 'ACADEMIC_YEAR_ACTIVATE',
-    entity_type: 'AcademicYear',
-    entity_id: 'ay-2026',
-    occurred_at: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
-    request_id: 'req_ay_act_2026',
-    source: 'WEB_APP',
-    ip_address: '103.145.12.8',
-  },
-  {
-    id: 'audit-fallback-2',
-    institution_id: 1,
-    actor_label: 'অফিস সহকারী',
-    action_code: 'STUDENT_ENROLL',
-    entity_type: 'StudentEnrollment',
-    entity_id: 'enr-901',
-    occurred_at: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-    request_id: 'req_enr_901',
-    source: 'WEB_APP',
-    ip_address: '103.145.12.8',
-  },
-  {
-    id: 'audit-fallback-3',
-    institution_id: 1,
-    actor_label: 'প্রধান শিক্ষক',
-    action_code: 'AUTH_LOGIN',
-    entity_type: 'UserSession',
-    entity_id: 'usr-101',
-    occurred_at: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
-    request_id: 'req_auth_101',
-    source: 'WEB_APP',
-    ip_address: '103.145.12.8',
-  },
-];
-
 function formatLogDate(dateString?: string | null, isBn = true): string {
   if (!dateString) return '-';
   try {
@@ -134,7 +68,20 @@ export function SettingsWorkflow() {
   const [activeTab, setActiveTab] = useState<'PROFILE' | 'SMS' | 'AUDIT' | 'ENTITLEMENTS'>(
     'PROFILE',
   );
-  const [profile, setProfile] = useState<InstitutionProfile>(SAMPLE_INSTITUTION_PROFILE);
+  const [profile, setProfile] = useState<InstitutionProfile>({
+    id: '',
+    nameBn: '',
+    nameEn: '',
+    type: 'SCHOOL',
+    eiinOrRegNo: '',
+    phone: '',
+    email: '',
+    addressBn: '',
+    addressEn: '',
+    activeAcademicYear: '',
+    plan: 'BASIC',
+    smsQuota: { total: 0, used: 0 },
+  });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // SMS State
@@ -186,13 +133,9 @@ export function SettingsWorkflow() {
     setIsSmsLoading(true);
     try {
       const logs = await notificationService.getSmsLogs(institutionId || 1);
-      if (logs && logs.length > 0) {
-        setSmsLogs(logs);
-      } else {
-        setSmsLogs(FALLBACK_SMS_LOGS);
-      }
+      setSmsLogs(logs ?? []);
     } catch {
-      setSmsLogs(FALLBACK_SMS_LOGS);
+      setSmsLogs([]);
     } finally {
       setIsSmsLoading(false);
     }
@@ -203,13 +146,9 @@ export function SettingsWorkflow() {
     setIsAuditLoading(true);
     try {
       const logs = await notificationService.getAuditLogs(institutionId || 1);
-      if (logs && logs.length > 0) {
-        setAuditLogs(logs);
-      } else {
-        setAuditLogs(FALLBACK_AUDIT_LOGS);
-      }
+      setAuditLogs(logs ?? []);
     } catch {
-      setAuditLogs(FALLBACK_AUDIT_LOGS);
+      setAuditLogs([]);
     } finally {
       setIsAuditLoading(false);
     }
@@ -224,14 +163,71 @@ export function SettingsWorkflow() {
     }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  useEffect(() => {
+    let cancelled = false;
+    academicService
+      .getCurrentInstitution()
+      .then((inst) => {
+        if (cancelled) return;
+        const plan = String(
+          (inst.settings as Record<string, unknown> | undefined)?.plan ?? 'BASIC',
+        );
+        setProfile((prev) => ({
+          ...prev,
+          id: String(inst.id),
+          nameBn: inst.name ?? '',
+          nameEn: inst.name ?? '',
+          type: inst.institution_type === 'COACHING_CENTER' ? 'COACHING_CENTER' : 'SCHOOL',
+          phone: inst.contact_phone ?? '',
+          email: inst.contact_email ?? '',
+          addressBn: inst.address ?? '',
+          addressEn: inst.address ?? '',
+          plan: plan === 'PREMIUM' ? 'PREMIUM' : 'BASIC',
+        }));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setToastMessage(
+          isBn ? 'প্রতিষ্ঠানের তথ্য লোড করা যায়নি।' : 'Could not load institution details.',
+        );
+        setTimeout(() => setToastMessage(null), 5000);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBn]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setToastMessage(
-      isBn
-        ? 'প্রতিষ্ঠান প্রোফাইল সফলভাবে আপডেট করা হয়েছে।'
-        : 'Institution profile updated successfully.',
-    );
-    setTimeout(() => setToastMessage(null), 5000);
+    if (!profile.id) {
+      setToastMessage(isBn ? 'প্রতিষ্ঠানের আইডি পাওয়া যায়নি।' : 'Institution id is unavailable.');
+      setTimeout(() => setToastMessage(null), 5000);
+      return;
+    }
+    try {
+      const updated = await academicService.updateInstitution(profile.id, {
+        name: profile.nameEn || profile.nameBn,
+        contact_phone: profile.phone,
+        contact_email: profile.email,
+        address: profile.addressEn || profile.addressBn,
+      });
+      setProfile((prev) => ({
+        ...prev,
+        nameBn: updated.name ?? prev.nameBn,
+        nameEn: updated.name ?? prev.nameEn,
+      }));
+      setToastMessage(
+        isBn
+          ? 'প্রতিষ্ঠান প্রোফাইল সফলভাবে আপডেট করা হয়েছে।'
+          : 'Institution profile updated successfully.',
+      );
+    } catch {
+      setToastMessage(
+        isBn ? 'প্রোফাইল সংরক্ষণ করা যায়নি।' : 'Could not save the institution profile.',
+      );
+    } finally {
+      setTimeout(() => setToastMessage(null), 5000);
+    }
   };
 
   const handleSendSms = async (e: React.FormEvent) => {
@@ -792,10 +788,12 @@ export function SettingsWorkflow() {
                       : 'Authorized features per D04 Section 9 & PRD Addendum v1.1'}
                   </p>
                 </div>
-                <Badge variant="success" className="flex items-center gap-1 text-xs font-bold">
-                  <Zap className="h-3 w-3" />
-                  <span>PREMIUM AI ACTIVE</span>
-                </Badge>
+                {profile.plan === 'PREMIUM' && (
+                  <Badge variant="success" className="flex items-center gap-1 text-xs font-bold">
+                    <Zap className="h-3 w-3" />
+                    <span>PREMIUM AI ACTIVE</span>
+                  </Badge>
+                )}
               </div>
             </CardHeader>
             <CardContent className="space-y-6 pt-4">

@@ -1,6 +1,9 @@
 'use client';
 
 import React from 'react';
+import type { BatchSummaryItem } from '@/types/dashboard';
+const COACHING_BATCHES_TODAY: BatchSummaryItem[] = [];
+import { useLiveDashboardData, withLiveValue } from '@/lib/hooks/use-live-dashboard';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -10,9 +13,7 @@ import { QuickActions } from '../quick-actions';
 import { ActivityFeed } from '../activity-feed';
 import {
   COACHING_DIRECTOR_METRICS,
-  COACHING_BATCHES_TODAY,
   COACHING_DIRECTOR_QUICK_ACTIONS,
-  SAMPLE_RECENT_ACTIVITIES,
 } from '@/fixtures/sample-dashboard';
 import { useI18n } from '@/lib/i18n/context';
 import { toBengaliNumeral } from '@/lib/utils';
@@ -23,6 +24,7 @@ export interface CoachingDirectorViewProps {
 }
 
 export function CoachingDirectorView({ headingLevel = 'h3' }: CoachingDirectorViewProps) {
+  const live = useLiveDashboardData();
   const { dict, locale } = useI18n();
   const isBn = locale === 'bn';
 
@@ -33,7 +35,7 @@ export function CoachingDirectorView({ headingLevel = 'h3' }: CoachingDirectorVi
       {/* 4 Summary Metric Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {COACHING_DIRECTOR_METRICS.map((metric) => (
-          <MetricCard key={metric.id} metric={metric} />
+          <MetricCard key={metric.id} metric={withLiveValue(metric, live)} />
         ))}
       </div>
 
@@ -65,6 +67,11 @@ export function CoachingDirectorView({ headingLevel = 'h3' }: CoachingDirectorVi
             </CardHeader>
 
             <CardContent className="space-y-3">
+              {COACHING_BATCHES_TODAY.length === 0 && (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  {isBn ? 'আজ কোনো ব্যাচ নির্ধারিত নেই।' : 'No batches scheduled today.'}
+                </p>
+              )}
               {COACHING_BATCHES_TODAY.map((batch) => {
                 const name = isBn ? batch.nameBn : batch.nameEn;
                 const subject = isBn ? batch.subjectBn : batch.subjectEn;
@@ -129,10 +136,7 @@ export function CoachingDirectorView({ headingLevel = 'h3' }: CoachingDirectorVi
           <QuickActions actions={COACHING_DIRECTOR_QUICK_ACTIONS} headingLevel={headingLevel} />
 
           {/* Activity Feed */}
-          <ActivityFeed
-            activities={SAMPLE_RECENT_ACTIVITIES.COACHING_DIRECTOR}
-            headingLevel={headingLevel}
-          />
+          <ActivityFeed activities={[]} headingLevel={headingLevel} />
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useLiveDashboardData, withLiveValue } from '@/lib/hooks/use-live-dashboard';
 import { MetricCard } from '../metric-card';
 import { TodayTimetableTable } from '../today-timetable-table';
 import { PendingApprovals } from '../pending-approvals';
@@ -10,7 +11,6 @@ import {
   TEACHER_METRICS,
   TEACHER_PENDING_LEAVES,
   TEACHER_QUICK_ACTIONS,
-  SAMPLE_RECENT_ACTIVITIES,
 } from '@/fixtures/sample-dashboard';
 
 export interface TeacherViewProps {
@@ -18,12 +18,13 @@ export interface TeacherViewProps {
 }
 
 export function TeacherView({ headingLevel = 'h3' }: TeacherViewProps) {
+  const live = useLiveDashboardData();
   return (
     <div className="space-y-6">
       {/* 4 Summary Metric Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {TEACHER_METRICS.map((metric) => (
-          <MetricCard key={metric.id} metric={metric} />
+          <MetricCard key={metric.id} metric={withLiveValue(metric, live)} />
         ))}
       </div>
 
@@ -34,7 +35,7 @@ export function TeacherView({ headingLevel = 'h3' }: TeacherViewProps) {
           <TodayTimetableTable headingLevel={headingLevel} />
 
           {/* Pending Student Leave Requests (from assigned class) */}
-          <PendingApprovals initialItems={TEACHER_PENDING_LEAVES} headingLevel={headingLevel} />
+          <PendingApprovals initialItems={[]} headingLevel={headingLevel} />
         </div>
 
         <div className="space-y-6">
@@ -42,7 +43,7 @@ export function TeacherView({ headingLevel = 'h3' }: TeacherViewProps) {
           <QuickActions actions={TEACHER_QUICK_ACTIONS} headingLevel={headingLevel} />
 
           {/* Teacher Activity Feed */}
-          <ActivityFeed activities={SAMPLE_RECENT_ACTIVITIES.TEACHER} headingLevel={headingLevel} />
+          <ActivityFeed activities={[]} headingLevel={headingLevel} />
         </div>
       </div>
     </div>

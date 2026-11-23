@@ -181,3 +181,21 @@ The previous commit predates the forwarded-proto settings, so behind the TLS
 proxy it redirect-loops. **Rollback targets must include that fix.** The switch
 mechanism itself (tagged images, `up -d`, health gate) is verified; future
 pairwise rollbacks between TLS-era releases still need a rehearsal.
+
+## 10. Deployment update (2026-11-23)
+
+- `main` at `02d4506` is deployed (backend + frontend rebuilt, migrations up to date).
+- Registration verified end-to-end over HTTPS: OTP request → verify → register
+  (user and membership `PENDING`) → login blocked with `ACCOUNT_PENDING` →
+  Head Teacher approval → login `200`. Duplicate registration is rejected.
+- Seeded accounts use PIN **246810** (the seed command moved to a 6-digit PIN).
+- **MuthoSMS config defect found:** `MUTHOSMS_API_URL` still contained the
+  provider's sample placeholders (`tono=<...>`, `smsbody=<...>`, `ismask=<...>`,
+  `mask=<...>`). Those duplicate the parameters the adapter sends and would
+  break or misroute sends. The URL is now reduced to the endpoint plus `token`;
+  the adapter supplies `tono`, `smsbody` and `ismask`.
+- **SMTP:** the configured `EMAIL_HOST_USER` is a Brevo relay login, not a
+  mailbox, so a self-send test is not possible. Both providers therefore remain
+  in `console`/`mock` mode until a verified recipient exists.
+- The shipped `/` route redirects to `/dashboard` (the design-system galleries
+  are no longer served); unauthenticated users are sent to `/login`.

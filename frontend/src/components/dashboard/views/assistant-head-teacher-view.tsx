@@ -1,15 +1,14 @@
 'use client';
 
 import React from 'react';
+import { useLiveDashboardData, withLiveValue } from '@/lib/hooks/use-live-dashboard';
 import { MetricCard } from '../metric-card';
 import { AttendanceChart } from '../attendance-chart';
 import { QuickActions } from '../quick-actions';
 import { ActivityFeed } from '../activity-feed';
 import {
   ASSISTANT_HEAD_TEACHER_METRICS,
-  SCHOOL_ATTENDANCE_BREAKDOWN,
   ASSISTANT_HEAD_TEACHER_QUICK_ACTIONS,
-  SAMPLE_RECENT_ACTIVITIES,
 } from '@/fixtures/sample-dashboard';
 
 export interface AssistantHeadTeacherViewProps {
@@ -17,12 +16,13 @@ export interface AssistantHeadTeacherViewProps {
 }
 
 export function AssistantHeadTeacherView({ headingLevel = 'h3' }: AssistantHeadTeacherViewProps) {
+  const live = useLiveDashboardData();
   return (
     <div className="space-y-6">
       {/* 4 Summary Metric Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {ASSISTANT_HEAD_TEACHER_METRICS.map((metric) => (
-          <MetricCard key={metric.id} metric={metric} />
+          <MetricCard key={metric.id} metric={withLiveValue(metric, live)} />
         ))}
       </div>
 
@@ -30,7 +30,7 @@ export function AssistantHeadTeacherView({ headingLevel = 'h3' }: AssistantHeadT
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {/* Class-by-Class Attendance Monitor */}
-          <AttendanceChart items={SCHOOL_ATTENDANCE_BREAKDOWN} headingLevel={headingLevel} />
+          <AttendanceChart items={live.breakdown} headingLevel={headingLevel} />
         </div>
 
         <div className="space-y-6">
@@ -41,10 +41,7 @@ export function AssistantHeadTeacherView({ headingLevel = 'h3' }: AssistantHeadT
           />
 
           {/* Academic Activity Timeline */}
-          <ActivityFeed
-            activities={SAMPLE_RECENT_ACTIVITIES.ASSISTANT_HEAD_TEACHER}
-            headingLevel={headingLevel}
-          />
+          <ActivityFeed activities={[]} headingLevel={headingLevel} />
         </div>
       </div>
     </div>
