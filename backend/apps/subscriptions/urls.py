@@ -3,7 +3,9 @@
 from django.urls import path
 
 from .views import (
+    AvailablePlansView,
     CheckoutView,
+    EPSReturnView,
     InstitutionEntitlementsView,
     InstitutionListView,
     InstitutionPlanAssignmentsView,
@@ -38,11 +40,17 @@ urlpatterns = [
         name="subscription-entitlements",
     ),
     # Payments (DEC-04): provider-neutral checkout + verified callbacks
+    path("subscriptions/plans/", AvailablePlansView.as_view(), name="subscription-plans"),
     path("subscriptions/checkout/", CheckoutView.as_view(), name="subscription-checkout"),
     path(
         "subscriptions/payments/callback/",
         PaymentCallbackView.as_view(),
         name="subscription-payment-callback",
+    ),
+    path(
+        "subscriptions/payments/eps/return/",
+        EPSReturnView.as_view(),
+        name="subscription-payment-eps-return",
     ),
     path("subscriptions/payments/", PaymentHistoryView.as_view(), name="subscription-payments"),
 ]
