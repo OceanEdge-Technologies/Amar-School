@@ -7,7 +7,7 @@ Derived from:
 
 from __future__ import annotations
 
-import uuid
+import secrets
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Prefetch, Q
@@ -371,7 +371,8 @@ class CheckoutView(APIView):
                 {"detail": "This plan is not available for this institution type."}, status=400
             )
 
-        reference = f"PAY-{uuid.uuid4().hex[:20].upper()}"
+        # EPS requires a unique numeric merchantTransactionId (>= 10 digits).
+        reference = f"{int(timezone.now().timestamp() * 1000)}{secrets.randbelow(10000):04d}"
         transaction = PaymentTransaction.objects.create(
             institution=institution,
             plan=plan,
@@ -382,11 +383,23 @@ class CheckoutView(APIView):
             created_by=request.user,
         )
 
+        phone = "".join(ch for ch in (institution.contact_phone or "") if ch.isdigit())
+        if phone.startswith("88"):
+            phone = phone[2:]
+        metadata = {
+            "customer_order_id": reference,
+            "customer_name": institution.name,
+            "customer_email": institution.contact_email or getattr(request.user, "email", "") or "",
+            "customer_phone": phone or "01700000000",
+            "customer_address": institution.address or "Dhaka",
+            "product_name": f"{plan.name} subscription",
+        }
         try:
             session = get_payment_gateway().create_checkout(
                 reference=reference,
                 amount=transaction.amount,
                 currency=transaction.currency_code,
+                metadata=metadata,
             )
         except PaymentGatewayError:
             transaction.status = PaymentStatus.FAILED
@@ -486,3 +499,87 @@ class PaymentHistoryView(APIView):
 
         rows = PaymentTransaction.objects.filter(institution=institution).select_related("plan")
         return Response(PaymentTransactionSerializer(rows, many=True).data)
+
+
+class EPSReturnView(APIView):
+    """Browser return from EPS; always re-verified server-to-server."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, *args, **kwargs):
+        from django.conf import settings as django_settings
+        from django.db import transaction as db_transaction
+        from django.http import HttpResponseRedirect
+
+        from .models import PaymentTransaction
+        from .payments import PaymentGatewayError, get_payment_gateway
+        from .services import SubscriptionService
+
+        if (getattr(django_settings, "PAYMENT_GATEWAY", "") or "mock").lower() != "eps":
+            return Response({"detail": "EPS gateway is not enabled."}, status=404)
+
+        reference = (
+            request.query_params.get("merchantTransactionId")
+            or request.query_params.get("MerchantTransactionId")
+            or ""
+        ).strip()
+        app_base = (getattr(django_settings, "APP_BASE_URL", "") or "http://localhost:3000").rstrip(
+            "/"
+        )
+        if not reference:
+            return HttpResponseRedirect(f"{app_base}/settings?payment=failed")
+
+        try:
+            event = get_payment_gateway().verify_transaction(reference)
+        except PaymentGatewayError:
+            return HttpResponseRedirect(f"{app_base}/settings?payment=pending")
+
+        with db_transaction.atomic():
+            txn = (
+                PaymentTransaction.objects.select_for_update()
+                .filter(provider_reference=reference)
+                .first()
+            )
+            if txn is None:
+                return HttpResponseRedirect(f"{app_base}/settings?payment=failed")
+            if txn.status == PaymentStatus.PAID:
+                return HttpResponseRedirect(f"{app_base}/settings?payment=success")
+            if event.amount != txn.amount or event.currency != txn.currency_code:
+                return HttpResponseRedirect(f"{app_base}/settings?payment=failed")
+
+            txn.callback_payload = event.raw
+            if event.status == PaymentStatus.PAID:
+                txn.status = PaymentStatus.PAID
+                txn.paid_at = timezone.now()
+                txn.save(update_fields=["status", "paid_at", "callback_payload", "updated_at"])
+                SubscriptionService.assign_plan(
+                    institution=txn.institution,
+                    plan=txn.plan,
+                    actor_user=txn.created_by,
+                    note=f"Verified EPS payment {txn.provider_reference}",
+                )
+                return HttpResponseRedirect(f"{app_base}/settings?payment=success")
+
+            txn.status = event.status
+            txn.save(update_fields=["status", "callback_payload", "updated_at"])
+            return HttpResponseRedirect(f"{app_base}/settings?payment={event.status.lower()}")
+
+
+class AvailablePlansView(APIView):
+    """Active plans for the caller's institution type."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        from .serializers import AvailablePlanSerializer
+
+        institution = _resolve_institution(request)
+        if institution is None:
+            return Response({"detail": "Institution context required."}, status=400)
+        if get_active_membership(request.user, institution) is None:
+            return Response({"detail": "Institution access required."}, status=403)
+        plans = Plan.objects.filter(
+            is_active=True, institution_type=institution.institution_type
+        ).order_by("price_amount")
+        return Response(AvailablePlanSerializer(plans, many=True).data)

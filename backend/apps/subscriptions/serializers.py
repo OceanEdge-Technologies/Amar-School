@@ -184,3 +184,20 @@ class PaymentTransactionSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = fields
+
+
+class AvailablePlanSerializer(serializers.ModelSerializer):
+    class Meta:
+        from .models import Plan
+
+        model = Plan
+        fields = [
+            "id",
+            "code",
+            "name",
+            "price_amount",
+            "currency_code",
+            "student_limit",
+            "unlimited_students",
+        ]
+        read_only_fields = fields

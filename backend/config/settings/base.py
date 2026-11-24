@@ -365,3 +365,14 @@ PAYMENT_WEBHOOK_SECRET = env("PAYMENT_WEBHOOK_SECRET", default="")
 PAYMENT_CHECKOUT_BASE_URL = env(
     "PAYMENT_CHECKOUT_BASE_URL", default="https://payments.local/checkout"
 )
+
+# EPS (Easy Payment System) merchant credentials — set PAYMENT_GATEWAY=eps to use.
+EPS_API_BASE = env("EPS_API_BASE", default="https://pgapi.eps.com.bd")
+EPS_MERCHANT_ID = env("EPS_MERCHANT_ID", default="")
+EPS_STORE_ID = env("EPS_STORE_ID", default="")
+EPS_HASH_KEY = env("EPS_HASH_KEY", default="")
+EPS_USERNAME = env("EPS_USERNAME", default="")
+EPS_PASSWORD = env("EPS_PASSWORD", default="")
+
+# Public application origin used for payment return redirects.
+APP_BASE_URL = env("APP_BASE_URL", default="http://localhost:3000")
