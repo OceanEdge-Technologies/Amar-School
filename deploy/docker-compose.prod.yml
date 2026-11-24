@@ -30,6 +30,13 @@ x-backend-common: &backend-common
     PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-mock}
     PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
     PAYMENT_CHECKOUT_BASE_URL: "${PAYMENT_CHECKOUT_BASE_URL:-https://payments.local/checkout}"
+    EPS_API_BASE: ${EPS_API_BASE:-https://pgapi.eps.com.bd}
+    EPS_MERCHANT_ID: ${EPS_MERCHANT_ID:-}
+    EPS_STORE_ID: ${EPS_STORE_ID:-}
+    EPS_HASH_KEY: ${EPS_HASH_KEY:-}
+    EPS_USERNAME: ${EPS_USERNAME:-}
+    EPS_PASSWORD: ${EPS_PASSWORD:-}
+    APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
     PYTHONUNBUFFERED: "1"
   depends_on:
     db:
@@ -118,6 +125,13 @@ services:
       PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-mock}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
       PAYMENT_CHECKOUT_BASE_URL: "${PAYMENT_CHECKOUT_BASE_URL:-https://payments.local/checkout}"
+      EPS_API_BASE: ${EPS_API_BASE:-https://pgapi.eps.com.bd}
+      EPS_MERCHANT_ID: ${EPS_MERCHANT_ID:-}
+      EPS_STORE_ID: ${EPS_STORE_ID:-}
+      EPS_HASH_KEY: ${EPS_HASH_KEY:-}
+      EPS_USERNAME: ${EPS_USERNAME:-}
+      EPS_PASSWORD: ${EPS_PASSWORD:-}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
     volumes:
       - static:/app/staticfiles
