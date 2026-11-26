@@ -20,6 +20,8 @@ function VerifyOTPContent() {
   const challengeId = searchParams?.get('challenge_id') || undefined;
   const institutionId = searchParams?.get('institution_id') || '';
   const institutionName = searchParams?.get('institution_name') || '';
+  const institutionType = searchParams?.get('institution_type') || '';
+  const mode = searchParams?.get('mode') || '';
   const role = searchParams?.get('role') || '';
 
   const [isLoading, setIsLoading] = React.useState(false);
@@ -66,6 +68,8 @@ function VerifyOTPContent() {
         });
         if (institutionId) params.set('institution_id', institutionId);
         if (institutionName) params.set('institution_name', institutionName);
+        if (institutionType) params.set('institution_type', institutionType);
+        if (mode) params.set('mode', mode);
         if (role) params.set('role', role);
         router.push(`/register?${params.toString()}`);
       } else if (purpose === 'PIN_RESET' || purpose === 'RESET_PIN') {

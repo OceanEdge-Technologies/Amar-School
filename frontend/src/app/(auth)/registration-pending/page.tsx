@@ -3,28 +3,65 @@
 import React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { RegistrationPending } from '@/components/auth/registration-pending';
+import { useSession } from '@/lib/session/session-context';
+import { useI18n } from '@/lib/i18n/context';
 
 function RegistrationPendingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user, sessionStatus, refreshSession } = useSession();
+  const { locale } = useI18n();
+  const isBn = locale === 'bn';
 
-  const phone = searchParams?.get('phone') || '01711000001';
-  const institution = searchParams?.get('institution');
-  const institutionNameFromQuery = searchParams?.get('institution_name');
+  const queryPhone = searchParams?.get('phone') || '';
+  const queryInstitutionName = searchParams?.get('institution_name') || '';
+  const isPendingSession = sessionStatus === 'PENDING_APPROVAL';
+  const hasNoMembership =
+    sessionStatus === 'NO_MEMBERSHIP' || searchParams?.get('state') === 'no-membership';
 
+  const phone = isPendingSession || hasNoMembership ? user.phone_number : queryPhone;
   const institutionName =
-    institutionNameFromQuery ||
-    (institution === 'inst-003'
-      ? 'উচ্চতর গণিত ও বিজ্ঞান কোচিং'
-      : institution === 'inst-002'
-        ? 'অগ্রণী একাডেমি'
-        : 'আদর্শ উচ্চ বিদ্যালয়');
+    isPendingSession || hasNoMembership ? user.institution_name : queryInstitutionName;
+
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [refreshMessage, setRefreshMessage] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (sessionStatus === 'AUTHENTICATED') {
+      router.replace('/dashboard');
+    }
+  }, [sessionStatus, router]);
+
+  const handleRefreshStatus = async () => {
+    setIsRefreshing(true);
+    setRefreshMessage(null);
+    const authenticated = await refreshSession();
+    if (authenticated) {
+      router.replace('/dashboard');
+    } else {
+      setRefreshMessage(
+        isBn
+          ? 'আপনার অনুরোধ এখনো অনুমোদনের অপেক্ষায় আছে।'
+          : 'Your request is still awaiting approval.',
+      );
+      setIsRefreshing(false);
+    }
+  };
 
   return (
     <RegistrationPending
       phone={phone}
       institutionName={institutionName}
       onBackToLogin={() => router.push('/login')}
+      onRefreshStatus={isPendingSession ? () => void handleRefreshStatus() : undefined}
+      isRefreshing={isRefreshing}
+      notice={
+        hasNoMembership
+          ? isBn
+            ? 'আপনার প্রতিষ্ঠানের সদস্যপদ সক্রিয় নয়। প্রতিষ্ঠানের প্রধানকে অনুমোদন বা নতুন অনুরোধ পাঠাতে বলুন।'
+            : 'Your institution membership is not active. Ask the institution head to approve or re-send your request.'
+          : refreshMessage || undefined
+      }
     />
   );
 }

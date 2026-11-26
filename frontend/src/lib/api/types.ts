@@ -101,6 +101,7 @@ export interface LoginResponse {
   expires_in: number;
   user: UserRecord;
   memberships: InstitutionMembershipRecord[];
+  pending_memberships?: InstitutionMembershipRecord[];
   active_membership?: InstitutionMembershipRecord | null;
 }
 
@@ -127,6 +128,7 @@ export interface LogoutResponse {
 export interface AuthMeResponse {
   user: UserRecord;
   memberships: InstitutionMembershipRecord[];
+  pending_memberships?: InstitutionMembershipRecord[];
 }
 
 export interface UserPermissionsResponse {
@@ -201,7 +203,10 @@ export interface RegisterRequest {
   name: string;
   pin: string;
   role?: string;
+  mode?: 'join' | 'create' | '';
   institution_code?: string;
+  institution_name?: string;
+  institution_type?: 'SCHOOL' | 'COACHING_CENTER';
   institution_id?: number | string;
   verification_token?: string;
   otp_code?: string;
@@ -232,6 +237,7 @@ export interface InstitutionMembershipRecord {
   institution_id?: number;
   institution_code?: string;
   institution_name?: string;
+  institution_type?: 'SCHOOL' | 'COACHING_CENTER';
   user?: number;
   user_id?: number;
   user_phone?: string;

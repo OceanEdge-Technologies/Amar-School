@@ -11,12 +11,17 @@ import { useI18n } from '@/lib/i18n/context';
 import { cn } from '@/lib/utils';
 import { Role } from '@/types/roles';
 
+export type RegistrationMode = 'create' | 'join';
+
 export interface RegistrationFormData {
   fullNameBn: string;
   fullNameEn: string;
   phone: string;
   role: Role;
+  mode: RegistrationMode;
   institutionId: string;
+  institutionName: string;
+  institutionType: 'SCHOOL' | 'COACHING_CENTER';
   pin: string;
   confirmPin: string;
 }
@@ -51,14 +56,7 @@ export function RegistrationForm({
   const { dict, locale } = useI18n();
   const isBn = locale === 'bn';
 
-  const resolvedInstitutionOptions =
-    institutionOptions && institutionOptions.length > 0
-      ? institutionOptions
-      : [
-          { value: '1', label: 'আদর্শ উচ্চ বিদ্যালয় (Adarsha High School)' },
-          { value: '2', label: 'অগ্রণী একাডেমি (Agrani Academy)' },
-          { value: '3', label: 'উচ্চতর গণিত ও বিজ্ঞান কোচিং (Coaching Center)' },
-        ];
+  const resolvedInstitutionOptions = institutionOptions ?? [];
 
   const [formData, setFormData] = React.useState<RegistrationFormData>(() => {
     const merged: RegistrationFormData = {
@@ -66,7 +64,10 @@ export function RegistrationForm({
       fullNameEn: '',
       phone: '',
       role: 'TEACHER',
+      mode: resolvedInstitutionOptions.length > 0 ? 'join' : 'create',
       institutionId: resolvedInstitutionOptions[0]?.value ?? '',
+      institutionName: '',
+      institutionType: 'SCHOOL',
       pin: '',
       confirmPin: '',
       ...initialValues,
@@ -79,6 +80,19 @@ export function RegistrationForm({
         merged.role,
       )
     ) {
+      merged.role = 'TEACHER';
+    }
+    if (merged.mode !== 'create' && merged.mode !== 'join') {
+      merged.mode = resolvedInstitutionOptions.length > 0 ? 'join' : 'create';
+    }
+    if (merged.institutionType !== 'COACHING_CENTER') {
+      merged.institutionType = 'SCHOOL';
+    }
+    merged.institutionName = merged.institutionName || '';
+    if (merged.mode === 'create') {
+      merged.role =
+        merged.institutionType === 'COACHING_CENTER' ? 'COACHING_DIRECTOR' : 'HEAD_TEACHER';
+    } else if (merged.role === 'HEAD_TEACHER' || merged.role === 'COACHING_DIRECTOR') {
       merged.role = 'TEACHER';
     }
     if (!merged.institutionId) {
@@ -128,7 +142,13 @@ export function RegistrationForm({
         : 'PIN cannot be sequential (e.g. 123456). Choose a different PIN.';
     }
 
-    if (!formData.institutionId) {
+    if (formData.mode === 'create') {
+      if (formData.institutionName.trim().length < 2) {
+        newErrors.institutionName = isBn
+          ? 'প্রতিষ্ঠানের নাম লিখুন'
+          : 'Please enter the institution name';
+      }
+    } else if (!formData.institutionId) {
       newErrors.institutionId = isBn ? 'প্রতিষ্ঠান নির্বাচন করুন' : 'Please select an institution';
     }
 
@@ -228,43 +248,183 @@ export function RegistrationForm({
         />
       </div>
 
-      {/* Institution Selection */}
-      <div>
-        <Select
-          id="reg-institution"
-          label={dict.auth.institutionLabel}
-          value={formData.institutionId}
-          onChange={(e) => {
-            setFormData({ ...formData, institutionId: e.target.value });
-            if (errors.institutionId) setErrors({ ...errors, institutionId: undefined });
-          }}
-          options={resolvedInstitutionOptions}
-          error={errors.institutionId}
-          disabled={isLoading}
-          required
-        />
+      {/* Onboarding path: create a new institution or join an existing one */}
+      <div className="space-y-2">
+        <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+          {isBn ? 'আপনি কী করতে চান?' : 'How do you want to start?'}
+        </span>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => {
+              setFormData({
+                ...formData,
+                mode: 'create',
+                role:
+                  formData.institutionType === 'COACHING_CENTER'
+                    ? 'COACHING_DIRECTOR'
+                    : 'HEAD_TEACHER',
+              });
+              setErrors({});
+            }}
+            className={cn(
+              'flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition',
+              formData.mode === 'create'
+                ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500 dark:border-emerald-500 dark:bg-emerald-950/40'
+                : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900',
+            )}
+          >
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <Building className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              {isBn ? 'নতুন প্রতিষ্ঠান তৈরি' : 'Create institution'}
+            </span>
+            <span className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+              {isBn
+                ? 'স্কুল বা কোচিং সেন্টার খুলুন — আপনি প্রধান শিক্ষক/পরিচালক হবেন।'
+                : 'Open a school or coaching center. You become its Head Teacher / Director.'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isLoading || resolvedInstitutionOptions.length === 0}
+            onClick={() => {
+              setFormData({
+                ...formData,
+                mode: 'join',
+                role:
+                  formData.role === 'HEAD_TEACHER' || formData.role === 'COACHING_DIRECTOR'
+                    ? 'TEACHER'
+                    : formData.role,
+              });
+              setErrors({});
+            }}
+            className={cn(
+              'flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50',
+              formData.mode === 'join'
+                ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500 dark:border-emerald-500 dark:bg-emerald-950/40'
+                : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900',
+            )}
+          >
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <User className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              {isBn ? 'বিদ্যমান প্রতিষ্ঠানে যোগ দিন' : 'Join an institution'}
+            </span>
+            <span className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+              {isBn
+                ? 'শিক্ষক, স্টাফ বা শিক্ষার্থী হিসেবে অনুমোদনের অনুরোধ পাঠান।'
+                : 'Send an approval request as a teacher, staff member or student.'}
+            </span>
+          </button>
+        </div>
+        {resolvedInstitutionOptions.length === 0 && (
+          <p className="text-[11px] text-amber-700 dark:text-amber-400">
+            {isBn
+              ? 'এখনো কোনো প্রতিষ্ঠান নেই। প্রথম প্রতিষ্ঠানটি আপনি তৈরি করতে পারেন।'
+              : 'No institutions exist yet. You can create the first one.'}
+          </p>
+        )}
       </div>
 
-      {/* Role Selection */}
-      <div>
-        <Select
-          id="reg-role"
-          label={dict.auth.roleLabel}
-          value={formData.role}
-          onChange={(e) => setFormData({ ...formData, role: e.target.value as Role })}
-          options={[
-            { value: 'TEACHER', label: `${dict.roles.TEACHER} (Teacher)` },
-            { value: 'AUTHORIZED_STAFF', label: `${dict.roles.AUTHORIZED_STAFF} (Staff)` },
-            { value: 'STUDENT', label: `${dict.roles.STUDENT} (Student)` },
-            { value: 'HEAD_TEACHER', label: `${dict.roles.HEAD_TEACHER} (Head Teacher)` },
-            {
-              value: 'COACHING_DIRECTOR',
-              label: `${dict.roles.COACHING_DIRECTOR} (Coaching Director)`,
-            },
-          ]}
-          disabled={isLoading}
-        />
-      </div>
+      {formData.mode === 'create' ? (
+        <>
+          <div>
+            <Input
+              id="reg-institution-name"
+              label={isBn ? 'প্রতিষ্ঠানের নাম' : 'Institution name'}
+              placeholder={isBn ? 'যেমন: সূর্যোদয় মডেল স্কুল' : 'e.g. Sunrise Model School'}
+              value={formData.institutionName}
+              onChange={(e) => {
+                setFormData({ ...formData, institutionName: e.target.value });
+                if (errors.institutionName) setErrors({ ...errors, institutionName: undefined });
+              }}
+              leftIcon={<Building className="h-4 w-4 text-slate-400" aria-hidden="true" />}
+              error={errors.institutionName}
+              disabled={isLoading}
+              required
+            />
+          </div>
+
+          <div>
+            <Select
+              id="reg-institution-type"
+              label={isBn ? 'প্রতিষ্ঠানের ধরন' : 'Institution type'}
+              value={formData.institutionType}
+              onChange={(e) => {
+                const nextType = e.target.value as 'SCHOOL' | 'COACHING_CENTER';
+                setFormData({
+                  ...formData,
+                  institutionType: nextType,
+                  role: nextType === 'COACHING_CENTER' ? 'COACHING_DIRECTOR' : 'HEAD_TEACHER',
+                });
+              }}
+              options={[
+                { value: 'SCHOOL', label: isBn ? 'স্কুল' : 'School' },
+                { value: 'COACHING_CENTER', label: isBn ? 'কোচিং সেন্টার' : 'Coaching center' },
+              ]}
+              disabled={isLoading}
+            />
+          </div>
+
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              {formData.role === 'COACHING_DIRECTOR'
+                ? isBn
+                  ? 'আপনি পরিচালক হিসেবে সক্রিয় হবেন'
+                  : 'You will be the Coaching Director'
+                : isBn
+                  ? 'আপনি প্রধান শিক্ষক হিসেবে সক্রিয় হবেন'
+                  : 'You will be the Head Teacher'}
+            </span>
+            <p className="mt-1 text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+              {isBn
+                ? 'তৈরির পরই ড্যাশবোর্ড ব্যবহার করতে পারবেন। শিক্ষক/শিক্ষার্থীরা যোগ দেওয়ার অনুরোধ পাঠাবে।'
+                : 'Your dashboard is available immediately. Teachers and students can request to join.'}
+            </p>
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            <Select
+              id="reg-institution"
+              label={dict.auth.institutionLabel}
+              value={formData.institutionId}
+              onChange={(e) => {
+                setFormData({ ...formData, institutionId: e.target.value });
+                if (errors.institutionId) setErrors({ ...errors, institutionId: undefined });
+              }}
+              options={resolvedInstitutionOptions}
+              error={errors.institutionId}
+              disabled={isLoading}
+              required
+            />
+          </div>
+
+          <div>
+            <Select
+              id="reg-role"
+              label={dict.auth.roleLabel}
+              value={formData.role}
+              onChange={(e) => setFormData({ ...formData, role: e.target.value as Role })}
+              options={[
+                { value: 'TEACHER', label: `${dict.roles.TEACHER} (Teacher)` },
+                { value: 'AUTHORIZED_STAFF', label: `${dict.roles.AUTHORIZED_STAFF} (Staff)` },
+                { value: 'STUDENT', label: `${dict.roles.STUDENT} (Student)` },
+              ]}
+              disabled={isLoading}
+            />
+          </div>
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+            {isBn
+              ? 'অনুরোধ পাঠানোর পর প্রতিষ্ঠানের প্রধান শিক্ষক অনুমোদন করলে সব ফিচার চালু হবে।'
+              : 'After you send the request, the institution head must approve it before full features unlock.'}
+          </div>
+        </>
+      )}
 
       {/* 6-Digit PIN */}
       <div>

@@ -11,12 +11,13 @@ from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.notifications import get_sms_provider
 from apps.institutions.cache import build_tenant_cache_key
 from apps.institutions.context import tenant_context
-from apps.institutions.models import Institution
+from apps.institutions.models import Institution, InstitutionType
 
 from .events import (
     log_account_locked,
@@ -533,6 +534,27 @@ def consume_verification_token(
     return challenge
 
 
+def _institution_code_for(name: str, institution_type: str) -> str:
+    """Generate a unique, URL-safe institution code from a display name."""
+    base = slugify(name)[:40].strip("-")
+    if not base:
+        base = "school" if institution_type == InstitutionType.SCHOOL else "coaching"
+
+    candidate = base
+    suffix = 2
+    while Institution.objects.filter(code=candidate).exists():
+        tail = f"-{suffix}"
+        candidate = f"{base[: 50 - len(tail)]}{tail}"
+        suffix += 1
+    return candidate
+
+
+def _leadership_role_for(institution_type: str) -> str:
+    if institution_type == InstitutionType.COACHING_CENTER:
+        return UserRole.COACHING_DIRECTOR
+    return UserRole.HEAD_TEACHER
+
+
 @transaction.atomic
 def register_user_with_otp(
     phone_number: str,
@@ -544,13 +566,21 @@ def register_user_with_otp(
     institution_id: int | None = None,
     role: str = UserRole.STUDENT,
     actor: Any | None = None,
+    mode: str = "",
+    institution_name: str = "",
+    institution_type: str = InstitutionType.SCHOOL,
+    institution_code: str = "",
 ) -> tuple[User, InstitutionMembership | None]:
-    """Register a new user after verifying OTP (AUTH-002, DEC-07).
+    """Register a verified user and either create or request an institution.
 
-    If institution_id is supplied, establishes a pending membership requiring
-    institution administrator approval before activation (DEC-07).
+    ``mode="create"`` creates a new institution and makes the registrant its
+    active Head Teacher (school) or Coaching Director (coaching center).
+    ``mode="join"`` creates a PENDING membership that requires approval by the
+    institution's existing leadership. The global account remains active so the
+    applicant can sign in to a limited "awaiting approval" screen.
     """
     normalized_phone = normalize_phone_number(phone_number)
+    is_create = mode == "create"
 
     # 1. Verify credentials and consume OTP
     if verification_token:
@@ -581,18 +611,61 @@ def register_user_with_otp(
     if User.objects.filter(phone_number=normalized_phone).exists():
         raise ValidationError(_("An account with this phone number already exists."))
 
-    # 3. Create user account
-    user_status = UserStatus.PENDING if institution_id else UserStatus.ACTIVE
+    if is_create:
+        if institution_type not in InstitutionType.values:
+            raise ValidationError({"institution_type": _("Unsupported institution type.")})
+        if not institution_name.strip():
+            raise ValidationError({"institution_name": _("Institution name is required.")})
+        expected_role = _leadership_role_for(institution_type)
+        if role in LEADERSHIP_MEMBERSHIP_ROLES and role != expected_role:
+            raise ValidationError(
+                {
+                    "role": _(
+                        "The creator of a new institution must register as its "
+                        "Head Teacher or Coaching Director."
+                    )
+                }
+            )
+        role = expected_role
+
+    # 3. Create the global account. OTP verification makes the account usable;
+    # tenant access is still governed by membership status.
     user = User(
         phone_number=normalized_phone,
         name=name.strip(),
-        status=user_status,
-        is_active=(user_status == UserStatus.ACTIVE),
+        status=UserStatus.ACTIVE,
+        is_active=True,
     )
     user.set_pin(pin)
     user.save()
     log_user_registered(user, actor=actor)
 
+    # 4a. Self-service institution creation: creator becomes active leadership.
+    if is_create:
+        requested_code = slugify(institution_code) if institution_code else ""
+        if requested_code and Institution.objects.filter(code=requested_code).exists():
+            raise ValidationError(
+                {"institution_code": _("An institution with this code already exists.")}
+            )
+
+        institution = Institution.objects.create(
+            name=institution_name.strip(),
+            code=requested_code or _institution_code_for(institution_name, institution_type),
+            institution_type=institution_type,
+            contact_phone=normalized_phone,
+            created_by=user,
+        )
+        membership = add_institution_membership(
+            user=user,
+            institution=institution,
+            role=role,
+            status=MembershipStatus.ACTIVE,
+            is_primary=True,
+            actor=None,
+        )
+        return user, membership
+
+    # 4b. Join request: membership stays pending until leadership approves it.
     membership = None
     if institution_id:
         try:
@@ -601,6 +674,16 @@ def register_user_with_otp(
             raise ValidationError(
                 _(f"Institution with ID {institution_id} does not exist.")
             ) from None
+
+        if role not in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT):
+            raise ValidationError(
+                {
+                    "role": _(
+                        "Only teachers, staff and students may request to join an "
+                        "existing institution."
+                    )
+                }
+            )
 
         membership = add_institution_membership(
             user=user,
@@ -694,8 +777,15 @@ def check_can_manage_memberships(actor: Any, institution: Institution) -> None:
 def approve_institution_membership(
     membership_id: int,
     actor: Any,
+    student_data: dict[str, Any] | None = None,
 ) -> InstitutionMembership:
-    """Approve a pending institution membership (DEC-07)."""
+    """Approve a pending institution membership (DEC-07).
+
+    Approval also provisions the role profile:
+    - TEACHER gets a TeacherProfile so the head can assign subjects immediately.
+    - STUDENT optionally gets a StudentProfile + enrollment when the approver
+      supplies the class/year/guardian details collected in the approval form.
+    """
     try:
         membership = InstitutionMembership.all_objects.select_related("institution", "user").get(
             id=membership_id
@@ -713,11 +803,47 @@ def approve_institution_membership(
     membership.status = MembershipStatus.ACTIVE
     membership.save(update_fields=["status", "updated_at"])
 
-    # If user was PENDING, activate user as well
+    # If user was PENDING, activate user as well (legacy registrations).
     if membership.user.status == UserStatus.PENDING:
         membership.user.status = UserStatus.ACTIVE
         membership.user.is_active = True
         membership.user.save(update_fields=["status", "is_active", "updated_at"])
+
+    if membership.role == UserRole.TEACHER:
+        from apps.teachers.models import TeacherProfile
+
+        TeacherProfile.objects.get_or_create(
+            institution=membership.institution,
+            membership=membership,
+            defaults={
+                "name_bn": membership.user.name or membership.user.phone_number,
+                "name_en": membership.user.name or membership.user.phone_number,
+                "designation": "Teacher",
+            },
+        )
+
+    if membership.role == UserRole.STUDENT and student_data:
+        from apps.students.services import StudentService
+
+        actor_membership = InstitutionMembership.all_objects.filter(
+            user=actor,
+            institution=membership.institution,
+            status=MembershipStatus.ACTIVE,
+        ).first()
+        StudentService.create_student(
+            institution=membership.institution,
+            student_id=student_data["student_id"],
+            name_bn=membership.user.name or membership.user.phone_number,
+            name_en=membership.user.name or membership.user.phone_number,
+            user=membership.user,
+            class_grade_id=student_data.get("class_grade_id"),
+            academic_year_id=student_data.get("academic_year_id"),
+            roll_number=student_data.get("roll_number", ""),
+            guardian_name=student_data.get("guardian_name", ""),
+            guardian_phone=student_data.get("guardian_phone", ""),
+            actor_user=actor,
+            actor_membership=actor_membership,
+        )
 
     log_membership_approved(membership, actor=actor)
     return membership
@@ -845,7 +971,8 @@ def login_user(
 
     log_login_success(user, ip_address=ip_address, user_agent=user_agent)
 
-    # 7. Collect active memberships for multi-school context
+    # 7. Collect active memberships for multi-school context, plus pending
+    # requests so the client can show a limited "awaiting approval" session.
     memberships = (
         InstitutionMembership.all_objects.filter(
             user=user,
@@ -853,6 +980,14 @@ def login_user(
         )
         .select_related("institution")
         .order_by("-is_primary", "institution__name")
+    )
+    pending_memberships = (
+        InstitutionMembership.all_objects.filter(
+            user=user,
+            status=MembershipStatus.PENDING,
+        )
+        .select_related("institution")
+        .order_by("institution__name")
     )
 
     return {
@@ -862,6 +997,7 @@ def login_user(
         "expires_in": getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900),
         "user": user,
         "memberships": memberships,
+        "pending_memberships": pending_memberships,
         "session_id": str(session.id),
     }
 

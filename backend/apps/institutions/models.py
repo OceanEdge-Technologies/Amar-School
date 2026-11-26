@@ -49,6 +49,14 @@ class Institution(models.Model):
         blank=True,
         help_text=_("Institution-level configuration (e.g. attendance periods, calendar)."),
     )
+    created_by = models.ForeignKey(
+        "users.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_institutions",
+        help_text=_("User who created this institution through self-service onboarding."),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

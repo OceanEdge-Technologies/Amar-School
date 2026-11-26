@@ -209,7 +209,12 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
   describe('RegistrationForm', () => {
     it('validates required names, phone, and matching PINs', () => {
       const handleSubmit = vi.fn();
-      renderWithI18n(<RegistrationForm onSubmit={handleSubmit} />);
+      renderWithI18n(
+        <RegistrationForm
+          onSubmit={handleSubmit}
+          institutionOptions={[{ value: '1', label: 'Adarsha High School' }]}
+        />,
+      );
 
       const submitBtn = screen.getByRole('button', { name: /আবেদন জমা দিন/i });
       fireEvent.click(submitBtn);
@@ -222,7 +227,12 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
 
     it('flags mismatched PIN and confirm PIN', () => {
       const handleSubmit = vi.fn();
-      renderWithI18n(<RegistrationForm onSubmit={handleSubmit} />);
+      renderWithI18n(
+        <RegistrationForm
+          onSubmit={handleSubmit}
+          institutionOptions={[{ value: '1', label: 'Adarsha High School' }]}
+        />,
+      );
 
       fireEvent.change(screen.getByLabelText(/পূর্ণ নাম \(বাংলায়\)/i), {
         target: { value: 'সাকিব হাসান' },
@@ -249,7 +259,12 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
 
     it('submits successfully with valid data', () => {
       const handleSubmit = vi.fn();
-      renderWithI18n(<RegistrationForm onSubmit={handleSubmit} />);
+      renderWithI18n(
+        <RegistrationForm
+          onSubmit={handleSubmit}
+          institutionOptions={[{ value: '1', label: 'Adarsha High School' }]}
+        />,
+      );
 
       fireEvent.change(screen.getByLabelText(/পূর্ণ নাম \(বাংলায়\)/i), {
         target: { value: 'সাকিব হাসান' },
