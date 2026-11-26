@@ -9,7 +9,7 @@ import { useI18n } from '@/lib/i18n/context';
 function RegistrationPendingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, sessionStatus, refreshSession } = useSession();
+  const { user, sessionStatus, refreshSession, logout } = useSession();
   const { locale } = useI18n();
   const isBn = locale === 'bn';
 
@@ -52,7 +52,13 @@ function RegistrationPendingContent() {
     <RegistrationPending
       phone={phone}
       institutionName={institutionName}
-      onBackToLogin={() => router.push('/login')}
+      onBackToLogin={() => {
+        if (isPendingSession || hasNoMembership) {
+          void logout();
+        } else {
+          router.push('/login');
+        }
+      }}
       onRefreshStatus={isPendingSession ? () => void handleRefreshStatus() : undefined}
       isRefreshing={isRefreshing}
       notice={
