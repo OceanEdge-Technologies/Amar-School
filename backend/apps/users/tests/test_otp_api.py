@@ -102,7 +102,7 @@ class OTPAndRegistrationAPITests(APITestCase):
         )
         self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED)
         self.assertEqual(reg_resp.data["user"]["phone_number"], self.normalized_phone)
-        self.assertEqual(reg_resp.data["user"]["status"], UserStatus.PENDING)
+        self.assertEqual(reg_resp.data["user"]["status"], UserStatus.ACTIVE)
         self.assertEqual(reg_resp.data["membership"]["status"], MembershipStatus.PENDING)
 
     def test_api_otp_verify_with_invalid_code(self):

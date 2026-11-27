@@ -19,13 +19,20 @@ function LoginContent() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   const isExpired = searchParams?.get('expired') === 'true';
+  const isRegistered = searchParams?.get('registered') === '1';
+  const registeredInstitution = searchParams?.get('institution') || '';
   const expiredNotice = isExpired
     ? isBn
       ? 'আপনার সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।'
       : 'Your session has expired. Please log in again.'
     : null;
+  const registeredNotice = isRegistered
+    ? isBn
+      ? `${registeredInstitution ? `${registeredInstitution} ` : ''}তৈরি হয়েছে। এখন আপনার পিন দিয়ে লগইন করুন।`
+      : `${registeredInstitution ? `${registeredInstitution} ` : ''}is ready. Sign in with your PIN to open the dashboard.`
+    : null;
 
-  const displayError = errorMessage ?? expiredNotice;
+  const displayError = errorMessage ?? expiredNotice ?? registeredNotice;
 
   const handleLoginSubmit = async (data: { phone: string; pin: string }) => {
     setIsLoading(true);
@@ -33,8 +40,22 @@ function LoginContent() {
 
     try {
       const res = await login(data.phone, data.pin);
-      if (res.user.status === 'PENDING' || res.user.status === 'PENDING_APPROVAL') {
+      const hasActiveMembership = (res.memberships || []).some(
+        (membership) => membership.status === 'ACTIVE',
+      );
+      if (
+        res.user.status === 'PENDING' ||
+        res.user.status === 'PENDING_APPROVAL' ||
+        (!hasActiveMembership && (res.pending_memberships || []).length > 0)
+      ) {
         router.push(`/registration-pending?phone=${encodeURIComponent(data.phone)}`);
+        return;
+      }
+
+      if (!hasActiveMembership) {
+        router.push(
+          `/registration-pending?phone=${encodeURIComponent(data.phone)}&state=no-membership`,
+        );
         return;
       }
       const primaryRole =
@@ -66,6 +87,7 @@ function LoginContent() {
 
       <LoginForm
         onSubmit={handleLoginSubmit}
+        defaultPhone={searchParams?.get('phone') || ''}
         isLoading={isLoading}
         errorMessage={displayError}
         onClearError={() => setErrorMessage(null)}

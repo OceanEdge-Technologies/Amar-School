@@ -128,8 +128,8 @@ class RegistrationApprovalGateTests(TestCase):
         )
 
         self.assertIsNotNone(user)
-        self.assertEqual(user.status, UserStatus.PENDING)
-        self.assertFalse(user.is_active)
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertTrue(user.is_active)
         self.assertTrue(user.check_pin("1357"))
 
         self.assertIsNotNone(membership)
@@ -151,7 +151,7 @@ class RegistrationApprovalGateTests(TestCase):
             role=UserRole.TEACHER,
         )
 
-        self.assertEqual(user.status, UserStatus.PENDING)
+        self.assertEqual(user.status, UserStatus.ACTIVE)
         self.assertEqual(membership.status, MembershipStatus.PENDING)
         self.assertEqual(membership.institution_id, self.coaching.id)
 
@@ -170,7 +170,7 @@ class RegistrationApprovalGateTests(TestCase):
         )
 
         self.assertEqual(membership.status, MembershipStatus.PENDING)
-        self.assertEqual(user.status, UserStatus.PENDING)
+        self.assertEqual(user.status, UserStatus.ACTIVE)
 
         approved = approve_institution_membership(membership.id, actor=self.head_teacher)
         self.assertEqual(approved.status, MembershipStatus.ACTIVE)
@@ -337,3 +337,349 @@ class RegistrationApprovalGateTests(TestCase):
 
         self.assertTrue(updated_user.check_pin("9998"))
         self.assertFalse(updated_user.check_pin("1111"))
+
+    # ------------------------------------------------------------------
+    # Self-service institution onboarding (no platform-admin bootstrap)
+    # ------------------------------------------------------------------
+
+    def _verified_token(self, phone: str) -> str:
+        _, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
+        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
+        return token
+
+    def test_create_institution_registration_makes_creator_active_head(self):
+        """A verified user can create a school and becomes its active Head Teacher."""
+        phone = "01740000101"
+        token = self._verified_token(phone)
+
+        user, membership = register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="New Head Teacher",
+            verification_token=token,
+            mode="create",
+            institution_name="Sunrise Model School",
+            institution_type=InstitutionType.SCHOOL,
+            role=UserRole.HEAD_TEACHER,
+        )
+
+        user.refresh_from_db()
+        membership.refresh_from_db()
+        institution = Institution.objects.get(code="sunrise-model-school")
+
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertTrue(user.is_active)
+        self.assertEqual(membership.role, UserRole.HEAD_TEACHER)
+        self.assertEqual(membership.status, MembershipStatus.ACTIVE)
+        self.assertEqual(membership.institution_id, institution.id)
+        self.assertEqual(institution.created_by_id, user.id)
+        self.assertEqual(institution.contact_phone, "+8801740000101")
+
+    def test_create_coaching_institution_assigns_director_role(self):
+        """A new coaching center registration makes the creator its Director."""
+        phone = "01740000102"
+        token = self._verified_token(phone)
+
+        user, membership = register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="New Director",
+            verification_token=token,
+            mode="create",
+            institution_name="Apex Preparation Coaching",
+            institution_type=InstitutionType.COACHING_CENTER,
+        )
+
+        self.assertEqual(membership.role, UserRole.COACHING_DIRECTOR)
+        self.assertEqual(membership.status, MembershipStatus.ACTIVE)
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+
+    def test_join_request_cannot_claim_leadership_role(self):
+        """A join request must not create a pending Head Teacher membership."""
+        phone = "01740000103"
+        token = self._verified_token(phone)
+
+        with self.assertRaises(ValidationError):
+            register_user_with_otp(
+                phone_number=phone,
+                pin="1357",
+                name="Want To Be Head",
+                verification_token=token,
+                mode="join",
+                institution_id=self.school.id,
+                role=UserRole.HEAD_TEACHER,
+            )
+
+    def test_approving_teacher_creates_teacher_profile(self):
+        """Teacher approval provisions a TeacherProfile for the directory."""
+        from apps.teachers.models import TeacherProfile
+
+        phone = "01740000104"
+        token = self._verified_token(phone)
+        user, membership = register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="New Teacher",
+            verification_token=token,
+            mode="join",
+            institution_id=self.school.id,
+            role=UserRole.TEACHER,
+        )
+
+        approve_institution_membership(membership.id, actor=self.head_teacher)
+
+        profile = TeacherProfile.all_objects.get(
+            institution=self.school, membership_id=membership.id
+        )
+        self.assertEqual(profile.name_en, "New Teacher")
+        self.assertEqual(profile.membership.user_id, user.id)
+
+    def test_approving_student_with_setup_creates_profile_and_enrollment(self):
+        """Student approval can atomically create the profile and class enrollment."""
+        import datetime
+
+        from apps.academic.models import AcademicClass, AcademicYear, AcademicYearStatus, ClassType
+        from apps.institutions.context import tenant_context
+        from apps.students.models import StudentProfile
+
+        with tenant_context(self.school.id):
+            year = AcademicYear.objects.create(
+                institution=self.school,
+                name="2026",
+                code="AY-2026",
+                start_date=datetime.date(2026, 1, 1),
+                end_date=datetime.date(2026, 12, 31),
+                status=AcademicYearStatus.ACTIVE,
+                is_active=True,
+            )
+            class_grade = AcademicClass.objects.create(
+                institution=self.school,
+                academic_year=year,
+                name="Class 9",
+                code="CLS-9",
+                class_type=ClassType.CLASS_GRADE,
+                sort_order=9,
+            )
+
+        phone = "01740000105"
+        token = self._verified_token(phone)
+        user, membership = register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="New Student",
+            verification_token=token,
+            mode="join",
+            institution_id=self.school.id,
+            role=UserRole.STUDENT,
+        )
+
+        approve_institution_membership(
+            membership.id,
+            actor=self.head_teacher,
+            student_data={
+                "student_id": "ST-9001",
+                "academic_year_id": str(year.id),
+                "class_grade_id": str(class_grade.id),
+                "guardian_name": "Guardian",
+                "guardian_phone": "01740000106",
+            },
+        )
+
+        profile = StudentProfile.all_objects.get(institution=self.school, user=user)
+        self.assertEqual(profile.student_id, "ST-9001")
+        self.assertTrue(profile.enrollments.filter(class_grade=class_grade).exists())
+
+    def test_login_for_pending_membership_returns_limited_context(self):
+        """Pending applicants can sign in and receive their pending membership."""
+        phone = "01740000107"
+        token = self._verified_token(phone)
+        register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="Pending Teacher",
+            verification_token=token,
+            mode="join",
+            institution_id=self.school.id,
+            role=UserRole.TEACHER,
+        )
+
+        response = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": phone, "pin": "1357"},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["memberships"], [])
+        self.assertEqual(len(payload["pending_memberships"]), 1)
+        self.assertEqual(payload["pending_memberships"][0]["status"], MembershipStatus.PENDING)
+
+    def test_api_create_institution_registration(self):
+        """The public registration endpoint accepts create-mode onboarding."""
+        phone = "01740000108"
+        token = self._verified_token(phone)
+
+        response = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": phone,
+                "pin": "1357",
+                "name": "API Head",
+                "verification_token": token,
+                "mode": "create",
+                "institution_name": "API Public School",
+                "institution_type": "SCHOOL",
+                "role": "HEAD_TEACHER",
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["membership"]["status"], MembershipStatus.ACTIVE)
+        self.assertTrue(Institution.objects.filter(code="api-public-school").exists())
+
+    def test_api_student_approval_with_enrollment_payload(self):
+        """The approval endpoint accepts student setup and enrolls the student."""
+        import datetime
+
+        from apps.academic.models import AcademicClass, AcademicYear, AcademicYearStatus, ClassType
+        from apps.institutions.context import tenant_context
+        from apps.students.models import StudentProfile
+
+        with tenant_context(self.school.id):
+            year = AcademicYear.objects.create(
+                institution=self.school,
+                name="2027",
+                code="AY-2027",
+                start_date=datetime.date(2027, 1, 1),
+                end_date=datetime.date(2027, 12, 31),
+                status=AcademicYearStatus.ACTIVE,
+                is_active=True,
+            )
+            class_grade = AcademicClass.objects.create(
+                institution=self.school,
+                academic_year=year,
+                name="Class 10",
+                code="CLS-10",
+                class_type=ClassType.CLASS_GRADE,
+                sort_order=10,
+            )
+
+        phone = "01740000109"
+        token = self._verified_token(phone)
+        user, membership = register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="API Student",
+            verification_token=token,
+            mode="join",
+            institution_id=self.school.id,
+            role=UserRole.STUDENT,
+        )
+
+        login_response = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": self.head_teacher.phone_number, "pin": "1357"},
+            content_type="application/json",
+        )
+        access = login_response.json()["access_token"]
+
+        response = self.client.post(
+            f"/api/v1/institutions/{self.school.id}/memberships/{membership.id}/approve/",
+            {
+                "student": {
+                    "student_id": "ST-API-10",
+                    "academic_year_id": str(year.id),
+                    "class_grade_id": str(class_grade.id),
+                    "guardian_name": "API Guardian",
+                    "guardian_phone": "01740000110",
+                }
+            },
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {access}",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            StudentProfile.all_objects.filter(
+                institution=self.school, user=user, student_id="ST-API-10"
+            ).exists()
+        )
+
+    def test_end_to_end_self_serve_onboarding_and_limited_access(self):
+        """Create a school, join as teacher, verify limited access, then approve."""
+        from apps.teachers.models import TeacherProfile
+
+        phone = "01740000111"
+        token = self._verified_token(phone)
+        head, _ = register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="E2E Head",
+            verification_token=token,
+            mode="create",
+            institution_name="E2E Model School",
+            institution_type=InstitutionType.SCHOOL,
+        )
+        institution = Institution.objects.get(created_by=head)
+
+        teacher_phone = "01740000112"
+        teacher_token = self._verified_token(teacher_phone)
+        teacher, membership = register_user_with_otp(
+            phone_number=teacher_phone,
+            pin="2468",
+            name="E2E Teacher",
+            verification_token=teacher_token,
+            mode="join",
+            institution_id=institution.id,
+            role=UserRole.TEACHER,
+        )
+
+        pending_login = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": teacher_phone, "pin": "2468"},
+            content_type="application/json",
+        )
+        self.assertEqual(pending_login.status_code, 200)
+        pending_payload = pending_login.json()
+        self.assertEqual(pending_payload["memberships"], [])
+        self.assertEqual(len(pending_payload["pending_memberships"]), 1)
+
+        pending_access = self.client.get(
+            "/api/v1/students/",
+            HTTP_AUTHORIZATION=f"Bearer {pending_payload['access_token']}",
+            HTTP_X_INSTITUTION_ID=str(institution.id),
+        )
+        self.assertIn(pending_access.status_code, (401, 403, 404))
+
+        head_login = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": phone, "pin": "1357"},
+            content_type="application/json",
+        )
+        head_access = head_login.json()["access_token"]
+        approval = self.client.post(
+            f"/api/v1/institutions/{institution.id}/memberships/{membership.id}/approve/",
+            {},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {head_access}",
+        )
+        self.assertEqual(approval.status_code, 200)
+        self.assertTrue(
+            TeacherProfile.all_objects.filter(
+                institution=institution, membership_id=membership.id
+            ).exists()
+        )
+
+        active_login = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": teacher_phone, "pin": "2468"},
+            content_type="application/json",
+        )
+        active_payload = active_login.json()
+        self.assertEqual(active_payload["pending_memberships"], [])
+        self.assertEqual(len(active_payload["memberships"]), 1)
+        self.assertEqual(active_payload["memberships"][0]["status"], MembershipStatus.ACTIVE)
+        self.assertEqual(active_payload["memberships"][0]["institution_type"], "SCHOOL")
+        self.assertIsNotNone(teacher.id)

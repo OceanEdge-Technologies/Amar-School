@@ -437,6 +437,10 @@ class RegisterWithOTPView(APIView):
                 institution_id=vd.get("institution_id"),
                 role=vd.get("role"),
                 actor=getattr(request, "user", None),
+                mode=vd.get("mode", ""),
+                institution_name=vd.get("institution_name", ""),
+                institution_type=vd.get("institution_type", "SCHOOL"),
+                institution_code=vd.get("institution_code", ""),
             )
             data = {
                 "user": UserSerializer(user).data,
@@ -454,10 +458,13 @@ class ApproveMembershipView(BaseMembershipView):
 
     def post(self, request, institution_id, id):
         self.get_membership(request, id)
+        serializer = MembershipApprovalActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         try:
             membership = approve_institution_membership(
                 membership_id=id,
                 actor=request.user,
+                student_data=serializer.validated_data.get("student"),
             )
             return Response(
                 InstitutionMembershipSerializer(membership).data,
@@ -598,6 +605,9 @@ class LoginView(APIView):
             "memberships": InstitutionMembershipSerializer(
                 auth_data["memberships"], many=True
             ).data,
+            "pending_memberships": InstitutionMembershipSerializer(
+                auth_data.get("pending_memberships", []), many=True
+            ).data,
         }
         response = Response(resp_payload, status=status.HTTP_200_OK)
         _set_auth_cookies(
@@ -719,11 +729,22 @@ class MeView(APIView):
             .select_related("institution")
             .order_by("-is_primary", "institution__name")
         )
+        pending_memberships = (
+            InstitutionMembership.all_objects.filter(
+                user=user,
+                status=MembershipStatus.PENDING,
+            )
+            .select_related("institution")
+            .order_by("institution__name")
+        )
 
         return Response(
             {
                 "user": UserSerializer(user).data,
                 "memberships": InstitutionMembershipSerializer(memberships, many=True).data,
+                "pending_memberships": InstitutionMembershipSerializer(
+                    pending_memberships, many=True
+                ).data,
             },
             status=status.HTTP_200_OK,
         )

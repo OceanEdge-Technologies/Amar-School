@@ -3,11 +3,17 @@
 import React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
-import { InstitutionMembershipRecord } from '@/lib/api/types';
+import {
+  AcademicClassRecord,
+  AcademicYearRecord,
+  InstitutionMembershipRecord,
+} from '@/lib/api/types';
 import { isApiError } from '@/lib/api/errors';
 import { Check, Clock, RefreshCw, ShieldCheck, X } from 'lucide-react';
 
@@ -27,6 +33,17 @@ export function MembershipApprovals() {
   const [busyId, setBusyId] = React.useState<number | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [studentSetup, setStudentSetup] = React.useState<InstitutionMembershipRecord | null>(null);
+  const [years, setYears] = React.useState<AcademicYearRecord[]>([]);
+  const [classes, setClasses] = React.useState<AcademicClassRecord[]>([]);
+  const [setupLoading, setSetupLoading] = React.useState(false);
+  const [setupValues, setSetupValues] = React.useState({
+    studentId: '',
+    academicYearId: '',
+    classGradeId: '',
+    guardianName: '',
+    guardianPhone: '',
+  });
 
   const load = React.useCallback(async () => {
     if (!institutionId) {
@@ -61,22 +78,37 @@ export function MembershipApprovals() {
     };
   }, [load]);
 
-  const decide = async (membership: InstitutionMembershipRecord, approve: boolean) => {
+  const decide = async (
+    membership: InstitutionMembershipRecord,
+    approve: boolean,
+    studentPayload?: {
+      student_id: string;
+      academic_year_id: string;
+      class_grade_id: string;
+      roll_number?: string;
+      guardian_name?: string;
+      guardian_phone?: string;
+    },
+  ) => {
     if (!institutionId) return;
     setBusyId(membership.id);
     setError(null);
     setMessage(null);
 
     const approvedText = isBn
-      ? `${membership.user_name || membership.user_phone} অনুমোদিত হয়েছে। এখন তারা লগইন করতে পারবেন।`
-      : `${membership.user_name || membership.user_phone} approved. They can now log in.`;
+      ? `${membership.user_name || membership.user_phone} অনুমোদিত হয়েছে। এখন সব ফিচার চালু হয়েছে।`
+      : `${membership.user_name || membership.user_phone} approved. Full access is now active.`;
     const rejectedText = isBn
       ? `${membership.user_name || membership.user_phone} প্রত্যাখ্যাত হয়েছে।`
       : `${membership.user_name || membership.user_phone} rejected.`;
 
     try {
       if (approve) {
-        await academicService.approveMembership(institutionId, membership.id);
+        await academicService.approveMembership(
+          institutionId,
+          membership.id,
+          studentPayload ? { student: studentPayload } : {},
+        );
       } else {
         await academicService.rejectMembership(
           institutionId,
@@ -85,6 +117,7 @@ export function MembershipApprovals() {
         );
       }
       setItems((prev) => prev.filter((item) => item.id !== membership.id));
+      if (studentPayload) setStudentSetup(null);
       setMessage(approve ? approvedText : rejectedText);
     } catch (err) {
       setError(
@@ -97,6 +130,68 @@ export function MembershipApprovals() {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const openStudentSetup = async (membership: InstitutionMembershipRecord) => {
+    setStudentSetup(membership);
+    setError(null);
+    setMessage(null);
+    setSetupValues({
+      studentId: `ST-${membership.user || membership.id}`,
+      academicYearId: '',
+      classGradeId: '',
+      guardianName: '',
+      guardianPhone: '',
+    });
+    setSetupLoading(true);
+
+    try {
+      const [yearRecords, classRecords] = await Promise.all([
+        academicService.getAcademicYears(),
+        academicService.getClasses(),
+      ]);
+      setYears(yearRecords);
+      setClasses(classRecords);
+
+      const year = yearRecords.find((record) => record.is_active) || yearRecords[0];
+      const matchingClass =
+        classRecords.find((record) => String(record.academic_year) === String(year?.id)) ||
+        classRecords[0];
+      setSetupValues((prev) => ({
+        ...prev,
+        academicYearId: year?.id || '',
+        classGradeId: matchingClass?.id || '',
+      }));
+    } catch (err) {
+      setError(
+        isApiError(err)
+          ? err.getUserMessage(isBn ? 'bn' : 'en')
+          : isBn
+            ? 'শ্রেণি ও শিক্ষাবর্ষ লোড করা যায়নি।'
+            : 'Could not load classes and academic years.',
+      );
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
+  const submitStudentApproval = async () => {
+    if (!studentSetup) return;
+    if (!setupValues.studentId.trim() || !setupValues.academicYearId || !setupValues.classGradeId) {
+      setError(
+        isBn
+          ? 'শিক্ষার্থী আইডি, শিক্ষাবর্ষ ও শ্রেণি নির্বাচন করুন।'
+          : 'Student ID, academic year and class are required.',
+      );
+      return;
+    }
+    await decide(studentSetup, true, {
+      student_id: setupValues.studentId.trim(),
+      academic_year_id: setupValues.academicYearId,
+      class_grade_id: setupValues.classGradeId,
+      guardian_name: setupValues.guardianName.trim(),
+      guardian_phone: setupValues.guardianPhone.trim(),
+    });
   };
 
   return (
@@ -117,8 +212,8 @@ export function MembershipApprovals() {
           </CardTitle>
           <CardDescription className="mt-1">
             {isBn
-              ? 'নতুন নিবন্ধিত শিক্ষক/স্টাফ/শিক্ষার্থীর সদস্যপদ অনুমোদন করুন। অনুমোদনের পর তারা লগইন করতে পারবেন।'
-              : 'Approve newly registered teachers, staff and students. They can log in only after approval.'}
+              ? 'নতুন নিবন্ধিত শিক্ষক/স্টাফ/শিক্ষার্থীর সদস্যপদ অনুমোদন করুন। অনুমোদনের আগে তারা শুধু অপেক্ষমাণ স্ক্রিন দেখতে পারবেন।'
+              : 'Approve newly registered teachers, staff and students. They can sign in to a limited waiting screen until approved.'}
           </CardDescription>
         </div>
         <Button
@@ -195,11 +290,25 @@ export function MembershipApprovals() {
                     size="sm"
                     isLoading={busyId === membership.id}
                     disabled={busyId !== null && busyId !== membership.id}
-                    onClick={() => void decide(membership, true)}
+                    onClick={() => {
+                      if (membership.role === 'STUDENT') {
+                        void openStudentSetup(membership);
+                      } else {
+                        void decide(membership, true);
+                      }
+                    }}
                     className="bg-emerald-600 text-white hover:bg-emerald-700"
                   >
                     <Check className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{isBn ? 'অনুমোদন' : 'Approve'}</span>
+                    <span>
+                      {membership.role === 'STUDENT'
+                        ? isBn
+                          ? 'অনুমোদন ও ভর্তি'
+                          : 'Approve & enroll'
+                        : isBn
+                          ? 'অনুমোদন'
+                          : 'Approve'}
+                    </span>
                   </Button>
                   <Button
                     variant="outline"
@@ -215,6 +324,129 @@ export function MembershipApprovals() {
               </div>
             );
           })
+        )}
+
+        {studentSetup && (
+          <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {isBn ? 'শিক্ষার্থী ভর্তি সম্পন্ন করুন' : 'Complete student enrollment'}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  {studentSetup.user_name || studentSetup.user_phone}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setStudentSetup(null)}
+                aria-label={isBn ? 'বাতিল' : 'Cancel'}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+
+            {setupLoading ? (
+              <p className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                {isBn ? 'শ্রেণি তালিকা লোড হচ্ছে…' : 'Loading classes…'}
+              </p>
+            ) : years.length === 0 || classes.length === 0 ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+                {isBn
+                  ? 'অনুমোদনের আগে অ্যাকাডেমিক বছর ও শ্রেণি তৈরি করুন।'
+                  : 'Create an academic year and a class before approving students.'}
+              </p>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    id="approve-student-id"
+                    label={isBn ? 'শিক্ষার্থী আইডি' : 'Student ID'}
+                    value={setupValues.studentId}
+                    onChange={(e) => setSetupValues({ ...setupValues, studentId: e.target.value })}
+                    disabled={busyId !== null}
+                    required
+                  />
+                  <Select
+                    id="approve-student-year"
+                    label={isBn ? 'শিক্ষাবর্ষ' : 'Academic year'}
+                    value={setupValues.academicYearId}
+                    onChange={(e) => {
+                      const nextYear = e.target.value;
+                      const firstClass = classes.find(
+                        (record) => String(record.academic_year) === nextYear,
+                      );
+                      setSetupValues({
+                        ...setupValues,
+                        academicYearId: nextYear,
+                        classGradeId: firstClass?.id || '',
+                      });
+                    }}
+                    options={years.map((year) => ({ value: year.id, label: year.name }))}
+                    disabled={busyId !== null}
+                    required
+                  />
+                  <Select
+                    id="approve-student-class"
+                    label={isBn ? 'শ্রেণি / ব্যাচ' : 'Class / batch'}
+                    value={setupValues.classGradeId}
+                    onChange={(e) =>
+                      setSetupValues({ ...setupValues, classGradeId: e.target.value })
+                    }
+                    options={classes
+                      .filter(
+                        (record) =>
+                          !setupValues.academicYearId ||
+                          String(record.academic_year) === setupValues.academicYearId,
+                      )
+                      .map((record) => ({ value: record.id, label: record.name }))}
+                    disabled={busyId !== null}
+                    required
+                  />
+                  <Input
+                    id="approve-guardian-name"
+                    label={isBn ? 'অভিভাবকের নাম (ঐচ্ছিক)' : 'Guardian name (optional)'}
+                    value={setupValues.guardianName}
+                    onChange={(e) =>
+                      setSetupValues({ ...setupValues, guardianName: e.target.value })
+                    }
+                    disabled={busyId !== null}
+                  />
+                  <Input
+                    id="approve-guardian-phone"
+                    type="tel"
+                    label={isBn ? 'অভিভাবকের মোবাইল (ঐচ্ছিক)' : 'Guardian phone (optional)'}
+                    value={setupValues.guardianPhone}
+                    onChange={(e) =>
+                      setSetupValues({ ...setupValues, guardianPhone: e.target.value })
+                    }
+                    disabled={busyId !== null}
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setStudentSetup(null)}
+                    disabled={busyId !== null}
+                  >
+                    {isBn ? 'বাতিল' : 'Cancel'}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void submitStudentApproval()}
+                    isLoading={busyId === studentSetup.id}
+                    className="bg-emerald-600 text-white hover:bg-emerald-700"
+                  >
+                    <Check className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    {isBn ? 'অনুমোদন ও ভর্তি' : 'Approve & enroll'}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

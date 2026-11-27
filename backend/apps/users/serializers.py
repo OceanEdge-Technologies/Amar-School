@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from apps.institutions.models import InstitutionType
+
 from .models import (
     Guardian,
     GuardianRelationship,
@@ -91,6 +93,7 @@ class ResetPinSerializer(serializers.Serializer):
 
 class InstitutionMembershipSerializer(serializers.ModelSerializer):
     institution_name = serializers.CharField(source="institution.name", read_only=True)
+    institution_type = serializers.CharField(source="institution.institution_type", read_only=True)
     user_phone = serializers.CharField(source="user.phone_number", read_only=True)
     user_name = serializers.CharField(source="user.name", read_only=True)
     role_display = serializers.CharField(source="get_role_display", read_only=True)
@@ -102,6 +105,7 @@ class InstitutionMembershipSerializer(serializers.ModelSerializer):
             "id",
             "institution",
             "institution_name",
+            "institution_type",
             "user",
             "user_phone",
             "user_name",
@@ -160,8 +164,20 @@ class RegisterWithOTPSerializer(serializers.Serializer):
     otp_code = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
     challenge_id = serializers.UUIDField(required=False, allow_null=True)
     institution_id = serializers.IntegerField(required=False, allow_null=True)
-    role = serializers.ChoiceField(
-        choices=UserRole.choices, required=False, default=UserRole.STUDENT
+    role = serializers.ChoiceField(choices=UserRole.choices, required=False)
+    mode = serializers.ChoiceField(
+        choices=[("", "Legacy"), ("join", "Join"), ("create", "Create")],
+        required=False,
+        default="",
+    )
+    institution_name = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default=""
+    )
+    institution_type = serializers.ChoiceField(
+        choices=InstitutionType.choices, required=False, default=InstitutionType.SCHOOL
+    )
+    institution_code = serializers.SlugField(
+        max_length=50, required=False, allow_blank=True, default=""
     )
 
     def validate_phone_number(self, value):
@@ -178,11 +194,79 @@ class RegisterWithOTPSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 "Either verification_token or otp_code must be provided."
             )
+
+        mode = attrs.get("mode") or ""
+        institution_id = attrs.get("institution_id")
+        role = attrs.get("role") or UserRole.STUDENT
+
+        if mode == "create":
+            if institution_id:
+                raise serializers.ValidationError(
+                    {"institution_id": "Do not select an institution when creating a new one."}
+                )
+            if len(attrs.get("institution_name", "").strip()) < 2:
+                raise serializers.ValidationError(
+                    {"institution_name": "Institution name is required."}
+                )
+
+            expected_role = (
+                UserRole.COACHING_DIRECTOR
+                if attrs.get("institution_type") == InstitutionType.COACHING_CENTER
+                else UserRole.HEAD_TEACHER
+            )
+            if attrs.get("role") and role != expected_role:
+                raise serializers.ValidationError(
+                    {
+                        "role": (
+                            "The creator of a new institution must register as its "
+                            "Head Teacher or Coaching Director."
+                        )
+                    }
+                )
+            attrs["role"] = expected_role
+            return attrs
+
+        if mode == "join" and not institution_id:
+            raise serializers.ValidationError(
+                {"institution_id": "Select the institution you want to join."}
+            )
+
+        if institution_id and role not in (
+            UserRole.TEACHER,
+            UserRole.AUTHORIZED_STAFF,
+            UserRole.STUDENT,
+        ):
+            raise serializers.ValidationError(
+                {
+                    "role": (
+                        "Only teachers, staff and students may request to join an "
+                        "existing institution."
+                    )
+                }
+            )
+
+        attrs["role"] = role
         return attrs
+
+
+class StudentEnrollmentSerializer(serializers.Serializer):
+    """Institution setup supplied when approving a student membership."""
+
+    student_id = serializers.CharField(max_length=50)
+    academic_year_id = serializers.CharField(max_length=64)
+    class_grade_id = serializers.CharField(max_length=64)
+    roll_number = serializers.CharField(max_length=50, required=False, allow_blank=True, default="")
+    guardian_name = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, default=""
+    )
+    guardian_phone = serializers.CharField(
+        max_length=20, required=False, allow_blank=True, default=""
+    )
 
 
 class MembershipApprovalActionSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    student = StudentEnrollmentSerializer(required=False)
 
 
 class LoginSerializer(serializers.Serializer):

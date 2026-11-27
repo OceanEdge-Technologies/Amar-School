@@ -3,6 +3,12 @@
 Use this as a **manual UI checklist**. Every value below is copy-paste ready.
 Test in the browser only; no API calls are needed.
 
+> **Self-serve onboarding is now live:** a new user can create a school/coaching center
+> from `/register` and become its Head Teacher/Director immediately; teachers, staff and
+> students send join requests. See [`SELF_SERVE_ONBOARDING.md`](SELF_SERVE_ONBOARDING.md).
+> The staging app is <https://160-25-5-66.sslip.io>; the localhost URLs below are for the
+> local demo stack.
+
 ---
 
 ## 0. Before you start
@@ -72,7 +78,7 @@ Use the same PIN for every demo account: **`246810`**
 | Teacher 2 | `01711000005` | `246810` | Second teacher for feedback/observations |
 | Authorized Staff | `01711000003` | `246810` | Student/teacher records, documents, attendance view |
 | Student | `01711000004` | `246810` | Own attendance, results, notes, leave, feedback |
-| Pending Teacher | `01711000099` | `246810` | Login is blocked until Head Teacher approves |
+| Pending Teacher | `01711000099` | `246810` | Limited waiting screen until Head Teacher approves |
 
 The PR **pending teacher** account is already waiting for approval when the demo is seeded.
 It is useful for testing approval **without** the registration/OTP flow.
@@ -139,7 +145,7 @@ Phone: 01711000050
 PIN:   246810
 ```
 
-**Expected:** you are sent back to the pending screen; login is refused with “pending approval”.
+**Expected:** you are sent back to the pending screen. Logging in now shows the limited waiting screen until the Head Teacher approves.
 
 ### Step 2.5 — Head Teacher approves the registration
 
@@ -186,7 +192,7 @@ You should also still see the seeded pending account `01711000099` in the Head T
 | `"undefined" is not a valid choice` | Caused by a stale registration link that contained `role=undefined`. This is fixed: the role now defaults to Teacher. If you still have an old tab open, open <http://localhost:3000/register> fresh and select the role explicitly. |
 | OTP expired | Codes are valid for 5 minutes. Go back to registration and send a new OTP after the 60-second resend cooldown. |
 | “An account with this phone number already exists” | That number is already registered. Log in instead, or use a fresh number such as `01711000051`. |
-| Registration succeeds but login is blocked | The membership is pending. Log in as Head Teacher (`01711000001`) and approve it on the dashboard. |
+| Registration succeeds but only the waiting screen appears | The membership is pending. Log in as Head Teacher (`01711000001`) and approve it on the dashboard. |
 | Everything was removed after reset | `seed_demo_data --reset` flushes the local database. Previously registered test accounts no longer exist. |
 
 ---

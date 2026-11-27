@@ -269,12 +269,22 @@ export const academicService = {
   async approveMembership(
     institutionId: string | number,
     membershipId: number,
+    payload: {
+      student?: {
+        student_id: string;
+        academic_year_id: string;
+        class_grade_id: string;
+        roll_number?: string;
+        guardian_name?: string;
+        guardian_phone?: string;
+      };
+    } = {},
   ): Promise<InstitutionMembershipRecord> {
     const path = resolveEndpointPath(API_ENDPOINTS.MEMBERSHIP_APPROVE.path, {
       institutionId: String(institutionId),
       id: String(membershipId),
     });
-    return apiClient.post<InstitutionMembershipRecord>(path, {}, { institutionId });
+    return apiClient.post<InstitutionMembershipRecord>(path, payload, { institutionId });
   },
 
   /**

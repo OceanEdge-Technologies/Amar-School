@@ -12,10 +12,16 @@ import {
   InstitutionMembershipRecord,
   LoginResponse,
   UserPermissionsResponse,
+  UserRecord,
 } from '@/lib/api/types';
 
 export type SessionStatus =
-  'INITIALIZING' | 'AUTHENTICATED' | 'UNAUTHENTICATED' | 'EXPIRED' | 'PENDING_APPROVAL';
+  | 'INITIALIZING'
+  | 'AUTHENTICATED'
+  | 'UNAUTHENTICATED'
+  | 'EXPIRED'
+  | 'PENDING_APPROVAL'
+  | 'NO_MEMBERSHIP';
 
 export interface SessionContextType {
   user: AuthUser;
@@ -154,6 +160,73 @@ export function isRouteAccessible(
   });
 }
 
+interface ResolvedSessionContext {
+  resolvedUser: AuthUser;
+  activeMemberships: InstitutionMembershipRecord[];
+  pendingMemberships: InstitutionMembershipRecord[];
+  primary: InstitutionMembershipRecord | null;
+  isPending: boolean;
+  role: UserRole;
+  institutionType: InstitutionType;
+  institutionId: string | null;
+  institutionName: string;
+}
+
+/**
+ * Resolve one consistent institution context from active and pending memberships.
+ * Pending memberships are shown in a limited session, never treated as active.
+ */
+function resolveSessionContext(
+  userRecord: UserRecord,
+  memberships: InstitutionMembershipRecord[] | undefined,
+  pendingRecords: InstitutionMembershipRecord[] | undefined,
+): ResolvedSessionContext {
+  const all = memberships || [];
+  const activeMemberships = all.filter((membership) => membership.status === 'ACTIVE');
+  const fromMemberships = all.filter(
+    (membership) => membership.status === 'PENDING' || membership.status === 'PENDING_APPROVAL',
+  );
+  const candidates = [...fromMemberships, ...(pendingRecords || [])];
+  const pendingMemberships = candidates.filter(
+    (membership, index) => candidates.findIndex((item) => item.id === membership.id) === index,
+  );
+
+  const primary =
+    activeMemberships.find((membership) => membership.is_primary) || activeMemberships[0] || null;
+  const display = primary || pendingMemberships[0] || null;
+
+  const role = (display?.role as UserRole) || 'HEAD_TEACHER';
+  const institutionType: InstitutionType =
+    display?.institution_type === 'COACHING_CENTER' ||
+    display?.institution_name?.includes('কোচিং') ||
+    role === 'COACHING_DIRECTOR'
+      ? 'COACHING_CENTER'
+      : 'SCHOOL';
+  const institutionId = display ? String(display.institution ?? display.id) : null;
+  const institutionName = display?.institution_name || '';
+
+  return {
+    resolvedUser: {
+      id: String(userRecord.id),
+      phone_number: userRecord.phone_number,
+      name: userRecord.name || 'ব্যবহারকারী',
+      role,
+      institution_id: institutionId || '',
+      institution_name: institutionName,
+      institution_type: institutionType,
+      is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
+    },
+    activeMemberships,
+    pendingMemberships,
+    primary,
+    isPending: !primary && pendingMemberships.length > 0,
+    role,
+    institutionType,
+    institutionId,
+    institutionName,
+  };
+}
+
 const SessionContext = React.createContext<SessionContextType | undefined>(undefined);
 
 export interface SessionProviderProps {
@@ -227,62 +300,52 @@ export function SessionProvider({
 
     let isMounted = true;
 
+    async function applyMe(meRes: Awaited<ReturnType<typeof authService.getMe>>) {
+      if (!isMounted) return;
+
+      const context = resolveSessionContext(
+        meRes.user,
+        meRes.memberships,
+        meRes.pending_memberships,
+      );
+
+      setUser(context.resolvedUser);
+      setCurrentRole(context.role);
+      setInstType(context.institutionType);
+      setInstId(context.institutionId);
+      setMemberships(context.activeMemberships);
+      setActiveMembership(context.primary);
+
+      if (context.primary && context.institutionId) {
+        try {
+          const permRes = await authService.getMyPermissions(context.institutionId);
+          if (isMounted) setPermissions(permRes.permissions || []);
+        } catch {
+          if (isMounted) setPermissions([]);
+        }
+      } else {
+        setPermissions([]);
+      }
+
+      if (
+        context.isPending ||
+        meRes.user.status === 'PENDING' ||
+        meRes.user.status === 'PENDING_APPROVAL'
+      ) {
+        setSessionStatus('PENDING_APPROVAL');
+        setIsAuthenticated(false);
+      } else if (!context.primary) {
+        setSessionStatus('NO_MEMBERSHIP');
+        setIsAuthenticated(false);
+      } else {
+        setSessionStatus('AUTHENTICATED');
+        setIsAuthenticated(true);
+      }
+    }
+
     async function restoreSession() {
       try {
-        const meRes = await authService.getMe();
-        if (!isMounted) return;
-
-        const userRecord = meRes.user;
-        const userMemberships = meRes.memberships || [];
-        const primary =
-          userMemberships.find((m) => m.is_primary && m.status === 'ACTIVE') ||
-          userMemberships.find((m) => m.status === 'ACTIVE') ||
-          userMemberships[0] ||
-          null;
-
-        const role = (primary?.role as UserRole) || 'HEAD_TEACHER';
-        const isCoaching =
-          primary?.institution_name?.includes('কোচিং') || role === 'COACHING_DIRECTOR';
-        const instType: InstitutionType = isCoaching ? 'COACHING_CENTER' : 'SCHOOL';
-        const instId = primary ? String(primary.institution || primary.id) : null;
-        const instName =
-          primary?.institution_name ||
-          (instType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়');
-
-        const resolvedUser: AuthUser = {
-          id: String(userRecord.id),
-          phone_number: userRecord.phone_number,
-          name: userRecord.name || 'ব্যবহারকারী',
-          role,
-          institution_id: instId || 'inst-01',
-          institution_name: instName,
-          institution_type: instType,
-          is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
-        };
-
-        setUser(resolvedUser);
-        setCurrentRole(role);
-        setInstType(instType);
-        setInstId(instId);
-        setMemberships(userMemberships);
-        setActiveMembership(primary);
-
-        if (instId) {
-          try {
-            const permRes = await authService.getMyPermissions(instId);
-            if (isMounted) setPermissions(permRes.permissions || []);
-          } catch {
-            if (isMounted) setPermissions([]);
-          }
-        }
-
-        if (userRecord.status === 'PENDING' || userRecord.status === 'PENDING_APPROVAL') {
-          setSessionStatus('PENDING_APPROVAL');
-          setIsAuthenticated(false);
-        } else {
-          setSessionStatus('AUTHENTICATED');
-          setIsAuthenticated(true);
-        }
+        await applyMe(await authService.getMe());
       } catch (err: unknown) {
         if (!isMounted) return;
 
@@ -291,44 +354,7 @@ export function SessionProvider({
           const newToken = await authService.silentRefreshToken();
           if (newToken && isMounted) {
             try {
-              const retryMe = await authService.getMe();
-              if (!isMounted) return;
-
-              const userRecord = retryMe.user;
-              const userMemberships = retryMe.memberships || [];
-              const primary =
-                userMemberships.find((m) => m.is_primary && m.status === 'ACTIVE') ||
-                userMemberships.find((m) => m.status === 'ACTIVE') ||
-                userMemberships[0] ||
-                null;
-
-              const role = (primary?.role as UserRole) || 'HEAD_TEACHER';
-              const isCoaching =
-                primary?.institution_name?.includes('কোচিং') || role === 'COACHING_DIRECTOR';
-              const instType: InstitutionType = isCoaching ? 'COACHING_CENTER' : 'SCHOOL';
-              const instId = primary ? String(primary.institution || primary.id) : null;
-              const instName =
-                primary?.institution_name ||
-                (instType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়');
-
-              setUser({
-                id: String(userRecord.id),
-                phone_number: userRecord.phone_number,
-                name: userRecord.name || 'ব্যবহারকারী',
-                role,
-                institution_id: instId || 'inst-01',
-                institution_name: instName,
-                institution_type: instType,
-                is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
-              });
-              setCurrentRole(role);
-              setInstType(instType);
-              setInstId(instId);
-              setMemberships(userMemberships);
-              setActiveMembership(primary);
-              setSessionStatus('AUTHENTICATED');
-              setIsAuthenticated(true);
-              setIsLoading(false);
+              await applyMe(await authService.getMe());
               return;
             } catch {
               // fall through to unauthenticated
@@ -430,7 +456,7 @@ export function SessionProvider({
 
   const isRouteAllowed = React.useCallback(
     (pathname: string) => {
-      if (sessionStatus === 'PENDING_APPROVAL') {
+      if (sessionStatus === 'PENDING_APPROVAL' || sessionStatus === 'NO_MEMBERSHIP') {
         return (
           pathname.startsWith('/registration-pending') || pathname === '/login' || pathname === '/'
         );
@@ -444,52 +470,35 @@ export function SessionProvider({
     setIsLoading(true);
     try {
       const res = await authService.login({ phone_number: phone, pin });
-      const userRecord = res.user;
-      const userMemberships = res.memberships || [];
-      const primary =
-        userMemberships.find((m) => m.is_primary && m.status === 'ACTIVE') ||
-        userMemberships.find((m) => m.status === 'ACTIVE') ||
-        userMemberships[0] ||
-        null;
+      const context = resolveSessionContext(res.user, res.memberships, res.pending_memberships);
 
-      const role = (primary?.role as UserRole) || 'HEAD_TEACHER';
-      const isCoaching =
-        primary?.institution_name?.includes('কোচিং') || role === 'COACHING_DIRECTOR';
-      const instType: InstitutionType = isCoaching ? 'COACHING_CENTER' : 'SCHOOL';
-      const instId = primary ? String(primary.institution || primary.id) : null;
-      const instName =
-        primary?.institution_name ||
-        (instType === 'COACHING_CENTER' ? 'অগ্রণী সাইন্স কোচিং' : 'মিরপুর আদর্শ উচ্চ বিদ্যালয়');
+      setUser(context.resolvedUser);
+      setCurrentRole(context.role);
+      setInstType(context.institutionType);
+      setInstId(context.institutionId);
+      setMemberships(context.activeMemberships);
+      setActiveMembership(context.primary);
 
-      const resolvedUser: AuthUser = {
-        id: String(userRecord.id),
-        phone_number: userRecord.phone_number,
-        name: userRecord.name || 'ব্যবহারকারী',
-        role,
-        institution_id: instId || 'inst-01',
-        institution_name: instName,
-        institution_type: instType,
-        is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
-      };
-
-      setUser(resolvedUser);
-      setCurrentRole(role);
-      setInstType(instType);
-      setInstId(instId);
-      setMemberships(userMemberships);
-      setActiveMembership(primary);
-
-      if (instId) {
+      if (context.primary && context.institutionId) {
         try {
-          const permRes = await authService.getMyPermissions(instId);
+          const permRes = await authService.getMyPermissions(context.institutionId);
           setPermissions(permRes.permissions || []);
         } catch {
           setPermissions([]);
         }
+      } else {
+        setPermissions([]);
       }
 
-      if (userRecord.status === 'PENDING' || userRecord.status === 'PENDING_APPROVAL') {
+      if (
+        context.isPending ||
+        res.user.status === 'PENDING' ||
+        res.user.status === 'PENDING_APPROVAL'
+      ) {
         setSessionStatus('PENDING_APPROVAL');
+        setIsAuthenticated(false);
+      } else if (!context.primary) {
+        setSessionStatus('NO_MEMBERSHIP');
         setIsAuthenticated(false);
       } else {
         setSessionStatus('AUTHENTICATED');
@@ -535,12 +544,41 @@ export function SessionProvider({
   const refreshSession = React.useCallback(async (): Promise<boolean> => {
     try {
       const res = await authService.refreshToken();
-      if (res.access_token) {
-        setSessionStatus('AUTHENTICATED');
-        setIsAuthenticated(true);
-        return true;
+      if (!res.access_token) return false;
+
+      const meRes = await authService.getMe();
+      const context = resolveSessionContext(
+        meRes.user,
+        meRes.memberships,
+        meRes.pending_memberships,
+      );
+
+      setUser(context.resolvedUser);
+      setCurrentRole(context.role);
+      setInstType(context.institutionType);
+      setInstId(context.institutionId);
+      setMemberships(context.activeMemberships);
+      setActiveMembership(context.primary);
+
+      if (
+        context.isPending ||
+        meRes.user.status === 'PENDING' ||
+        meRes.user.status === 'PENDING_APPROVAL'
+      ) {
+        setSessionStatus('PENDING_APPROVAL');
+        setIsAuthenticated(false);
+        return false;
       }
-      return false;
+
+      if (!context.primary) {
+        setSessionStatus('NO_MEMBERSHIP');
+        setIsAuthenticated(false);
+        return false;
+      }
+
+      setSessionStatus('AUTHENTICATED');
+      setIsAuthenticated(true);
+      return true;
     } catch {
       setSessionStatus('EXPIRED');
       setIsAuthenticated(false);

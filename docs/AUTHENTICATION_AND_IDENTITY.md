@@ -66,15 +66,17 @@ A single individual may belong to multiple institutions (e.g. a teacher who inst
 | `SUSPENDED` | Temporarily suspended |
 | `INACTIVE` | Revoked or rejected |
 
-**Approval Workflow:**
-1. Self-registration with an institution request creates user with `status = PENDING` and membership with `status = PENDING`.
-2. Institutional Approval:
+**Self-Service Onboarding & Approval Workflow:**
+1. `mode=create` registration creates an `ACTIVE` institution and makes the OTP-verified creator its `ACTIVE` `HEAD_TEACHER` (school) or `COACHING_DIRECTOR` (coaching center). No platform-admin bootstrap is required.
+2. `mode=join` registration creates an `ACTIVE` global user account and a `PENDING` institution membership. The user may sign in to the limited waiting screen only; every tenant endpoint still requires an `ACTIVE` membership.
+3. Institutional Approval:
    - For School tenants: `HEAD_TEACHER` or `AUTHORIZED_STAFF` approves (`/approve/`) or rejects (`/reject/`).
    - For Coaching Center tenants: `COACHING_DIRECTOR` or `AUTHORIZED_STAFF` approves or rejects.
-3. Upon approval:
-   - `membership.status` transitions to `ACTIVE`.
-   - `user.status` transitions to `ACTIVE` (`is_active = True`).
-4. Cross-institution administrators, regular teachers, and students are strictly blocked with 403 Forbidden (tenant isolation and role-based access enforced).
+   - Approving a teacher provisions a `TeacherProfile`; approving a student can provision a `StudentProfile` and enrollment.
+4. Upon approval the `membership.status` transitions to `ACTIVE` and full tenant features unlock.
+5. Cross-institution administrators, regular teachers, and students are strictly blocked with 403 Forbidden (tenant isolation and role-based access enforced).
+
+See [`SELF_SERVE_ONBOARDING.md`](SELF_SERVE_ONBOARDING.md) for the full flow and API contract.
 
 ---
 
