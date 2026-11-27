@@ -37,8 +37,6 @@ export interface RegistrationFormProps {
   lockPhone?: boolean;
   submitLabel?: string;
   className?: string;
-  /** Shows a one-click test-data filler (used with ?demo=1 on staging). */
-  showTestData?: boolean;
 }
 
 const BD_OPERATOR_PREFIXES = ['013', '014', '015', '016', '017', '018', '019'];
@@ -54,7 +52,6 @@ export function RegistrationForm({
   lockPhone = false,
   submitLabel,
   className,
-  showTestData = false,
 }: RegistrationFormProps) {
   const { dict, locale } = useI18n();
   const isBn = locale === 'bn';
@@ -107,45 +104,6 @@ export function RegistrationForm({
   const [errors, setErrors] = React.useState<Partial<Record<keyof RegistrationFormData, string>>>(
     {},
   );
-  const [testPhoneCopied, setTestPhoneCopied] = React.useState(false);
-
-  const fillTestData = () => {
-    // Valid Bangladeshi mobile number: 017 + 8 random digits.
-    const digits = Array.from({ length: 8 }, () => Math.floor(Math.random() * 10)).join('');
-    const phone = `017${digits}`;
-    const isCreateMode = formData.mode === 'create';
-    const roleName: Record<string, { bn: string; en: string }> = {
-      TEACHER: { bn: 'টেস্ট শিক্ষক', en: 'Test Teacher' },
-      AUTHORIZED_STAFF: { bn: 'টেস্ট স্টাফ', en: 'Test Staff' },
-      STUDENT: { bn: 'টেস্ট শিক্ষার্থী', en: 'Test Student' },
-      HEAD_TEACHER: { bn: 'টেস্ট প্রধান শিক্ষক', en: 'Test Head Teacher' },
-      COACHING_DIRECTOR: { bn: 'টেস্ট পরিচালক', en: 'Test Director' },
-    };
-    const names = roleName[formData.role] ?? roleName.TEACHER;
-
-    setFormData((prev) => ({
-      ...prev,
-      fullNameBn: names.bn,
-      fullNameEn: names.en,
-      phone: lockPhone ? prev.phone : phone,
-      role: isCreateMode ? 'HEAD_TEACHER' : prev.role,
-      pin: '246810',
-      confirmPin: '246810',
-      institutionName: isCreateMode ? 'টেস্ট স্কুল' : prev.institutionName,
-      institutionType: isCreateMode ? 'SCHOOL' : prev.institutionType,
-    }));
-    setErrors({});
-    setTestPhoneCopied(false);
-  };
-
-  const copyTestPhone = async () => {
-    try {
-      await navigator.clipboard.writeText(formData.phone);
-      setTestPhoneCopied(true);
-    } catch {
-      setTestPhoneCopied(false);
-    }
-  };
 
   const validate = (): boolean => {
     const newErrors: Partial<Record<keyof RegistrationFormData, string>> = {};
@@ -225,57 +183,6 @@ export function RegistrationForm({
           onDismiss={onClearError}
           dismissLabel={dict.common.cancel}
         />
-      )}
-
-      {/* Test data helper (staging only, enabled with ?demo=1) */}
-      {showTestData && (
-        <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/70 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
-                {isBn ? 'টেস্ট মোড' : 'Test mode'}
-              </p>
-              <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                {isBn
-                  ? 'এক ক্লিকে নাম, ফোন ও পিন বসান।'
-                  : 'Fill name, phone and PIN in one click.'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={fillTestData}
-                disabled={isLoading}
-              >
-                {isBn ? 'ডেমো ডেটা বসান' : 'Fill test data'}
-              </Button>
-              {formData.phone && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void copyTestPhone()}
-                  disabled={isLoading}
-                >
-                  {testPhoneCopied
-                    ? isBn
-                      ? 'কপি হয়েছে'
-                      : 'Copied'
-                    : isBn
-                      ? 'ফোন কপি'
-                      : 'Copy phone'}
-                </Button>
-              )}
-            </div>
-          </div>
-          {formData.phone && (
-            <p className="mt-2 font-mono text-xs text-amber-900 dark:text-amber-200">
-              {formData.phone} <span className="font-sans">• PIN 246810</span>
-            </p>
-          )}
-        </div>
       )}
 
       {/* Full Name (Bangla) */}
