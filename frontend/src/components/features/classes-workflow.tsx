@@ -7,7 +7,6 @@ import { academicService } from '@/lib/api/academic-service';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -16,99 +15,23 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import {
-  School,
-  Users,
-  GraduationCap,
-  Plus,
-  CheckCircle2,
-  DoorOpen,
-  Archive,
-  RefreshCw,
-} from 'lucide-react';
+import { School, Plus, CheckCircle2, Archive, RefreshCw } from 'lucide-react';
 
 interface ClassItem {
   id: string;
   nameBn: string;
   nameEn: string;
   gradeLevel: number;
-  studentCount: number;
   capacity?: number;
-  classTeacherBn: string;
-  classTeacherEn: string;
-  roomNumber: string;
   isActive: boolean;
 }
-
-const INITIAL_CLASSES: ClassItem[] = [
-  {
-    id: 'cls-10',
-    nameBn: '১০ম শ্রেণি',
-    nameEn: 'Class 10',
-    gradeLevel: 10,
-    studentCount: 78,
-    capacity: 80,
-    classTeacherBn: 'আহমেদ জিয়া',
-    classTeacherEn: 'Ahmed Zia',
-    roomNumber: '৩০১',
-    isActive: true,
-  },
-  {
-    id: 'cls-09',
-    nameBn: '৯ম শ্রেণি',
-    nameEn: 'Class 9',
-    gradeLevel: 9,
-    studentCount: 82,
-    capacity: 85,
-    classTeacherBn: 'নাসরিন সুলতানা',
-    classTeacherEn: 'Nasrin Sultana',
-    roomNumber: '৩০২',
-    isActive: true,
-  },
-  {
-    id: 'cls-08',
-    nameBn: '৮ম শ্রেণি',
-    nameEn: 'Class 8',
-    gradeLevel: 8,
-    studentCount: 75,
-    capacity: 80,
-    classTeacherBn: 'মোঃ জহিরুল হক',
-    classTeacherEn: 'Md. Zahirul Huq',
-    roomNumber: '২০১',
-    isActive: true,
-  },
-  {
-    id: 'cls-07',
-    nameBn: '৭ম শ্রেণি',
-    nameEn: 'Class 7',
-    gradeLevel: 7,
-    studentCount: 70,
-    capacity: 75,
-    classTeacherBn: 'নুসরাত জাহান',
-    classTeacherEn: 'Nusrat Jahan',
-    roomNumber: '২০২',
-    isActive: true,
-  },
-  {
-    id: 'cls-06',
-    nameBn: '৬ষ্ঠ শ্রেণি',
-    nameEn: 'Class 6',
-    gradeLevel: 6,
-    studentCount: 45,
-    capacity: 50,
-    classTeacherBn: 'বিল্লাল হোসেন',
-    classTeacherEn: 'Billal Hossain',
-    roomNumber: '১০১',
-    isActive: true,
-  },
-];
 
 export function ClassesWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
   const { currentRole } = useSession();
 
-  const [classes, setClasses] = useState<ClassItem[]>(INITIAL_CLASSES);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -120,8 +43,6 @@ export function ClassesWorkflow() {
     nameEn: '',
     gradeLevel: '10',
     capacity: '80',
-    classTeacherBn: 'আহমেদ জিয়া',
-    roomNumber: '১০৫',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -137,24 +58,22 @@ export function ClassesWorkflow() {
       ]);
       const activeYear = years.find((year) => year.is_active) || years[0];
       if (activeYear) setAcademicYearId(activeYear.id);
-      if (data && data.length > 0) {
-        setClasses(
-          data.map((c, idx) => ({
-            id: c.id,
-            nameBn: c.name,
-            nameEn: c.name,
-            gradeLevel: c.sort_order || 10 - idx,
-            studentCount: c.capacity || 50,
-            capacity: c.capacity || 80,
-            classTeacherBn: 'নির্ধারিত শিক্ষক',
-            classTeacherEn: 'Assigned Teacher',
-            roomNumber: c.code || `${101 + idx}`,
-            isActive: c.is_active,
-          })),
-        );
-      }
-    } catch {
-      // Graceful fallback to initial fixture classes
+      setClasses(
+        (data ?? []).map((c, idx) => ({
+          id: c.id,
+          nameBn: c.name,
+          nameEn: c.name,
+          gradeLevel: c.sort_order ?? idx + 1,
+          capacity: c.capacity,
+          isActive: c.is_active,
+        })),
+      );
+    } catch (err) {
+      setLoadError(
+        isBn
+          ? `শ্রেণির তালিকা লোড করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not load classes: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
     } finally {
       setIsLoading(false);
     }
@@ -172,24 +91,22 @@ export function ClassesWorkflow() {
         if (!isMounted) return;
         const activeYear = years.find((year) => year.is_active) || years[0];
         if (activeYear) setAcademicYearId(activeYear.id);
-        if (data && data.length > 0) {
-          setClasses(
-            data.map((c, idx) => ({
-              id: c.id,
-              nameBn: c.name,
-              nameEn: c.name,
-              gradeLevel: c.sort_order || 10 - idx,
-              studentCount: c.capacity || 50,
-              capacity: c.capacity || 80,
-              classTeacherBn: 'নির্ধারিত শিক্ষক',
-              classTeacherEn: 'Assigned Teacher',
-              roomNumber: c.code || `${101 + idx}`,
-              isActive: c.is_active,
-            })),
-          );
-        }
-      } catch {
-        // Fallback to initial classes
+        setClasses(
+          (data ?? []).map((c, idx) => ({
+            id: c.id,
+            nameBn: c.name,
+            nameEn: c.name,
+            gradeLevel: c.sort_order ?? idx + 1,
+            capacity: c.capacity,
+            isActive: c.is_active,
+          })),
+        );
+      } catch (err) {
+        setLoadError(
+          isBn
+            ? `শ্রেণির তালিকা লোড করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+            : `Could not load classes: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        );
       }
     }
 
@@ -206,9 +123,6 @@ export function ClassesWorkflow() {
     if (!formData.nameBn.trim()) {
       errors.nameBn = isBn ? 'শ্রেণির নাম আবশ্যক' : 'Class name is required';
     }
-    if (!formData.roomNumber.trim()) {
-      errors.roomNumber = isBn ? 'কক্ষ নম্বর আবশ্যক' : 'Room number is required';
-    }
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
@@ -220,11 +134,7 @@ export function ClassesWorkflow() {
       nameBn: formData.nameBn.trim(),
       nameEn: formData.nameEn.trim() || formData.nameBn.trim(),
       gradeLevel: Number(formData.gradeLevel),
-      studentCount: 0,
-      capacity: Number(formData.capacity) || 80,
-      classTeacherBn: formData.classTeacherBn,
-      classTeacherEn: 'Assigned Teacher',
-      roomNumber: formData.roomNumber.trim(),
+      capacity: Number(formData.capacity) || undefined,
       isActive: true,
     };
 
@@ -240,7 +150,7 @@ export function ClassesWorkflow() {
     try {
       const created = await academicService.createClass({
         name: newClass.nameBn,
-        code: `C${newClass.gradeLevel}-${String(Date.now()).slice(-4)}`,
+        code: `c${newClass.gradeLevel}-${Date.now().toString(36)}`,
         class_type: 'CLASS_GRADE',
         academic_year: academicYearId,
         sort_order: newClass.gradeLevel,
@@ -252,9 +162,8 @@ export function ClassesWorkflow() {
           ...newClass,
           id: created.id,
           nameEn: created.name,
-          gradeLevel: created.sort_order || newClass.gradeLevel,
-          capacity: created.capacity || newClass.capacity,
-          roomNumber: newClass.roomNumber,
+          gradeLevel: created.sort_order ?? newClass.gradeLevel,
+          capacity: created.capacity ?? newClass.capacity,
         },
         ...prev,
       ]);
@@ -269,8 +178,6 @@ export function ClassesWorkflow() {
         nameEn: '',
         gradeLevel: '10',
         capacity: '80',
-        classTeacherBn: 'আহমেদ জিয়া',
-        roomNumber: '১০৫',
       });
       setFormErrors({});
       setTimeout(() => setSuccessMessage(null), 5000);
@@ -298,9 +205,6 @@ export function ClassesWorkflow() {
       setTimeout(() => setSuccessMessage(null), 6000);
     }
   };
-
-  const activeClasses = classes.filter((c) => c.isActive);
-  const totalStudents = classes.reduce((acc, c) => acc + c.studentCount, 0);
 
   return (
     <div className="space-y-6">
@@ -341,8 +245,8 @@ export function ClassesWorkflow() {
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isBn
-                  ? `মোট ${classes.length}টি শ্রেণি • সর্বমোট ${totalStudents} জন শিক্ষার্থী`
-                  : `${classes.length} Classes • Total ${totalStudents} Students Enrolled`}
+                  ? `মোট ${classes.length}টি শ্রেণি`
+                  : `${classes.length} ${classes.length === 1 ? 'class' : 'classes'}`}
               </p>
             </div>
           </div>
@@ -395,43 +299,14 @@ export function ClassesWorkflow() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-3 pt-4">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                    <Users className="h-4 w-4 text-emerald-600" />
-                    <span>{isBn ? 'শিক্ষার্থী সংখ্যা:' : 'Students:'}</span>
-                  </span>
-                  <span className="font-bold text-slate-900 dark:text-slate-100">
-                    {cls.studentCount} {isBn ? 'জন' : ''}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                    <GraduationCap className="h-4 w-4 text-slate-400" />
-                    <span>{isBn ? 'শ্রেণি শিক্ষক:' : 'Class Teacher:'}</span>
-                  </span>
-                  <span className="font-medium text-slate-800 dark:text-slate-200">
-                    {isBn ? cls.classTeacherBn : cls.classTeacherEn}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                    <DoorOpen className="h-4 w-4 text-slate-400" />
-                    <span>{isBn ? 'কক্ষ নম্বর:' : 'Room:'}</span>
-                  </span>
-                  <span className="font-mono text-slate-700 dark:text-slate-300">
-                    #{cls.roomNumber}
-                  </span>
-                </div>
-
-                {/* DEC-05: Capacity details shown instead of sections */}
-                <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs text-slate-500 dark:border-slate-800">
-                  <span>{isBn ? 'আসন সক্ষমতা:' : 'Capacity:'}</span>
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    {cls.capacity || 80} {isBn ? 'জন' : 'students'}
-                  </span>
-                </div>
+                {typeof cls.capacity === 'number' && (
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>{isBn ? 'আসন সক্ষমতা:' : 'Capacity:'}</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      {cls.capacity} {isBn ? 'জন' : 'students'}
+                    </span>
+                  </div>
+                )}
 
                 {canManage && cls.isActive && (
                   <div className="flex justify-end pt-1">
@@ -451,6 +326,22 @@ export function ClassesWorkflow() {
             </Card>
           ))}
         </div>
+      )}
+
+      {!isLoading && classes.length === 0 && (
+        <Card className="border-dashed border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
+          <CardContent className="flex flex-col items-center gap-2 p-8 text-center">
+            <School className="h-8 w-8 text-slate-400" aria-hidden="true" />
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+              {isBn ? 'এখনো কোনো শ্রেণি নেই' : 'No classes yet'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {isBn
+                ? 'সক্রিয় শিক্ষাবর্ষের জন্য প্রথম শ্রেণি তৈরি করুন।'
+                : 'Create your first class for the active academic year.'}
+            </p>
+          </CardContent>
+        </Card>
       )}
 
       {/* Add Class Modal (DEC-05: No section inputs) */}
@@ -500,24 +391,6 @@ export function ClassesWorkflow() {
                   onChange={(e) => setFormData((prev) => ({ ...prev, gradeLevel: e.target.value }))}
                 />
               </div>
-              <div>
-                <label
-                  htmlFor="class-room-number"
-                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-                >
-                  {isBn ? 'কক্ষ নম্বর *' : 'Room Number *'}
-                </label>
-                <Input
-                  id="class-room-number"
-                  value={formData.roomNumber}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, roomNumber: e.target.value }))}
-                  placeholder="যেমন: ১০৪"
-                  error={formErrors.roomNumber}
-                />
-                {formErrors.roomNumber && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.roomNumber}</p>
-                )}
-              </div>
             </div>
 
             <div>
@@ -535,28 +408,6 @@ export function ClassesWorkflow() {
                 value={formData.capacity}
                 onChange={(e) => setFormData((prev) => ({ ...prev, capacity: e.target.value }))}
                 placeholder="যেমন: ৮০"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="class-teacher-select"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {isBn ? 'শ্রেণি শিক্ষক' : 'Class Teacher'}
-              </label>
-              <Select
-                id="class-teacher-select"
-                value={formData.classTeacherBn}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, classTeacherBn: e.target.value }))
-                }
-                options={[
-                  { value: 'আহমেদ জিয়া', label: 'আহমেদ জিয়া (পদার্থবিজ্ঞান)' },
-                  { value: 'নাসরিন সুলতানা', label: 'নাসরিন সুলতানা (বাংলা)' },
-                  { value: 'মোঃ জহিরুল হক', label: 'মোঃ জহিরুল হক (গণিত)' },
-                  { value: 'নুসরাত জাহান', label: 'নুসরাত জাহান (ইংরেজি)' },
-                ]}
               />
             </div>
 

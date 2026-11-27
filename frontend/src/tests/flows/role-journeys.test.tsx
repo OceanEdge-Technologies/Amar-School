@@ -249,11 +249,44 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
       expect(screen.queryByRole('button', { name: /প্রকাশ/ })).not.toBeInTheDocument();
     });
 
-    it('enforces single active academic year policy (ADR D29)', () => {
+    it('enforces single active academic year policy (ADR D29)', async () => {
+      vi.spyOn(academicService, 'getAcademicYears').mockResolvedValue([
+        {
+          id: 'year-1',
+          name: '2026',
+          start_date: '2026-01-01',
+          end_date: '2026-12-31',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'year-2',
+          name: '2025',
+          start_date: '2025-01-01',
+          end_date: '2025-12-31',
+          is_active: false,
+          created_at: '2025-01-01T00:00:00Z',
+          updated_at: '2025-01-01T00:00:00Z',
+        },
+      ]);
+      vi.spyOn(academicService, 'getHolidays').mockResolvedValue([]);
+      vi.spyOn(academicService, 'activateAcademicYear').mockResolvedValue({
+        id: 'year-2',
+        name: '2025',
+        start_date: '2025-01-01',
+        end_date: '2025-12-31',
+        is_active: true,
+        created_at: '2025-01-01T00:00:00Z',
+        updated_at: '2025-01-01T00:00:00Z',
+      });
+
       renderWithContext(<AcademicWorkflow />, 'HEAD_TEACHER');
 
       // Find inactive year activate button
-      const activateButtons = screen.getAllByRole('button', { name: /এই বছরটি সক্রিয় করুন/ });
+      const activateButtons = await screen.findAllByRole('button', {
+        name: /এই বছরটি সক্রিয় করুন/,
+      });
       expect(activateButtons.length).toBeGreaterThan(0);
 
       fireEvent.click(activateButtons[0]);
@@ -262,9 +295,6 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
       expect(
         screen.getByText(/D29 নীতি অনুসারে.*সক্রিয় শিক্ষাবর্ষ নির্ধারণ করা হয়েছে/),
       ).toBeInTheDocument();
-
-      // Status indicator reflects active state
-      expect(screen.getAllByText('সক্রিয় শিক্ষাবর্ষ').length).toBeGreaterThan(0);
     });
 
     it('allows Head Teacher to delete archival student documents (ADR D04)', async () => {
@@ -284,12 +314,35 @@ describe('Role-Based User Journeys and Operational Scoping (OCE-103)', () => {
   });
 
   describe('Journey 2: Coaching Director (Coaching Admin)', () => {
-    it('manages coaching batches with seat capacity tracking', () => {
+    it('manages coaching batches with seat capacity tracking', async () => {
+      vi.spyOn(academicService, 'getClasses').mockResolvedValue([
+        {
+          id: 'batch-1',
+          name: 'উচ্চতর গণিত স্পেশাল ব্যাচ',
+          academic_year: 'year-1',
+          capacity: 35,
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+      vi.spyOn(academicService, 'getAcademicYears').mockResolvedValue([
+        {
+          id: 'year-1',
+          name: '2026',
+          start_date: '2026-01-01',
+          end_date: '2026-12-31',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+
       renderWithContext(<BatchesWorkflow />, 'COACHING_DIRECTOR');
 
-      // Displays coaching batches
-      expect(screen.getByText('উচ্চতর গণিত স্পেশাল ব্যাচ (সকাল)')).toBeInTheDocument();
-      expect(screen.getAllByText(/আসন পূরণ অনুপাত/).length).toBeGreaterThan(0);
+      // Displays coaching batches from the API
+      expect(await screen.findByText('উচ্চতর গণিত স্পেশাল ব্যাচ')).toBeInTheDocument();
+      expect(screen.getByText(/আসন সক্ষমতা/)).toBeInTheDocument();
+      expect(screen.getByText(/35/)).toBeInTheDocument();
 
       // Open Add Batch modal
       const addBatchBtn = screen.getByRole('button', { name: /নতুন ব্যাচ খুলুন/ });

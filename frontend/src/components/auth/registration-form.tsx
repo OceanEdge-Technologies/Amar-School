@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { User, Phone, Lock, Building, ArrowRight, ShieldCheck } from 'lucide-react';
+import { User, Phone, Lock, Building, ArrowRight, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
@@ -104,6 +104,8 @@ export function RegistrationForm({
   const [errors, setErrors] = React.useState<Partial<Record<keyof RegistrationFormData, string>>>(
     {},
   );
+  const [showPin, setShowPin] = React.useState(false);
+  const [showConfirmPin, setShowConfirmPin] = React.useState(false);
 
   const validate = (): boolean => {
     const newErrors: Partial<Record<keyof RegistrationFormData, string>> = {};
@@ -430,7 +432,7 @@ export function RegistrationForm({
       <div>
         <Input
           id="reg-pin"
-          type="password"
+          type={showPin ? 'text' : 'password'}
           inputMode="numeric"
           maxLength={6}
           label={dict.auth.pinLabel}
@@ -442,6 +444,20 @@ export function RegistrationForm({
             if (errors.pin) setErrors({ ...errors, pin: undefined });
           }}
           leftIcon={<Lock className="h-4 w-4 text-slate-400" aria-hidden="true" />}
+          rightIcon={
+            <button
+              type="button"
+              onClick={() => setShowPin((prev) => !prev)}
+              aria-label={showPin ? dict.auth.hidePin : dict.auth.showPin}
+              className="rounded p-1 text-slate-400 hover:text-slate-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:hover:text-slate-200"
+            >
+              {showPin ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          }
           error={errors.pin}
           helperText={
             isBn
@@ -457,7 +473,7 @@ export function RegistrationForm({
       <div>
         <Input
           id="reg-confirm-pin"
-          type="password"
+          type={showConfirmPin ? 'text' : 'password'}
           inputMode="numeric"
           maxLength={6}
           label={dict.auth.confirmPinLabel}
@@ -469,6 +485,20 @@ export function RegistrationForm({
             if (errors.confirmPin) setErrors({ ...errors, confirmPin: undefined });
           }}
           leftIcon={<Lock className="h-4 w-4 text-slate-400" aria-hidden="true" />}
+          rightIcon={
+            <button
+              type="button"
+              onClick={() => setShowConfirmPin((prev) => !prev)}
+              aria-label={showConfirmPin ? dict.auth.hidePin : dict.auth.showPin}
+              className="rounded p-1 text-slate-400 hover:text-slate-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:hover:text-slate-200"
+            >
+              {showConfirmPin ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          }
           error={errors.confirmPin}
           disabled={isLoading}
           required
