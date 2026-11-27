@@ -298,6 +298,7 @@ function RegisterContent() {
           institutionId: queryInstitutionId || draft?.institutionId || institutionOptions[0]?.value,
         }}
         lockPhone={Boolean(verificationToken)}
+        showTestData={searchParams?.get('demo') === '1'}
         submitLabel={verificationToken ? undefined : isBn ? 'OTP পাঠান' : 'Send OTP'}
       />
     </div>
