@@ -73,6 +73,7 @@ describe('Navigation Configuration & Role Scoping', () => {
 
     expect(ids).toContain('dashboard');
     expect(ids).toContain('students');
+    expect(ids).toContain('subjects');
     expect(ids).toContain('attendance');
     expect(ids).toContain('documents');
 

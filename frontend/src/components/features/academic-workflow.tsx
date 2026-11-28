@@ -38,7 +38,6 @@ interface AcademicYearItem {
   startDate: string;
   endDate: string;
   isActive: boolean;
-  studentCount: number;
 }
 
 interface HolidayItem {
@@ -52,69 +51,12 @@ interface HolidayItem {
   descriptionBn: string;
 }
 
-const INITIAL_YEARS: AcademicYearItem[] = [
-  {
-    id: 'ay-2026',
-    nameBn: '২০২৬ শিক্ষাবর্ষ',
-    nameEn: 'Academic Year 2026',
-    startDate: '২০২৬-০১-০১',
-    endDate: '২০২৬-১২-৩১',
-    isActive: true,
-    studentCount: 352,
-  },
-  {
-    id: 'ay-2025',
-    nameBn: '২০২৫ শিক্ষাবর্ষ',
-    nameEn: 'Academic Year 2025',
-    startDate: '২০২৫-০১-০১',
-    endDate: '২০২৫-১২-৩১',
-    isActive: false,
-    studentCount: 340,
-  },
-];
-
-const INITIAL_HOLIDAYS: HolidayItem[] = [
-  {
-    id: 'hol-01',
-    titleBn: 'আন্তর্জাতিক মাতৃভাষা দিবস',
-    titleEn: 'International Mother Language Day',
-    startDate: '২০২৬-০২-২১',
-    endDate: '২০২৬-০২-২১',
-    daysCount: 1,
-    category: 'NATIONAL',
-    descriptionBn: 'জাতীয় শহীদ দিবস ও আন্তর্জাতিক মাতৃভাষা দিবস উপলক্ষে সরকারি ছুটি।',
-  },
-  {
-    id: 'hol-02',
-    titleBn: 'পবিত্র ঈদুল ফিতর ও গ্রীষ্মকালীন অবকাশ',
-    titleEn: 'Eid-ul-Fitr & Summer Vacation',
-    startDate: '২০২৬-০৩-১৯',
-    endDate: '২০২৬-০৩-৩১',
-    daysCount: 13,
-    category: 'RELIGIOUS',
-    descriptionBn: 'ঈদুল ফিতর উপলক্ষে দীর্ঘ অবকাশ ও প্রাতিষ্ঠানিক ছুটি।',
-  },
-  {
-    id: 'hol-03',
-    titleBn: 'মহান স্বাধীনতা ও জাতীয় দিবস',
-    titleEn: 'Independence & National Day',
-    startDate: '২০২৬-০৩-২৬',
-    endDate: '২০২৬-০৩-২৬',
-    daysCount: 1,
-    category: 'NATIONAL',
-    descriptionBn: 'স্বাধীনতার সুবর্ণ জয়ন্তী উপলক্ষে সরকারি ছুটি।',
-  },
-  {
-    id: 'hol-04',
-    titleBn: 'বাংলা নববর্ষ (পহেলা বৈশাখ)',
-    titleEn: 'Pohela Boishakh (Bengali New Year)',
-    startDate: '২০২৬-০৪-১৪',
-    endDate: '২০২৬-০৪-১৪',
-    daysCount: 1,
-    category: 'NATIONAL',
-    descriptionBn: 'নববর্ষ উদযাপন উপলক্ষে শিক্ষাপ্রতিষ্ঠানে বিশেষ অনুষ্ঠান ও ছুটি।',
-  },
-];
+function countDays(startDate: string, endDate: string): number {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 1;
+  return Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1);
+}
 
 export function AcademicWorkflow() {
   const { locale } = useI18n();
@@ -122,8 +64,8 @@ export function AcademicWorkflow() {
   const { currentRole } = useSession();
 
   const [activeTab, setActiveTab] = useState<'YEARS' | 'HOLIDAYS'>('YEARS');
-  const [years, setYears] = useState<AcademicYearItem[]>(INITIAL_YEARS);
-  const [holidays, setHolidays] = useState<HolidayItem[]>(INITIAL_HOLIDAYS);
+  const [years, setYears] = useState<AcademicYearItem[]>([]);
+  const [holidays, setHolidays] = useState<HolidayItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -162,34 +104,29 @@ export function AcademicWorkflow() {
         academicService.getHolidays(),
       ]);
 
-      if (liveYears && liveYears.length > 0) {
-        setYears(
-          liveYears.map((y) => ({
-            id: y.id,
-            nameBn: y.name,
-            nameEn: y.name,
-            startDate: y.start_date,
-            endDate: y.end_date,
-            isActive: y.is_active,
-            studentCount: 300,
-          })),
-        );
-      }
+      setYears(
+        (liveYears ?? []).map((y) => ({
+          id: y.id,
+          nameBn: y.name,
+          nameEn: y.name,
+          startDate: y.start_date,
+          endDate: y.end_date,
+          isActive: y.is_active,
+        })),
+      );
 
-      if (liveHolidays && liveHolidays.length > 0) {
-        setHolidays(
-          liveHolidays.map((h) => ({
-            id: h.id,
-            titleBn: h.name || h.title || 'ছুটি',
-            titleEn: h.title || h.name || 'Holiday',
-            startDate: h.start_date,
-            endDate: h.end_date,
-            daysCount: 1,
-            category: (h.holiday_type as HolidayItem['category']) || 'NATIONAL',
-            descriptionBn: h.description || 'নির্ধারিত প্রাতিষ্ঠানিক ছুটি।',
-          })),
-        );
-      }
+      setHolidays(
+        (liveHolidays ?? []).map((h) => ({
+          id: h.id,
+          titleBn: h.name || h.title || 'ছুটি',
+          titleEn: h.title || h.name || 'Holiday',
+          startDate: h.start_date,
+          endDate: h.end_date,
+          daysCount: countDays(h.start_date, h.end_date),
+          category: (h.holiday_type as HolidayItem['category']) || 'NATIONAL',
+          descriptionBn: h.description || 'নির্ধারিত প্রাতিষ্ঠানিক ছুটির দিন।',
+        })),
+      );
     } catch {
       // Graceful fallback to initial fixture data
     } finally {
@@ -208,34 +145,29 @@ export function AcademicWorkflow() {
         ]);
         if (!isMounted) return;
 
-        if (liveYears && liveYears.length > 0) {
-          setYears(
-            liveYears.map((y) => ({
-              id: y.id,
-              nameBn: y.name,
-              nameEn: y.name,
-              startDate: y.start_date,
-              endDate: y.end_date,
-              isActive: y.is_active,
-              studentCount: 300,
-            })),
-          );
-        }
+        setYears(
+          (liveYears ?? []).map((y) => ({
+            id: y.id,
+            nameBn: y.name,
+            nameEn: y.name,
+            startDate: y.start_date,
+            endDate: y.end_date,
+            isActive: y.is_active,
+          })),
+        );
 
-        if (liveHolidays && liveHolidays.length > 0) {
-          setHolidays(
-            liveHolidays.map((h) => ({
-              id: h.id,
-              titleBn: h.name || h.title || 'ছুটি',
-              titleEn: h.title || h.name || 'Holiday',
-              startDate: h.start_date,
-              endDate: h.end_date,
-              daysCount: 1,
-              category: (h.holiday_type as HolidayItem['category']) || 'NATIONAL',
-              descriptionBn: h.description || 'নির্ধারিত প্রাতিষ্ঠানিক ছুটি।',
-            })),
-          );
-        }
+        setHolidays(
+          (liveHolidays ?? []).map((h) => ({
+            id: h.id,
+            titleBn: h.name || h.title || 'ছুটি',
+            titleEn: h.title || h.name || 'Holiday',
+            startDate: h.start_date,
+            endDate: h.end_date,
+            daysCount: countDays(h.start_date, h.end_date),
+            category: (h.holiday_type as HolidayItem['category']) || 'NATIONAL',
+            descriptionBn: h.description || 'নির্ধারিত প্রাতিষ্ঠানিক ছুটির দিন।',
+          })),
+        );
       } catch {
         // Fallback
       }
@@ -264,8 +196,14 @@ export function AcademicWorkflow() {
 
     try {
       await academicService.activateAcademicYear(id);
-    } catch {
-      // Optimistic update retained
+      await fetchLiveData();
+    } catch (err) {
+      setLoadError(
+        isBn
+          ? `শিক্ষাবর্ষ সক্রিয় করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not activate the academic year: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+      void fetchLiveData();
     }
   };
 
@@ -276,8 +214,14 @@ export function AcademicWorkflow() {
 
     try {
       await academicService.archiveAcademicYear(id);
-    } catch {
-      // Background sync
+      await fetchLiveData();
+    } catch (err) {
+      setLoadError(
+        isBn
+          ? `শিক্ষাবর্ষ আর্কাইভ করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not archive the academic year: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+      void fetchLiveData();
     }
   };
 
@@ -292,26 +236,39 @@ export function AcademicWorkflow() {
       startDate: yearForm.startDate,
       endDate: yearForm.endDate,
       isActive: yearForm.setAsActive,
-      studentCount: 0,
     };
 
     try {
-      await academicService.createAcademicYear({
+      const created = await academicService.createAcademicYear({
         name: newYear.nameBn,
         start_date: newYear.startDate,
         end_date: newYear.endDate,
         is_active: newYear.isActive,
       });
-    } catch {
-      // Local fallback
+      const savedYear: AcademicYearItem = {
+        ...newYear,
+        id: created.id,
+        nameBn: created.name,
+        nameEn: created.name,
+        startDate: created.start_date,
+        endDate: created.end_date,
+        isActive: created.is_active,
+      };
+      setYears((prev) => {
+        if (savedYear.isActive) {
+          return [savedYear, ...prev.map((y) => ({ ...y, isActive: false }))];
+        }
+        return [savedYear, ...prev];
+      });
+    } catch (err) {
+      setIsAddYearOpen(false);
+      setLoadError(
+        isBn
+          ? `শিক্ষাবর্ষ তৈরি করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not create the academic year: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+      return;
     }
-
-    setYears((prev) => {
-      if (newYear.isActive) {
-        return [newYear, ...prev.map((y) => ({ ...y, isActive: false }))];
-      }
-      return [newYear, ...prev];
-    });
 
     setIsAddYearOpen(false);
     setSuccessMessage(
@@ -339,24 +296,40 @@ export function AcademicWorkflow() {
       titleEn: holidayForm.titleEn.trim() || holidayForm.titleBn.trim(),
       startDate: holidayForm.startDate,
       endDate: holidayForm.endDate,
-      daysCount: 1,
+      daysCount: countDays(holidayForm.startDate, holidayForm.endDate),
       category: holidayForm.category,
-      descriptionBn: holidayForm.descriptionBn.trim() || 'নির্ধারিত প্রাতিষ্ঠানিক ছুটি।',
+      descriptionBn: holidayForm.descriptionBn.trim() || 'নির্ধারিত প্রাতিষ্ঠানিক ছুটির দিন।',
     };
 
     try {
-      await academicService.createHoliday({
+      const created = await academicService.createHoliday({
         name: newHoliday.titleBn,
         start_date: newHoliday.startDate,
         end_date: newHoliday.endDate,
         holiday_type: newHoliday.category,
         description: newHoliday.descriptionBn,
       });
-    } catch {
-      // Local fallback
+      setHolidays((prev) => [
+        {
+          ...newHoliday,
+          id: created.id,
+          titleBn: created.name || newHoliday.titleBn,
+          titleEn: created.title || created.name || newHoliday.titleEn,
+          startDate: created.start_date,
+          endDate: created.end_date,
+          daysCount: countDays(created.start_date, created.end_date),
+        },
+        ...prev,
+      ]);
+    } catch (err) {
+      setIsAddHolidayOpen(false);
+      setLoadError(
+        isBn
+          ? `ছুটি যোগ করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not add the holiday: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+      return;
     }
-
-    setHolidays((prev) => [newHoliday, ...prev]);
     setIsAddHolidayOpen(false);
     setSuccessMessage(
       isBn
@@ -383,8 +356,14 @@ export function AcademicWorkflow() {
 
     try {
       await academicService.deleteHoliday(id);
-    } catch {
-      // Background sync
+      await fetchLiveData();
+    } catch (err) {
+      setLoadError(
+        isBn
+          ? `ছুটি মুছে ফেলা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not delete the holiday: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
+      void fetchLiveData();
     }
   };
 
@@ -523,13 +502,6 @@ export function AcademicWorkflow() {
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4 pt-4">
-                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-                      <span>{isBn ? 'মোট তালিকাভুক্ত শিক্ষার্থী:' : 'Total Students:'}</span>
-                      <span className="font-bold text-slate-900 dark:text-slate-100">
-                        {year.studentCount} {isBn ? 'জন' : ''}
-                      </span>
-                    </div>
-
                     {canManage && (
                       <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                         {!year.isActive ? (
@@ -570,6 +542,22 @@ export function AcademicWorkflow() {
               ))}
             </div>
           )}
+
+          {!isLoading && years.length === 0 && (
+            <Card className="border-dashed border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
+              <CardContent className="flex flex-col items-center gap-2 p-8 text-center">
+                <Calendar className="h-8 w-8 text-slate-400" aria-hidden="true" />
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  {isBn ? 'এখনো কোনো শিক্ষাবর্ষ নেই' : 'No academic year yet'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isBn
+                    ? 'প্রথমে একটি শিক্ষাবর্ষ তৈরি করুন এবং সক্রিয় করুন, তারপর শ্রেণি যোগ করুন।'
+                    : 'Create your first academic year and set it active before adding classes.'}
+                </p>
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 
@@ -579,9 +567,7 @@ export function AcademicWorkflow() {
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {isBn
-                  ? '২০২৬ সালের সরকারি ও প্রাতিষ্ঠানিক ছুটির তালিকা'
-                  : 'Annual Holiday Schedule (2026)'}
+                {isBn ? 'সরকারি ও প্রাতিষ্ঠানিক ছুটির তালিকা' : 'Annual Holiday Schedule'}
               </h3>
               <p className="text-xs text-slate-500">
                 {isBn
@@ -672,6 +658,22 @@ export function AcademicWorkflow() {
               </Card>
             ))}
           </div>
+
+          {!isLoading && holidays.length === 0 && (
+            <Card className="border-dashed border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
+              <CardContent className="flex flex-col items-center gap-2 p-8 text-center">
+                <CalendarDays className="h-8 w-8 text-slate-400" aria-hidden="true" />
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  {isBn ? 'কোনো ছুটি যোগ করা হয়নি' : 'No holidays added yet'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isBn
+                    ? 'আপনার প্রতিষ্ঠানের ছুটির তালিকা যোগ করুন।'
+                    : 'Add your institution holidays to build the calendar.'}
+                </p>
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 

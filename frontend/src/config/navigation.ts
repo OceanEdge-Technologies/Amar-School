@@ -14,6 +14,7 @@ export interface NavItem {
     | 'LayoutDashboard'
     | 'School'
     | 'Layers'
+    | 'BookOpen'
     | 'Users'
     | 'UserCheck'
     | 'CalendarCheck'
@@ -90,6 +91,22 @@ export const NAVIGATION_ITEMS: NavItem[] = [
     iconName: 'School',
     roles: ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER', 'TEACHER'],
     institutionTypes: ['SCHOOL'],
+    section: 'academic',
+  },
+  {
+    id: 'subjects',
+    href: '/subjects',
+    titleKey: 'subjects',
+    titleBn: 'বিষয় তালিকা',
+    titleEn: 'Subjects',
+    iconName: 'BookOpen',
+    roles: [
+      'HEAD_TEACHER',
+      'COACHING_DIRECTOR',
+      'ASSISTANT_HEAD_TEACHER',
+      'AUTHORIZED_STAFF',
+      'TEACHER',
+    ],
     section: 'academic',
   },
   {

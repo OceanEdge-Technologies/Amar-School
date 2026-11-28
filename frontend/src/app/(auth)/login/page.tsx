@@ -32,7 +32,8 @@ function LoginContent() {
       : `${registeredInstitution ? `${registeredInstitution} ` : ''}is ready. Sign in with your PIN to open the dashboard.`
     : null;
 
-  const displayError = errorMessage ?? expiredNotice ?? registeredNotice;
+  // Registration success and expired-session hints are informational, not errors.
+  const noticeMessage = errorMessage ? null : (registeredNotice ?? expiredNotice);
 
   const handleLoginSubmit = async (data: { phone: string; pin: string }) => {
     setIsLoading(true);
@@ -89,7 +90,9 @@ function LoginContent() {
         onSubmit={handleLoginSubmit}
         defaultPhone={searchParams?.get('phone') || ''}
         isLoading={isLoading}
-        errorMessage={displayError}
+        errorMessage={errorMessage}
+        noticeMessage={noticeMessage}
+        noticeTone={isRegistered ? 'success' : 'warning'}
         onClearError={() => setErrorMessage(null)}
       />
     </div>

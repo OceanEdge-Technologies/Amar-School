@@ -97,14 +97,14 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             )}
             {...props}
           />
-          <div className="pointer-events-none absolute right-3 flex items-center">
-            {error ? (
+          <div className="absolute right-3 flex items-center">
+            {rightIcon ? (
+              <span className="text-slate-400 dark:text-slate-500">{rightIcon}</span>
+            ) : error ? (
               <AlertCircle className="h-4 w-4 text-rose-500" aria-hidden="true" />
             ) : isSuccess ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-            ) : (
-              rightIcon && <span className="text-slate-400 dark:text-slate-500">{rightIcon}</span>
-            )}
+            ) : null}
           </div>
         </div>
         {error && (

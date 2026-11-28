@@ -38,6 +38,7 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
       expect(hrefs).toContain('/dashboard');
       expect(hrefs).toContain('/academic');
       expect(hrefs).toContain('/classes');
+      expect(hrefs).toContain('/subjects');
       expect(hrefs).toContain('/students');
       expect(hrefs).toContain('/teachers');
       expect(hrefs).toContain('/attendance');
@@ -56,6 +57,7 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
 
       expect(hrefs).toContain('/dashboard');
       expect(hrefs).toContain('/batches');
+      expect(hrefs).toContain('/subjects');
       expect(hrefs).toContain('/students');
       expect(hrefs).toContain('/teachers');
       expect(hrefs).toContain('/attendance');
@@ -77,6 +79,7 @@ describe('Role-Based Navigation & Route Shells (OCE-100 / M6.4)', () => {
       expect(hrefs).toContain('/dashboard');
       expect(hrefs).toContain('/academic');
       expect(hrefs).toContain('/classes');
+      expect(hrefs).toContain('/subjects');
       expect(hrefs).toContain('/students');
       expect(hrefs).toContain('/teachers');
       expect(hrefs).toContain('/attendance');

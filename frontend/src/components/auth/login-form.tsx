@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Phone, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
+import { Phone, Lock, Eye, EyeOff, ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,6 +14,8 @@ export interface LoginFormProps {
   onSubmit?: (data: { phone: string; pin: string; rememberPhone: boolean }) => void | Promise<void>;
   isLoading?: boolean;
   errorMessage?: string | null;
+  noticeMessage?: string | null;
+  noticeTone?: 'success' | 'warning';
   onClearError?: () => void;
   onForgotPassword?: (phone?: string) => void;
   onRegister?: () => void;
@@ -27,6 +29,8 @@ export function LoginForm({
   onSubmit,
   isLoading = false,
   errorMessage,
+  noticeMessage,
+  noticeTone = 'success',
   onClearError,
   onForgotPassword,
   onRegister,
@@ -116,6 +120,32 @@ export function LoginForm({
 
   return (
     <form onSubmit={handleSubmit} className={cn('space-y-5', className)} noValidate>
+      {/* Informational Notice (registration success, expired session) */}
+      {noticeMessage && !errorMessage && (
+        <div
+          role="status"
+          className={cn(
+            'flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm',
+            noticeTone === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200'
+              : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200',
+          )}
+        >
+          {noticeTone === 'success' ? (
+            <CheckCircle2
+              className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+              aria-hidden="true"
+            />
+          ) : (
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+              aria-hidden="true"
+            />
+          )}
+          <p className="font-medium">{noticeMessage}</p>
+        </div>
+      )}
+
       {/* Top Error Alert */}
       {errorMessage && (
         <InlineError

@@ -5,10 +5,12 @@ import { I18nProvider } from '@/lib/i18n/context';
 import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
 import { academicService } from '@/lib/api/academic-service';
+import { teacherService } from '@/lib/api/teacher-service';
 import {
   StudentsWorkflow,
   TeachersWorkflow,
   ClassesWorkflow,
+  SubjectsWorkflow,
   BatchesWorkflow,
   AcademicWorkflow,
   AttendanceWorkflow,
@@ -441,14 +443,30 @@ vi.mock('@/lib/api/academic-service', () => {
   ];
   return {
     academicService: {
-      getClasses: vi.fn().mockResolvedValue([
-        {
-          id: 'class-1',
-          name: '১০ম শ্রেণি (ক শাখা)',
-          academic_year: 'year-1',
-          is_active: true,
-        },
-      ]),
+      getClasses: vi.fn().mockImplementation((params?: { class_type?: string }) =>
+        Promise.resolve(
+          params?.class_type === 'COACHING_BATCH'
+            ? [
+                {
+                  id: 'batch-1',
+                  name: 'উচ্চতর গণিত স্পেশাল ব্যাচ',
+                  academic_year: 'year-1',
+                  capacity: 35,
+                  is_active: true,
+                },
+              ]
+            : [
+                {
+                  id: 'class-1',
+                  name: '১০ম শ্রেণি (ক শাখা)',
+                  academic_year: 'year-1',
+                  capacity: 50,
+                  sort_order: 10,
+                  is_active: true,
+                },
+              ],
+        ),
+      ),
       getAcademicYears: vi.fn().mockResolvedValue([
         {
           id: 'year-1',
@@ -458,6 +476,33 @@ vi.mock('@/lib/api/academic-service', () => {
           is_active: true,
           created_at: '2026-01-01T00:00:00Z',
           updated_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'year-2',
+          name: '2025',
+          start_date: '2025-01-01',
+          end_date: '2025-12-31',
+          is_active: false,
+          created_at: '2025-01-01T00:00:00Z',
+          updated_at: '2025-01-01T00:00:00Z',
+        },
+      ]),
+      getHolidays: vi.fn().mockResolvedValue([
+        {
+          id: 'hol-1',
+          name: 'আন্তর্জাতিক মাতৃভাষা দিবস',
+          start_date: '2026-02-21',
+          end_date: '2026-02-21',
+          holiday_type: 'NATIONAL',
+          description: 'সরকারি ছুটি',
+        },
+        {
+          id: 'hol-2',
+          name: 'পবিত্র ঈদুল ফিতর',
+          start_date: '2026-03-19',
+          end_date: '2026-03-21',
+          holiday_type: 'RELIGIOUS',
+          description: 'ধর্মীয় ছুটি',
         },
       ]),
       getEnrollments: vi.fn().mockResolvedValue(enrollmentRows),
@@ -491,9 +536,21 @@ vi.mock('@/lib/api/academic-service', () => {
         is_active: true,
       }),
       archiveClass: vi.fn().mockResolvedValue({ id: 'class-1', is_active: false }),
-      createHoliday: vi.fn().mockResolvedValue({}),
+      createHoliday: vi.fn().mockResolvedValue({
+        id: 'hol-new',
+        name: 'নতুন ছুটি',
+        start_date: '2026-05-01',
+        end_date: '2026-05-01',
+        holiday_type: 'INSTITUTIONAL',
+      }),
       deleteHoliday: vi.fn().mockResolvedValue({}),
-      createAcademicYear: vi.fn().mockResolvedValue({}),
+      createAcademicYear: vi.fn().mockResolvedValue({
+        id: 'year-new',
+        name: '2027',
+        start_date: '2027-01-01',
+        end_date: '2027-12-31',
+        is_active: false,
+      }),
       activateAcademicYear: vi.fn().mockResolvedValue({}),
       archiveAcademicYear: vi.fn().mockResolvedValue({}),
       getInstitutionMemberships: vi.fn().mockResolvedValue([]),
@@ -699,35 +756,37 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
   });
 
   describe('ClassesWorkflow & BatchesWorkflow', () => {
-    it('renders school classes with student count and sections', () => {
+    it('renders school classes from the API, not demo fixtures', async () => {
       renderWithProviders(<ClassesWorkflow />);
 
-      expect(screen.getByText('১০ম শ্রেণি')).toBeInTheDocument();
-      expect(screen.getByText('৯ম শ্রেণি')).toBeInTheDocument();
-      expect(screen.getByText(/মোট 5টি শ্রেণি/)).toBeInTheDocument();
+      expect(await screen.findByText('১০ম শ্রেণি (ক শাখা)')).toBeInTheDocument();
+      expect(screen.getByText(/মোট 1টি শ্রেণি/)).toBeInTheDocument();
+      expect(screen.queryByText('৯ম শ্রেণি')).not.toBeInTheDocument();
     });
 
-    it('renders coaching batches with seat occupancy progress', () => {
+    it('renders coaching batches from the API with real capacity', async () => {
       renderWithProviders(<BatchesWorkflow />, { initialRole: 'COACHING_DIRECTOR' });
 
-      expect(screen.getByText('উচ্চতর গণিত স্পেশাল ব্যাচ (সকাল)')).toBeInTheDocument();
-      expect(screen.getAllByText('আসন পূরণ অনুপাত').length).toBeGreaterThan(0);
-      expect(screen.getByText(/30 \/ 35 জন/)).toBeInTheDocument();
+      expect(await screen.findByText('উচ্চতর গণিত স্পেশাল ব্যাচ')).toBeInTheDocument();
+      expect(screen.getByText(/আসন সক্ষমতা/)).toBeInTheDocument();
+      expect(screen.getByText(/35/)).toBeInTheDocument();
+      expect(screen.queryByText('পদার্থবিজ্ঞান বোর্ড প্রস্তুতি ব্যাচ')).not.toBeInTheDocument();
     });
 
-    it('enforces DEC-05 invariant: does NOT expose section management in UI', () => {
+    it('enforces DEC-05 invariant: does NOT expose section management in UI', async () => {
       renderWithProviders(<ClassesWorkflow />);
 
       // DEC-05: Sections in data model only, must NOT be exposed in Release One UI
       expect(screen.queryByText('শাখা সমূহ')).not.toBeInTheDocument();
       expect(screen.queryByLabelText('শাখার নাম *')).not.toBeInTheDocument();
       expect(screen.getByText('বিদ্যালয়ের শ্রেণি কাঠামো ব্যবস্থাপনা')).toBeInTheDocument();
-      expect(screen.getAllByText(/আসন সক্ষমতা/).length).toBeGreaterThan(0);
+      expect(await screen.findByText(/আসন সক্ষমতা/)).toBeInTheDocument();
     });
 
     it('archives an active class and updates status (OCE-80)', async () => {
       renderWithProviders(<ClassesWorkflow />);
 
+      await screen.findByText('১০ম শ্রেণি (ক শাখা)');
       const archiveButtons = screen.getAllByText('আর্কাইভ');
       fireEvent.click(archiveButtons[0]);
 
@@ -735,26 +794,117 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
     });
   });
 
+  describe('SubjectsWorkflow', () => {
+    const subjectRow = {
+      id: 'subject-1',
+      institution_id: 1,
+      name: 'ইসলাম ও নৈতিক শিক্ষা',
+      code: 'ISL',
+      is_active: true,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    };
+
+    it('renders the live subject catalogue with assigned teachers', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValueOnce({
+        count: 1,
+        results: [subjectRow],
+      });
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      expect(await screen.findByText('ইসলাম ও নৈতিক শিক্ষা')).toBeInTheDocument();
+      expect(screen.getByText(/কোড: ISL/)).toBeInTheDocument();
+      expect(screen.getByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
+      expect(screen.getAllByText('সক্রিয়').length).toBeGreaterThan(0);
+    });
+
+    it('creates a subject through the API and reports success', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValue({ count: 0, results: [] });
+      vi.mocked(teacherService.createSubject).mockResolvedValueOnce({
+        ...subjectRow,
+        id: 'subject-new',
+        name: 'গণিত',
+        code: 'MATH',
+      });
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      expect(await screen.findByText('এখনো কোনো বিষয় তৈরি হয়নি।')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('নতুন বিষয়'));
+
+      fireEvent.change(screen.getByLabelText('বিষয়ের নাম *'), {
+        target: { value: 'গণিত' },
+      });
+      fireEvent.change(screen.getByLabelText('কোড (ঐচ্ছিক)'), {
+        target: { value: 'MATH' },
+      });
+      fireEvent.click(screen.getByText('বিষয় তৈরি করুন'));
+
+      await waitFor(() =>
+        expect(teacherService.createSubject).toHaveBeenCalledWith({
+          name: 'গণিত',
+          code: 'MATH',
+        }),
+      );
+      expect(await screen.findByText('"গণিত" বিষয়টি যুক্ত হয়েছে।')).toBeInTheDocument();
+    });
+
+    it('deactivates a subject and shows the honest API error when it fails', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValue({
+        count: 1,
+        results: [subjectRow],
+      });
+      vi.mocked(teacherService.deactivateSubject).mockRejectedValueOnce(
+        new Error('Permission denied'),
+      );
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      fireEvent.click(await screen.findByText('নিষ্ক্রিয় করুন'));
+
+      expect(
+        await screen.findByText(/পরিবর্তন সংরক্ষণ করা যায়নি: Permission denied/),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/নিষ্ক্রিয় করা হয়েছে।/)).not.toBeInTheDocument();
+    });
+
+    it('hides management controls from teachers', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValue({
+        count: 1,
+        results: [subjectRow],
+      });
+
+      renderWithProviders(<SubjectsWorkflow />, { initialRole: 'TEACHER' });
+
+      expect(await screen.findByText('ইসলাম ও নৈতিক শিক্ষা')).toBeInTheDocument();
+      expect(screen.queryByText('নতুন বিষয়')).not.toBeInTheDocument();
+      expect(screen.queryByText('সম্পাদনা')).not.toBeInTheDocument();
+      expect(screen.queryByText('নিষ্ক্রিয় করুন')).not.toBeInTheDocument();
+    });
+  });
+
   describe('AcademicWorkflow (ADR D29)', () => {
-    it('renders academic years and allows setting an active year per D29', () => {
+    it('renders academic years and allows setting an active year per D29', async () => {
       renderWithProviders(<AcademicWorkflow />);
 
-      expect(screen.getByText('২০২৬ শিক্ষাবর্ষ')).toBeInTheDocument();
-      expect(screen.getByText('২০২৫ শিক্ষাবর্ষ')).toBeInTheDocument();
+      expect(await screen.findByText('2026')).toBeInTheDocument();
+      expect(screen.getByText('2025')).toBeInTheDocument();
       expect(screen.getByText('একক সক্রিয় শিক্ষাবর্ষ স্থাপত্য নীতি (ADR D29):')).toBeInTheDocument();
 
       const activateBtn = screen.getByText('এই বছরটি সক্রিয় করুন');
       fireEvent.click(activateBtn);
 
       expect(
-        screen.getByText(/D29 নীতি অনুসারে "২০২৫ শিক্ষাবর্ষ"-কে সক্রিয় শিক্ষাবর্ষ নির্ধারণ করা হয়েছে/),
+        screen.getByText(/D29 নীতি অনুসারে "2025"-কে সক্রিয় শিক্ষাবর্ষ নির্ধারণ করা হয়েছে/),
       ).toBeInTheDocument();
     });
 
-    it('archives an academic year and removes a holiday (OCE-80)', () => {
+    it('archives an academic year and removes a holiday (OCE-80)', async () => {
       renderWithProviders(<AcademicWorkflow />);
 
-      const archiveYearBtn = screen.getByLabelText('২০২৫ শিক্ষাবর্ষ আর্কাইভ করুন');
+      await screen.findByText('2026');
+      const archiveYearBtn = screen.getByLabelText('2025 আর্কাইভ করুন');
       fireEvent.click(archiveYearBtn);
 
       expect(screen.getByText('শিক্ষাবর্ষ আর্কাইভ করা হয়েছে।')).toBeInTheDocument();
@@ -766,12 +916,13 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getByText('ছুটি ক্যালেন্ডার থেকে অপসারণ করা হয়েছে।')).toBeInTheDocument();
     });
 
-    it('switches to holiday calendar tab', () => {
+    it('switches to holiday calendar tab', async () => {
       renderWithProviders(<AcademicWorkflow />);
 
+      await screen.findByText('2026');
       fireEvent.click(screen.getByText('ছুটির তালিকা ও ক্যালেন্ডার'));
-      expect(screen.getByText('আন্তর্জাতিক মাতৃভাষা দিবস')).toBeInTheDocument();
-      expect(screen.getByText('পবিত্র ঈদুল ফিতর ও গ্রীষ্মকালীন অবকাশ')).toBeInTheDocument();
+      expect(await screen.findByText('আন্তর্জাতিক মাতৃভাষা দিবস')).toBeInTheDocument();
+      expect(screen.getByText('পবিত্র ঈদুল ফিতর')).toBeInTheDocument();
     });
   });
 

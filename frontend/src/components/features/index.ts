@@ -1,6 +1,7 @@
 export * from './students-workflow';
 export * from './teachers-workflow';
 export * from './classes-workflow';
+export * from './subjects-workflow';
 export * from './batches-workflow';
 export * from './academic-workflow';
 export * from './attendance-workflow';
