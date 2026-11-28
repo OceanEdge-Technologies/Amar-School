@@ -295,6 +295,28 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
         }),
       );
     });
+
+    it('lets the user search and select an institution by Bangla or English name', () => {
+      renderWithI18n(
+        <RegistrationForm
+          onSubmit={vi.fn()}
+          institutionOptions={[
+            { value: '1', label: 'UAT Model School (uat-model)' },
+            { value: '2', label: 'আদর্শ উচ্চ বিদ্যালয় (adarsha)' },
+          ]}
+        />,
+      );
+
+      const institution = screen.getByRole('combobox', { name: /প্রতিষ্ঠান/i });
+      fireEvent.click(institution);
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'আদর্শ' } });
+
+      expect(screen.getByRole('option', { name: /আদর্শ উচ্চ বিদ্যালয়/i })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /UAT Model School/i })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('option', { name: /আদর্শ উচ্চ বিদ্যালয়/i }));
+      expect(institution).toHaveTextContent('আদর্শ উচ্চ বিদ্যালয় (adarsha)');
+    });
   });
 
   describe('RegistrationPending', () => {
@@ -322,6 +344,28 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       const backBtn = screen.getByRole('button', { name: /লগইন পেজে ফিরুন/i });
       fireEvent.click(backBtn);
       expect(handleBack).toHaveBeenCalled();
+    });
+
+    it('does not show demo placeholder values when no data is supplied', () => {
+      renderWithI18n(<RegistrationPending />);
+
+      expect(screen.queryByText('REG-2026-89412')).not.toBeInTheDocument();
+      expect(screen.queryByText('01711000001')).not.toBeInTheDocument();
+      expect(screen.queryByText('আদর্শ উচ্চ বিদ্যালয়')).not.toBeInTheDocument();
+      expect(screen.queryByText(/01711\*\*\*\*0001/)).not.toBeInTheDocument();
+    });
+
+    it('uses a valid readable dark-mode surface for the approval notice', () => {
+      renderWithI18n(<RegistrationPending />);
+
+      const noticeText = screen.getByText(
+        /প্রধান শিক্ষক বা কোচিং পরিচালক আপনার আবেদন যাচাই করে অনুমোদন করবেন/i,
+      );
+      const surface = noticeText.closest('div.rounded-xl');
+      expect(surface).not.toBeNull();
+      expect(surface?.className).not.toContain('slate-850');
+      expect(surface?.className).toContain('dark:bg-slate-800/60');
+      expect(surface?.className).toContain('dark:text-slate-200');
     });
   });
 

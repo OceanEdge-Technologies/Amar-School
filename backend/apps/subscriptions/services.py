@@ -57,6 +57,8 @@ def _plan_payload(plan: Plan) -> dict[str, Any]:
         "currency_code": plan.currency_code,
         "student_limit": plan.student_limit,
         "unlimited_students": plan.unlimited_students,
+        "storage_limit_bytes": plan.storage_limit_bytes,
+        "unlimited_storage": plan.unlimited_storage,
         "is_active": plan.is_active,
         "entitlements": _bool_map(plan),
     }
@@ -135,6 +137,8 @@ class SubscriptionService:
         price_amount: Decimal | str,
         student_limit: int | None = None,
         unlimited_students: bool = False,
+        storage_limit_bytes: int | None = None,
+        unlimited_storage: bool = False,
         is_active: bool = True,
         entitlements: dict[str, bool] | None = None,
         actor_user: User | None = None,
@@ -154,6 +158,8 @@ class SubscriptionService:
             price_amount=Decimal(str(price_amount)),
             student_limit=student_limit,
             unlimited_students=unlimited_students,
+            storage_limit_bytes=storage_limit_bytes,
+            unlimited_storage=unlimited_storage,
             is_active=is_active,
         )
         plan.full_clean()
@@ -187,6 +193,8 @@ class SubscriptionService:
         institution_type: str | None = None,
         student_limit: int | None | object = UNSET,
         unlimited_students: bool | None = None,
+        storage_limit_bytes: int | None | object = UNSET,
+        unlimited_storage: bool | None = None,
         is_active: bool | None = None,
         entitlements: dict[str, bool] | None = None,
         actor_user: User | None = None,
@@ -205,6 +213,10 @@ class SubscriptionService:
             plan.student_limit = student_limit
         if unlimited_students is not None:
             plan.unlimited_students = unlimited_students
+        if storage_limit_bytes is not UNSET:
+            plan.storage_limit_bytes = storage_limit_bytes
+        if unlimited_storage is not None:
+            plan.unlimited_storage = unlimited_storage
         if is_active is not None:
             if not is_active and plan.assignments.filter(status=AssignmentStatus.ACTIVE).exists():
                 raise PlanConstraintViolation(
@@ -445,6 +457,8 @@ class SubscriptionService:
 
     @classmethod
     def snapshot(cls, institution: Institution) -> dict[str, Any]:
+        from apps.common.storage.quota import storage_snapshot
+
         assignment = cls.get_active_assignment(institution)
         if assignment is None:
             return {
@@ -454,6 +468,7 @@ class SubscriptionService:
                     code: code in MANDATORY_ENTITLEMENTS for code in ALL_ENTITLEMENT_CODES
                 },
                 "usage": {"student_count": cls.count_students(institution), "student_limit": None},
+                "storage": storage_snapshot(institution),
                 "assignment": None,
             }
 
@@ -467,6 +482,8 @@ class SubscriptionService:
                 "currency_code": plan.currency_code,
                 "student_limit": plan.student_limit,
                 "unlimited_students": plan.unlimited_students,
+                "storage_limit_bytes": plan.storage_limit_bytes,
+                "unlimited_storage": plan.unlimited_storage,
             },
             "entitlements": _bool_map(plan),
             "usage": {
@@ -474,6 +491,7 @@ class SubscriptionService:
                 "student_limit": plan.student_limit,
                 "unlimited_students": plan.unlimited_students,
             },
+            "storage": storage_snapshot(institution),
             "assignment": {
                 "effective_from": assignment.effective_from.isoformat(),
                 "status": assignment.status,

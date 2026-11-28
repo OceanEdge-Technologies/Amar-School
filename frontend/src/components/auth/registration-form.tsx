@@ -6,6 +6,7 @@ import { User, Phone, Lock, Building, ArrowRight, ShieldCheck, Eye, EyeOff } fro
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { InlineError } from '@/components/feedback/inline-error';
 import { useI18n } from '@/lib/i18n/context';
 import { cn } from '@/lib/utils';
@@ -390,15 +391,24 @@ export function RegistrationForm({
       ) : (
         <>
           <div>
-            <Select
+            <SearchableSelect
               id="reg-institution"
               label={dict.auth.institutionLabel}
               value={formData.institutionId}
-              onChange={(e) => {
-                setFormData({ ...formData, institutionId: e.target.value });
+              onChange={(value) => {
+                setFormData({ ...formData, institutionId: value });
                 if (errors.institutionId) setErrors({ ...errors, institutionId: undefined });
               }}
               options={resolvedInstitutionOptions}
+              placeholder={
+                isBn ? 'প্রতিষ্ঠান খুঁজে নির্বাচন করুন' : 'Search and select an institution'
+              }
+              searchPlaceholder={
+                isBn ? 'নাম বা কোড লিখে খুঁজুন…' : 'Search by name or code…'
+              }
+              emptyMessage={
+                isBn ? 'কোনো প্রতিষ্ঠান খুঁজে পাওয়া যায়নি।' : 'No institution matches your search.'
+              }
               error={errors.institutionId}
               disabled={isLoading}
               required

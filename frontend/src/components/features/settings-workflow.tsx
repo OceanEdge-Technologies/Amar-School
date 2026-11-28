@@ -6,11 +6,13 @@ import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { notificationService } from '@/lib/api/notification-service';
 import { academicService } from '@/lib/api/academic-service';
+import { subscriptionService } from '@/lib/api/subscription-service';
 import {
   AiNoteAnalysisResponse,
   AiQuestionGenerationResponse,
   AuditLogRecord,
   SmsRecord,
+  StorageUsageRecord,
 } from '@/lib/api/types';
 import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -60,6 +62,18 @@ function formatLogDate(dateString?: string | null, isBn = true): string {
   }
 }
 
+function formatStorageBytes(bytes: number, isBn: boolean): string {
+  const gb = 1024 * 1024 * 1024;
+  const mb = 1024 * 1024;
+  if (bytes >= gb) {
+    return `${formatNumber((bytes / gb).toFixed(1), isBn ? 'bn' : 'en')} GB`;
+  }
+  if (bytes >= mb) {
+    return `${formatNumber((bytes / mb).toFixed(1), isBn ? 'bn' : 'en')} MB`;
+  }
+  return `${formatNumber(bytes, isBn ? 'bn' : 'en')} B`;
+}
+
 export function SettingsWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
@@ -68,6 +82,8 @@ export function SettingsWorkflow() {
   const [activeTab, setActiveTab] = useState<'PROFILE' | 'SMS' | 'AUDIT' | 'ENTITLEMENTS'>(
     'PROFILE',
   );
+  const [storageUsage, setStorageUsage] = useState<StorageUsageRecord | null>(null);
+  const [isStorageLoading, setIsStorageLoading] = useState(false);
   const [profile, setProfile] = useState<InstitutionProfile>({
     id: '',
     nameBn: '',
@@ -153,6 +169,25 @@ export function SettingsWorkflow() {
       setIsAuditLoading(false);
     }
   }, [institutionId, canViewAudit]);
+
+  const loadStorageUsage = useCallback(async () => {
+    setIsStorageLoading(true);
+    try {
+      const snapshot = await subscriptionService.getSnapshot();
+      setStorageUsage(snapshot.storage);
+    } catch {
+      setStorageUsage(null);
+    } finally {
+      setIsStorageLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'ENTITLEMENTS') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void loadStorageUsage();
+    }
+  }, [activeTab, loadStorageUsage]);
 
   const handleTabChange = (tab: 'PROFILE' | 'SMS' | 'AUDIT' | 'ENTITLEMENTS') => {
     setActiveTab(tab);
@@ -774,6 +809,89 @@ export function SettingsWorkflow() {
       {/* Tab 4: Entitlements & AI Preview */}
       {activeTab === 'ENTITLEMENTS' && (
         <div className="space-y-6">
+          {/* Private storage allowance (D79) */}
+          <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
+              <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                {isBn ? 'প্রাইভেট স্টোরেজ ব্যবহার' : 'Private storage usage'}
+              </CardTitle>
+              <p className="text-xs text-slate-500">
+                {isBn
+                  ? 'প্ল্যান অনুযায়ী ডকুমেন্ট, ক্লাস নোট ও সাধারণ ফাইলের মোট সীমা'
+                  : 'Total allowance for documents, class notes and general uploads'}
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-3 pt-4">
+              {isStorageLoading ? (
+                <p className="text-xs text-slate-500">{isBn ? 'লোড হচ্ছে…' : 'Loading…'}</p>
+              ) : storageUsage ? (
+                <>
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {formatStorageBytes(storageUsage.used_bytes, isBn)}
+                      <span className="font-normal text-slate-500">
+                        {' / '}
+                        {storageUsage.unlimited
+                          ? isBn
+                            ? 'আনলিমিটেড'
+                            : 'Unlimited'
+                          : formatStorageBytes(storageUsage.limit_bytes ?? 0, isBn)}
+                      </span>
+                    </p>
+                    <Badge variant="outline" className="font-mono text-[11px]">
+                      {storageUsage.plan ?? (isBn ? 'ফ্রি' : 'Free')}
+                    </Badge>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={
+                      storageUsage.unlimited || !storageUsage.limit_bytes
+                        ? 0
+                        : Math.min(
+                            100,
+                            Math.round(
+                              (storageUsage.used_bytes / storageUsage.limit_bytes) * 100,
+                            ),
+                          )
+                    }
+                    className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+                  >
+                    <div
+                      className="h-full rounded-full bg-emerald-600"
+                      style={{
+                        width: `${
+                          storageUsage.unlimited || !storageUsage.limit_bytes
+                            ? 0
+                            : Math.min(
+                                100,
+                                Math.round(
+                                  (storageUsage.used_bytes / storageUsage.limit_bytes) * 100,
+                                ),
+                              )
+                        }%`,
+                      }}
+                    />
+                  </div>
+                  {!storageUsage.unlimited && storageUsage.remaining_bytes !== null && (
+                    <p className="text-xs text-slate-500">
+                      {isBn
+                        ? `বাকি: ${formatStorageBytes(storageUsage.remaining_bytes, isBn)}`
+                        : `Remaining: ${formatStorageBytes(storageUsage.remaining_bytes, isBn)}`}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  {isBn
+                    ? 'স্টোরেজ ব্যবহারের তথ্য পাওয়া যায়নি।'
+                    : 'Storage usage could not be loaded.'}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Plan Entitlement Matrix Card (OCE-50 Boundary) */}
           <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">

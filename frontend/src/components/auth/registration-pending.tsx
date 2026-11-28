@@ -80,9 +80,9 @@ export function RegistrationPending({
         <CardContent className="space-y-3 p-4 text-xs">
           {/* Reference ID (only when the backend supplied one) */}
           {referenceNumber && (
-            <div className="flex items-center justify-between border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
-              <span className="text-slate-500 dark:text-slate-400">{dict.auth.refNumber}:</span>
-              <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
+              <span className="shrink-0 text-slate-500 dark:text-slate-400">{dict.auth.refNumber}:</span>
+              <div className="flex min-w-0 items-center gap-2">
                 <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
                   {referenceNumber}
                 </span>
@@ -103,23 +103,23 @@ export function RegistrationPending({
           )}
 
           {/* Institution */}
-          <div className="flex items-center justify-between border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
-            <span className="text-slate-500 dark:text-slate-400">
+          <div className="flex min-w-0 items-center justify-between gap-2 border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
+            <span className="shrink-0 text-slate-500 dark:text-slate-400">
               {dict.auth.institutionLabel}:
             </span>
-            <span className="font-medium text-slate-800 dark:text-slate-200">
+            <span className="min-w-0 text-right font-medium break-words text-slate-800 dark:text-slate-200">
               {institutionName || '—'}
             </span>
           </div>
 
           {/* Mobile */}
-          <div className="flex items-center justify-between border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
-            <span className="text-slate-500 dark:text-slate-400">{dict.auth.phoneLabel}:</span>
+          <div className="flex items-center justify-between gap-2 border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
+            <span className="shrink-0 text-slate-500 dark:text-slate-400">{dict.auth.phoneLabel}:</span>
             <span className="font-mono text-slate-800 dark:text-slate-200">{maskedPhone}</span>
           </div>
 
           {/* Date */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-slate-500 dark:text-slate-400">{dict.auth.submissionDate}:</span>
             <span className="text-slate-800 dark:text-slate-200">{formattedDate}</span>
           </div>
@@ -127,7 +127,7 @@ export function RegistrationPending({
       </Card>
 
       {/* Explanatory Notice */}
-      <div className="dark:bg-slate-850 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-300">
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-xs leading-relaxed break-words text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
         <div className="flex items-start gap-2.5">
           <ShieldCheck
             className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
@@ -147,7 +147,7 @@ export function RegistrationPending({
       )}
 
       {/* Actions */}
-      <div className="flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row">
+      <div className="flex flex-col items-center justify-center gap-3 pt-4 sm:flex-row">
         {onRefreshStatus && (
           <Button
             type="button"

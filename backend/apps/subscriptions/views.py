@@ -125,6 +125,8 @@ class PlanListCreateView(PlatformOwnerView):
                 price_amount=data["price_amount"],
                 student_limit=data.get("student_limit"),
                 unlimited_students=data.get("unlimited_students", False),
+                storage_limit_bytes=data.get("storage_limit_bytes"),
+                unlimited_storage=data.get("unlimited_storage", False),
                 is_active=data.get("is_active", True),
                 entitlements=data.get("entitlements"),
                 **_audit_context(request),
@@ -159,6 +161,9 @@ class PlanDetailView(PlatformOwnerView):
             )
 
         student_limit = data["student_limit"] if "student_limit" in data else UNSET
+        storage_limit_bytes = (
+            data["storage_limit_bytes"] if "storage_limit_bytes" in data else UNSET
+        )
 
         try:
             plan = SubscriptionService.update_plan(
@@ -167,6 +172,8 @@ class PlanDetailView(PlatformOwnerView):
                 price_amount=data.get("price_amount"),
                 student_limit=student_limit,
                 unlimited_students=data.get("unlimited_students"),
+                storage_limit_bytes=storage_limit_bytes,
+                unlimited_storage=data.get("unlimited_storage"),
                 is_active=data.get("is_active"),
                 entitlements=data.get("entitlements"),
                 **_audit_context(request),
