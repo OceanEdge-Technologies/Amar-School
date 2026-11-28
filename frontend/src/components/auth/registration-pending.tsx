@@ -107,7 +107,7 @@ export function RegistrationPending({
             <span className="shrink-0 text-slate-500 dark:text-slate-400">
               {dict.auth.institutionLabel}:
             </span>
-            <span className="min-w-0 truncate text-right font-medium text-slate-800 dark:text-slate-200">
+            <span className="min-w-0 text-right font-medium break-words text-slate-800 dark:text-slate-200">
               {institutionName || '—'}
             </span>
           </div>
