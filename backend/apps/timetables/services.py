@@ -85,12 +85,16 @@ class TimetableService:
         teacher_membership: InstitutionMembership,
     ) -> None:
         """Require an active class-subject link and teacher eligibility (D78)."""
-        link = ClassSubject.all_objects.filter(
-            institution=institution,
-            academic_class=academic_class,
-            subject=subject,
-            is_active=True,
-        ).first()
+        link = (
+            ClassSubject.all_objects.select_for_update()
+            .filter(
+                institution=institution,
+                academic_class=academic_class,
+                subject=subject,
+                is_active=True,
+            )
+            .first()
+        )
         if link is None:
             raise ValidationError(
                 {
@@ -100,13 +104,17 @@ class TimetableService:
                     )
                 }
             )
-        eligible = ClassSubjectTeacher.all_objects.filter(
-            institution=institution,
-            class_subject=link,
-            teacher_membership=teacher_membership,
-            is_active=True,
-        ).exists()
-        if not eligible:
+        eligible = (
+            ClassSubjectTeacher.all_objects.select_for_update()
+            .filter(
+                institution=institution,
+                class_subject=link,
+                teacher_membership=teacher_membership,
+                is_active=True,
+            )
+            .first()
+        )
+        if eligible is None:
             raise ValidationError(
                 {
                     "teacher_membership_id": _(
