@@ -5,10 +5,12 @@ import { I18nProvider } from '@/lib/i18n/context';
 import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
 import { academicService } from '@/lib/api/academic-service';
+import { teacherService } from '@/lib/api/teacher-service';
 import {
   StudentsWorkflow,
   TeachersWorkflow,
   ClassesWorkflow,
+  SubjectsWorkflow,
   BatchesWorkflow,
   AcademicWorkflow,
   AttendanceWorkflow,
@@ -789,6 +791,96 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       fireEvent.click(archiveButtons[0]);
 
       expect(await screen.findByText('শ্রেণি সফলভাবে আর্কাইভ করা হয়েছে।')).toBeInTheDocument();
+    });
+  });
+
+  describe('SubjectsWorkflow', () => {
+    const subjectRow = {
+      id: 'subject-1',
+      institution_id: 1,
+      name: 'ইসলাম ও নৈতিক শিক্ষা',
+      code: 'ISL',
+      is_active: true,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    };
+
+    it('renders the live subject catalogue with assigned teachers', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValueOnce({
+        count: 1,
+        results: [subjectRow],
+      });
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      expect(await screen.findByText('ইসলাম ও নৈতিক শিক্ষা')).toBeInTheDocument();
+      expect(screen.getByText(/কোড: ISL/)).toBeInTheDocument();
+      expect(screen.getByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
+      expect(screen.getAllByText('সক্রিয়').length).toBeGreaterThan(0);
+    });
+
+    it('creates a subject through the API and reports success', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValue({ count: 0, results: [] });
+      vi.mocked(teacherService.createSubject).mockResolvedValueOnce({
+        ...subjectRow,
+        id: 'subject-new',
+        name: 'গণিত',
+        code: 'MATH',
+      });
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      expect(await screen.findByText('এখনো কোনো বিষয় তৈরি হয়নি।')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('নতুন বিষয়'));
+
+      fireEvent.change(screen.getByLabelText('বিষয়ের নাম *'), {
+        target: { value: 'গণিত' },
+      });
+      fireEvent.change(screen.getByLabelText('কোড (ঐচ্ছিক)'), {
+        target: { value: 'MATH' },
+      });
+      fireEvent.click(screen.getByText('বিষয় তৈরি করুন'));
+
+      await waitFor(() =>
+        expect(teacherService.createSubject).toHaveBeenCalledWith({
+          name: 'গণিত',
+          code: 'MATH',
+        }),
+      );
+      expect(await screen.findByText('"গণিত" বিষয়টি যুক্ত হয়েছে।')).toBeInTheDocument();
+    });
+
+    it('deactivates a subject and shows the honest API error when it fails', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValue({
+        count: 1,
+        results: [subjectRow],
+      });
+      vi.mocked(teacherService.deactivateSubject).mockRejectedValueOnce(
+        new Error('Permission denied'),
+      );
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      fireEvent.click(await screen.findByText('নিষ্ক্রিয় করুন'));
+
+      expect(
+        await screen.findByText(/পরিবর্তন সংরক্ষণ করা যায়নি: Permission denied/),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/নিষ্ক্রিয় করা হয়েছে।/)).not.toBeInTheDocument();
+    });
+
+    it('hides management controls from teachers', async () => {
+      vi.mocked(teacherService.getSubjects).mockResolvedValue({
+        count: 1,
+        results: [subjectRow],
+      });
+
+      renderWithProviders(<SubjectsWorkflow />, { initialRole: 'TEACHER' });
+
+      expect(await screen.findByText('ইসলাম ও নৈতিক শিক্ষা')).toBeInTheDocument();
+      expect(screen.queryByText('নতুন বিষয়')).not.toBeInTheDocument();
+      expect(screen.queryByText('সম্পাদনা')).not.toBeInTheDocument();
+      expect(screen.queryByText('নিষ্ক্রিয় করুন')).not.toBeInTheDocument();
     });
   });
 

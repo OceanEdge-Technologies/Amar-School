@@ -49,6 +49,7 @@ export interface Dictionary {
     reports: string;
     batches: string;
     classes: string;
+    subjects: string;
     notifications: string;
     collapseSidebar: string;
     expandSidebar: string;
@@ -78,6 +79,8 @@ export interface Dictionary {
     batchesDesc: string;
     classesTitle: string;
     classesDesc: string;
+    subjectsTitle: string;
+    subjectsDesc: string;
     studentsTitle: string;
     studentsDesc: string;
     teachersTitle: string;
@@ -384,6 +387,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       reports: 'রিপোর্ট ও বিশ্লেষণ',
       batches: 'কোচিং ব্যাচ',
       classes: 'শ্রেণি ও শাখা',
+      subjects: 'বিষয় তালিকা',
       notifications: 'বিজ্ঞপ্তি',
       collapseSidebar: 'সাইডবার সঙ্কুচিত করুন',
       expandSidebar: 'সাইডবার প্রসারিত করুন',
@@ -413,6 +417,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       batchesDesc: 'কোচিং সেন্টারের ব্যাচ শিডিউল, আসন ও শিক্ষার্থী অন্তর্ভুক্তি।',
       classesTitle: 'শ্রেণি ও শাখা',
       classesDesc: 'বিদ্যালয়ের শ্রেণি তালিকা, রোল ও বিভাগীয় বিন্যাস।',
+      subjectsTitle: 'বিষয় তালিকা',
+      subjectsDesc: 'প্রতিষ্ঠানের বিষয় তৈরি, হালনাগাদ ও শিক্ষক বরাদ্দ ব্যবস্থাপনা।',
       studentsTitle: 'শিক্ষার্থী ব্যবস্থাপনা',
       studentsDesc: 'শিক্ষার্থী তালিকা, ভর্তি তথ্য, অভিভাবক ও প্রোফাইল ব্যবস্থাপনা।',
       teachersTitle: 'শিক্ষক ও স্টাফ তালিকা',
@@ -721,6 +727,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       reports: 'Reports & Analytics',
       batches: 'Coaching Batches',
       classes: 'Classes & Sections',
+      subjects: 'Subjects',
       notifications: 'Notifications',
       collapseSidebar: 'Collapse Sidebar',
       expandSidebar: 'Expand Sidebar',
@@ -752,6 +759,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       batchesDesc: 'Manage coaching center batches, schedules, seat caps, and enrollments.',
       classesTitle: 'Classes & Sections',
       classesDesc: 'School class rosters, section divisions, and student class allocations.',
+      subjectsTitle: 'Subject Catalogue',
+      subjectsDesc: 'Create and maintain institution subjects and assign them to teachers.',
       studentsTitle: 'Student Management',
       studentsDesc: 'Student directory, admissions, guardian linkages, and student profiles.',
       teachersTitle: 'Teachers & Staff',

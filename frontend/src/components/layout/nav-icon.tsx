@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   School,
   Layers,
+  BookOpen,
   Users,
   UserCheck,
   CalendarCheck,
@@ -28,6 +29,8 @@ export function NavIcon({ name, ...props }: NavIconProps) {
       return <School {...props} />;
     case 'Layers':
       return <Layers {...props} />;
+    case 'BookOpen':
+      return <BookOpen {...props} />;
     case 'Users':
       return <Users {...props} />;
     case 'UserCheck':
