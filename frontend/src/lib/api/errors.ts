@@ -355,6 +355,34 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/**
+ * Return the most specific user-facing message for an API failure.
+ *
+ * DRF field errors arrive in ``details`` while ``message`` stays generic
+ * ("Request failed with status 409"). Prefer the concrete field messages so
+ * duplicate links or timetable conflicts explain what actually went wrong.
+ */
+export function getApiErrorMessage(
+  error: unknown,
+  locale: 'bn' | 'en' = 'bn',
+  fallback = '',
+): string {
+  if (isApiError(error)) {
+    const details = error.details as unknown as Record<string, unknown>;
+    const fieldMessages = Object.values(details)
+      .flatMap((value) => (Array.isArray(value) ? value : [value]))
+      .filter((value): value is string => typeof value === 'string' && value.length > 0);
+    if (fieldMessages.length > 0) {
+      return fieldMessages.join(' ');
+    }
+    return error.getUserMessage(locale) || error.message;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export function isAuthError(error: unknown): boolean {
   if (!isApiError(error)) return false;
   return (

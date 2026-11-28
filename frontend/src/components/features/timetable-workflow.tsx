@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { useSession } from '@/lib/session/session-context';
 import { timetableService } from '@/lib/api/timetable-service';
 import { academicService } from '@/lib/api/academic-service';
@@ -254,7 +255,7 @@ export function TimetableWorkflow() {
       setIsDialogOpen(false);
       showFeedback(isBn ? 'রুটিন এন্ট্রি সফলভাবে তৈরি হয়েছে।' : 'Timetable entry created.', null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Save failed';
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Save failed');
       const localized = isBn
         ? `রুটিন সংরক্ষণ ব্যর্থ: ${message}`
         : `Failed to save timetable entry: ${message}`;
@@ -271,7 +272,7 @@ export function TimetableWorkflow() {
       setAssignments((prev) => prev.filter((item) => item.id !== id));
       showFeedback(isBn ? 'রুটিন এন্ট্রি মুছে ফেলা হয়েছে।' : 'Timetable entry removed.', null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Delete failed';
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Delete failed');
       showFeedback(null, isBn ? `মুছে ফেলা ব্যর্থ: ${message}` : `Delete failed: ${message}`);
     }
   };

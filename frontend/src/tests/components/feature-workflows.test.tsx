@@ -935,12 +935,20 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       ).toBeInTheDocument();
     });
 
-    it('keeps the form values and shows the conflict message on save failure', async () => {
+    it('keeps the form values and shows the concrete conflict message on save failure', async () => {
+      const { ApiError } = await import('@/lib/api/errors');
       vi.mocked(classSubjectService.list).mockResolvedValue({ count: 1, results: [links[0]] });
       vi.mocked(timetableService.createAssignment).mockRejectedValueOnce(
-        new Error(
-          'Teacher মাওলানা রফিকুল ইসলাম already teaches ৯ম শ্রেণি on Sunday from 08:30 to 09:15',
-        ),
+        new ApiError({
+          status: 400,
+          code: 'VALIDATION_ERROR',
+          message: 'Request failed with status 400',
+          details: {
+            slot: [
+              'Teacher মাওলানা রফিকুল ইসলাম already teaches ৯ম শ্রেণি on Sunday from 08:30 to 09:15.',
+            ],
+          },
+        }),
       );
 
       renderWithProviders(<TimetableWorkflow />);
@@ -950,6 +958,11 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       fireEvent.click(screen.getByText('সংরক্ষণ করুন'));
 
       expect((await screen.findAllByText(/রুটিন সংরক্ষণ ব্যর্থ/)).length).toBeGreaterThan(0);
+      expect(
+        (await screen.findAllByText(/Teacher মাওলানা রফিকুল ইসলাম already teaches ৯ম শ্রেণি/))
+          .length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/Request failed with status 400/)).not.toBeInTheDocument();
       expect(screen.getByText('রুটিন এন্ট্রি তৈরি')).toBeInTheDocument();
       expect(screen.getByLabelText('বার')).toHaveValue('6');
       expect(screen.getByLabelText('বিষয়')).toHaveValue('subject-1');
@@ -1049,6 +1062,50 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
         }),
       );
       expect(await screen.findByText('শ্রেণির সাথে বিষয়টি সংযুক্ত হয়েছে।')).toBeInTheDocument();
+    });
+
+    it('shows the concrete duplicate-link message instead of a raw 409 status', async () => {
+      const { ApiError } = await import('@/lib/api/errors');
+      vi.mocked(classSubjectService.list).mockResolvedValue({ count: 0, results: [] });
+      vi.mocked(teacherService.getSubjects).mockResolvedValueOnce({
+        count: 1,
+        results: [
+          {
+            id: 'subject-1',
+            institution_id: 1,
+            name: 'গণিত',
+            code: 'MATH',
+            is_active: true,
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+      });
+      vi.mocked(classSubjectService.create).mockRejectedValueOnce(
+        new ApiError({
+          status: 409,
+          code: 'CONFLICT',
+          message: 'Request failed with status 409',
+          details: {
+            subject_id: ['This subject is already linked to the selected class.'],
+          },
+        }),
+      );
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      fireEvent.click(await screen.findByText('নতুন বিষয়'));
+      fireEvent.change(await screen.findByLabelText(/^বিষয়/), {
+        target: { value: 'subject-1' },
+      });
+      fireEvent.click(screen.getByText('সংযুক্ত করুন'));
+
+      expect(
+        await screen.findByText(
+          /সংযুক্ত করা যায়নি: This subject is already linked to the selected class\./,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Request failed with status 409/)).not.toBeInTheDocument();
     });
 
     it('shows affected timetable entries instead of silently deactivating', async () => {

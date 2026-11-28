@@ -7,7 +7,7 @@ import { academicService } from '@/lib/api/academic-service';
 import { classSubjectService } from '@/lib/api/class-subject-service';
 import { teacherService } from '@/lib/api/teacher-service';
 import { timetableService } from '@/lib/api/timetable-service';
-import { isApiError } from '@/lib/api/errors';
+import { getApiErrorMessage, isApiError } from '@/lib/api/errors';
 import {
   AcademicClassRecord,
   ClassSubjectRecord,
@@ -243,8 +243,8 @@ export function SubjectsWorkflow() {
     } catch (err) {
       setCreateError(
         isBn
-          ? `সংযুক্ত করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not link the subject: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          ? `সংযুক্ত করা যায়নি: ${getApiErrorMessage(err, 'bn', 'অজানা ত্রুটি')}`
+          : `Could not link the subject: ${getApiErrorMessage(err, 'en', 'Unknown error')}`,
       );
     } finally {
       setIsSaving(false);
@@ -280,8 +280,8 @@ export function SubjectsWorkflow() {
       } else {
         setActionError(
           isBn
-            ? `পরিবর্তন সংরক্ষণ করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-            : `Could not save the change: ${err instanceof Error ? err.message : 'Unknown error'}`,
+            ? `পরিবর্তন সংরক্ষণ করা যায়নি: ${getApiErrorMessage(err, 'bn', 'অজানা ত্রুটি')}`
+            : `Could not save the change: ${getApiErrorMessage(err, 'en', 'Unknown error')}`,
         );
       }
     } finally {
@@ -320,8 +320,8 @@ export function SubjectsWorkflow() {
     } catch (err) {
       setTeacherError(
         isBn
-          ? `শিক্ষক যুক্ত করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not assign the teacher: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          ? `শিক্ষক যুক্ত করা যায়নি: ${getApiErrorMessage(err, 'bn', 'অজানা ত্রুটি')}`
+          : `Could not assign the teacher: ${getApiErrorMessage(err, 'en', 'Unknown error')}`,
       );
     } finally {
       setBusyId(null);
@@ -342,8 +342,8 @@ export function SubjectsWorkflow() {
       } else {
         setActionError(
           isBn
-            ? `শিক্ষক সরানো যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-            : `Could not unassign the teacher: ${err instanceof Error ? err.message : 'Unknown error'}`,
+            ? `শিক্ষক সরানো যায়নি: ${getApiErrorMessage(err, 'bn', 'অজানা ত্রুটি')}`
+            : `Could not unassign the teacher: ${getApiErrorMessage(err, 'en', 'Unknown error')}`,
         );
       }
     } finally {
