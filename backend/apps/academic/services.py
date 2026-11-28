@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.audit.services import record_audit_event
-from apps.common.exceptions import ConflictError
+from apps.common.exceptions import ConflictError, ResourceInUse
 from apps.institutions.models import Institution, InstitutionType
 from apps.users.models import InstitutionMembership, MembershipStatus, User, UserRole
 
@@ -21,7 +21,16 @@ from .constants import (
     EnrollmentStatus,
     HolidayType,
 )
-from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Section, Subject
+from .models import (
+    AcademicClass,
+    AcademicYear,
+    ClassSubject,
+    ClassSubjectTeacher,
+    Enrollment,
+    Holiday,
+    Section,
+    Subject,
+)
 
 
 class AcademicYearService:
@@ -706,3 +715,316 @@ class SubjectService:
             after_data={"is_active": subject.is_active},
         )
         return subject
+
+
+class ClassSubjectService:
+    """Class curriculum links and eligible teachers (D78 / OCE-148).
+
+    Subjects stay in the institution-wide catalogue; ``ClassSubject`` is the
+    reusable link that makes one subject part of several class curricula.
+    Timetable entries are never deleted here: deactivation is blocked with the
+    affected rows returned to the caller when timetable data depends on it.
+    """
+
+    TEACHING_ROLES = (UserRole.TEACHER, UserRole.HEAD_TEACHER)
+
+    @staticmethod
+    def _timetable_entries(
+        class_subject: ClassSubject, teacher_membership_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        from apps.timetables.models import TimetableAssignment, Weekday
+
+        queryset = TimetableAssignment.all_objects.filter(
+            institution_id=class_subject.institution_id,
+            academic_class_id=class_subject.academic_class_id,
+            subject_id=class_subject.subject_id,
+        ).select_related("period", "teacher_membership__user", "academic_class")
+        if teacher_membership_id is not None:
+            queryset = queryset.filter(teacher_membership_id=teacher_membership_id)
+        weekday_labels = dict(Weekday.choices)
+        entries = []
+        for assignment in queryset.order_by("weekday", "period__period_number"):
+            entries.append(
+                {
+                    "id": str(assignment.id),
+                    "class_name": assignment.academic_class.name,
+                    "subject_id": str(assignment.subject_id),
+                    "teacher_membership_id": assignment.teacher_membership_id,
+                    "teacher_name": assignment.teacher_membership.user.name,
+                    "weekday": assignment.weekday,
+                    "weekday_label": str(
+                        weekday_labels.get(assignment.weekday, assignment.weekday)
+                    ),
+                    "period_name": assignment.period.name,
+                    "start_time": assignment.period.start_time.isoformat(),
+                    "end_time": assignment.period.end_time.isoformat(),
+                    "effective_from": assignment.effective_from.isoformat()
+                    if assignment.effective_from
+                    else None,
+                    "effective_to": assignment.effective_to.isoformat()
+                    if assignment.effective_to
+                    else None,
+                }
+            )
+        return entries
+
+    @classmethod
+    @transaction.atomic
+    def create_class_subject(
+        cls,
+        institution: Institution,
+        *,
+        class_id,
+        subject_id=None,
+        name: str = "",
+        code: str = "",
+        actor_user: User | None = None,
+        actor_membership: InstitutionMembership | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> ClassSubject:
+        academic_class = (
+            AcademicClass.all_objects.filter(institution=institution, id=class_id)
+            .select_for_update()
+            .first()
+        )
+        if academic_class is None:
+            raise ValidationError({"class_id": _("Class not found.")})
+
+        if subject_id is not None:
+            subject = Subject.all_objects.filter(institution=institution, id=subject_id).first()
+            if subject is None:
+                raise ValidationError({"subject_id": _("Subject not found.")})
+        else:
+            if not name:
+                raise ValidationError({"name": _("Subject name is required.")})
+            subject = Subject.all_objects.filter(
+                institution=institution, name__iexact=name.strip()
+            ).first()
+            if subject is None:
+                subject = SubjectService.create_subject(
+                    institution=institution,
+                    name=name,
+                    code=code,
+                    actor_user=actor_user,
+                    actor_membership=actor_membership,
+                    request_id=request_id,
+                    ip_address=ip_address,
+                )
+            elif not subject.is_active:
+                raise ConflictError(
+                    {"subject_id": _("This subject exists but is inactive. Reactivate it first.")}
+                )
+
+        if not subject.is_active:
+            raise ValidationError({"subject_id": _("Subject is not active.")})
+
+        existing = ClassSubject.all_objects.filter(
+            institution=institution, academic_class=academic_class, subject=subject
+        ).first()
+        if existing is not None:
+            if existing.is_active:
+                raise ConflictError(
+                    {
+                        "subject_id": _(
+                            "This subject is already linked to the selected class. "
+                            "Reactivate the existing link or edit it instead."
+                        )
+                    }
+                )
+            raise ConflictError(
+                {
+                    "subject_id": _(
+                        "This subject was previously linked to the class and is inactive. "
+                        "Reactivate the existing link instead of creating a duplicate."
+                    )
+                }
+            )
+
+        link = ClassSubject.all_objects.create(
+            institution=institution,
+            academic_class=academic_class,
+            subject=subject,
+            is_active=True,
+        )
+        record_audit_event(
+            action_code="class_subject.created",
+            entity_type="class_subject",
+            entity_id=str(link.id),
+            institution=institution,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            after_data={
+                "class_id": str(academic_class.id),
+                "subject_id": str(subject.id),
+                "is_active": True,
+            },
+        )
+        return link
+
+    @classmethod
+    @transaction.atomic
+    def set_active(
+        cls,
+        class_subject: ClassSubject,
+        *,
+        is_active: bool,
+        actor_user: User | None = None,
+        actor_membership: InstitutionMembership | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> ClassSubject:
+        class_subject = ClassSubject.all_objects.select_for_update().get(pk=class_subject.pk)
+        if class_subject.is_active == is_active:
+            return class_subject
+        if not is_active:
+            entries = cls._timetable_entries(class_subject)
+            if entries:
+                raise ResourceInUse(
+                    _(
+                        "This class-subject still has timetable entries. Remove or reschedule "
+                        "them before deactivating it."
+                    ),
+                    code="CLASS_SUBJECT_IN_USE",
+                    affected_entries=entries,
+                )
+            class_subject.is_active = False
+            class_subject.deactivated_at = timezone.now()
+        else:
+            class_subject.is_active = True
+            class_subject.deactivated_at = None
+        class_subject.save(update_fields=["is_active", "deactivated_at", "updated_at"])
+        record_audit_event(
+            action_code="class_subject.updated",
+            entity_type="class_subject",
+            entity_id=str(class_subject.id),
+            institution_id=class_subject.institution_id,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            after_data={"is_active": class_subject.is_active},
+        )
+        return class_subject
+
+    @classmethod
+    @transaction.atomic
+    def assign_teacher(
+        cls,
+        class_subject: ClassSubject,
+        *,
+        teacher_membership_id: int,
+        actor_user: User | None = None,
+        actor_membership: InstitutionMembership | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> ClassSubjectTeacher:
+        class_subject = ClassSubject.all_objects.select_for_update().get(pk=class_subject.pk)
+        if not class_subject.is_active:
+            raise ConflictError(
+                {"class_subject": _("Reactivate this class-subject before assigning teachers.")}
+            )
+        teacher = InstitutionMembership.all_objects.filter(
+            institution_id=class_subject.institution_id, id=teacher_membership_id
+        ).first()
+        if teacher is None:
+            raise ValidationError({"teacher_membership_id": _("Teacher membership not found.")})
+        if teacher.role not in cls.TEACHING_ROLES:
+            raise ValidationError({"teacher_membership_id": _("Teacher role is required.")})
+        if teacher.status != MembershipStatus.ACTIVE:
+            raise ValidationError({"teacher_membership_id": _("Teacher membership is inactive.")})
+
+        existing = ClassSubjectTeacher.all_objects.filter(
+            institution_id=class_subject.institution_id,
+            class_subject=class_subject,
+            teacher_membership=teacher,
+        ).first()
+        if existing is not None and existing.is_active:
+            raise ConflictError(
+                {"teacher_membership_id": _("This teacher is already assigned to this subject.")}
+            )
+        if existing is not None:
+            existing.is_active = True
+            existing.deactivated_at = None
+            existing.save(update_fields=["is_active", "deactivated_at", "updated_at"])
+            assignment = existing
+        else:
+            assignment = ClassSubjectTeacher.all_objects.create(
+                institution_id=class_subject.institution_id,
+                class_subject=class_subject,
+                teacher_membership=teacher,
+                is_active=True,
+            )
+        record_audit_event(
+            action_code="class_subject.teacher.assigned",
+            entity_type="class_subject_teacher",
+            entity_id=str(assignment.id),
+            institution_id=class_subject.institution_id,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            after_data={
+                "class_subject_id": str(class_subject.id),
+                "teacher_membership_id": teacher.id,
+            },
+        )
+        return assignment
+
+    @classmethod
+    @transaction.atomic
+    def unassign_teacher(
+        cls,
+        class_subject: ClassSubject,
+        *,
+        teacher_membership_id: int,
+        actor_user: User | None = None,
+        actor_membership: InstitutionMembership | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> ClassSubjectTeacher:
+        class_subject = ClassSubject.all_objects.select_for_update().get(pk=class_subject.pk)
+        assignment = (
+            ClassSubjectTeacher.all_objects.select_for_update()
+            .filter(
+                institution_id=class_subject.institution_id,
+                class_subject=class_subject,
+                teacher_membership_id=teacher_membership_id,
+                is_active=True,
+            )
+            .first()
+        )
+        if assignment is None:
+            raise ValidationError(
+                {"teacher_membership_id": _("Active teacher assignment not found.")}
+            )
+        entries = cls._timetable_entries(class_subject, teacher_membership_id)
+        if entries:
+            raise ResourceInUse(
+                _(
+                    "This teacher still has timetable entries for this class and subject. "
+                    "Remove or reschedule them before unassigning the teacher."
+                ),
+                code="CLASS_SUBJECT_TEACHER_IN_USE",
+                affected_entries=entries,
+            )
+        assignment.is_active = False
+        assignment.deactivated_at = timezone.now()
+        assignment.save(update_fields=["is_active", "deactivated_at", "updated_at"])
+        record_audit_event(
+            action_code="class_subject.teacher.unassigned",
+            entity_type="class_subject_teacher",
+            entity_id=str(assignment.id),
+            institution_id=class_subject.institution_id,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            before_data={
+                "class_subject_id": str(class_subject.id),
+                "teacher_membership_id": teacher_membership_id,
+            },
+        )
+        return assignment

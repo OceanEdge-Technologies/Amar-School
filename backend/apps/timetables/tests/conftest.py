@@ -8,7 +8,14 @@ import pytest
 from rest_framework.test import APIClient
 
 from apps.academic.constants import EnrollmentStatus
-from apps.academic.models import AcademicClass, AcademicYear, Enrollment, Subject
+from apps.academic.models import (
+    AcademicClass,
+    AcademicYear,
+    ClassSubject,
+    ClassSubjectTeacher,
+    Enrollment,
+    Subject,
+)
 from apps.attendance.services import AttendanceService
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution, InstitutionType
@@ -256,3 +263,28 @@ def coaching_client(coaching_director, institution_school):
 @pytest.fixture
 def other_client(other_teacher_user, institution_other):
     return auth_client(APIClient(), other_teacher_user, institution_other)
+
+
+@pytest.fixture(autouse=True)
+def timetable_curriculum(
+    db,
+    institution_school,
+    class_ten,
+    subject_math,
+    teacher_membership,
+    other_teacher_membership,
+):
+    """Active class-subject link plus both teachers, required by D78."""
+    with tenant_context(institution_school.id):
+        link = ClassSubject.all_objects.create(
+            institution=institution_school,
+            academic_class=class_ten,
+            subject=subject_math,
+        )
+        for teacher in (teacher_membership, other_teacher_membership):
+            ClassSubjectTeacher.all_objects.create(
+                institution=institution_school,
+                class_subject=link,
+                teacher_membership=teacher,
+            )
+    return link

@@ -10,6 +10,12 @@ from .views import (
     AcademicYearArchiveView,
     AcademicYearDetailView,
     AcademicYearListCreateView,
+    ClassSubjectDeactivateView,
+    ClassSubjectDetailView,
+    ClassSubjectListCreateView,
+    ClassSubjectTeacherDetailView,
+    ClassSubjectTeacherListCreateView,
+    ClassSubjectTimetableEntriesView,
     EnrollmentBulkPromoteView,
     EnrollmentDetailView,
     EnrollmentListCreateView,
@@ -155,5 +161,52 @@ urlpatterns = [
         "institutions/<str:institution_id>/subjects/<uuid:id>/deactivate/",
         SubjectDeactivateView.as_view(),
         name="inst-subject-deactivate",
+    ),
+    # Class-subject curriculum links (D78 / OCE-148)
+    path("class-subjects/", ClassSubjectListCreateView.as_view(), name="class-subject-list-create"),
+    path(
+        "class-subjects/<uuid:id>/",
+        ClassSubjectDetailView.as_view(),
+        name="class-subject-detail",
+    ),
+    path(
+        "class-subjects/<uuid:id>/deactivate/",
+        ClassSubjectDeactivateView.as_view(),
+        name="class-subject-deactivate",
+    ),
+    path(
+        "class-subjects/<uuid:id>/timetable-entries/",
+        ClassSubjectTimetableEntriesView.as_view(),
+        name="class-subject-timetable-entries",
+    ),
+    path(
+        "class-subjects/<uuid:id>/teachers/",
+        ClassSubjectTeacherListCreateView.as_view(),
+        name="class-subject-teacher-list-create",
+    ),
+    path(
+        "class-subjects/<uuid:id>/teachers/<int:membership_id>/",
+        ClassSubjectTeacherDetailView.as_view(),
+        name="class-subject-teacher-detail",
+    ),
+    path(
+        "institutions/<str:institution_id>/class-subjects/",
+        ClassSubjectListCreateView.as_view(),
+        name="inst-class-subject-list-create",
+    ),
+    path(
+        "institutions/<str:institution_id>/class-subjects/<uuid:id>/",
+        ClassSubjectDetailView.as_view(),
+        name="inst-class-subject-detail",
+    ),
+    path(
+        "institutions/<str:institution_id>/class-subjects/<uuid:id>/deactivate/",
+        ClassSubjectDeactivateView.as_view(),
+        name="inst-class-subject-deactivate",
+    ),
+    path(
+        "institutions/<str:institution_id>/class-subjects/<uuid:id>/teachers/",
+        ClassSubjectTeacherListCreateView.as_view(),
+        name="inst-class-subject-teacher-list-create",
     ),
 ]

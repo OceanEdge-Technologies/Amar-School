@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Subject
+from .models import (
+    AcademicClass,
+    AcademicYear,
+    ClassSubject,
+    ClassSubjectTeacher,
+    Enrollment,
+    Holiday,
+    Subject,
+)
 
 
 class AcademicYearSerializer(serializers.ModelSerializer):
@@ -198,3 +206,102 @@ class SubjectWriteSerializer(serializers.Serializer):
 
     def validate_code(self, value: str) -> str:
         return value.strip()
+
+
+class ClassSubjectTeacherSerializer(serializers.ModelSerializer):
+    """Read serializer for a teacher eligible to teach a class-subject."""
+
+    teacher_membership_id = serializers.IntegerField(read_only=True)
+    teacher_name = serializers.CharField(source="teacher_membership.user.name", read_only=True)
+    teacher_phone = serializers.CharField(
+        source="teacher_membership.user.phone_number", read_only=True
+    )
+    role = serializers.CharField(source="teacher_membership.role", read_only=True)
+
+    class Meta:
+        model = ClassSubjectTeacher
+        fields = [
+            "id",
+            "teacher_membership_id",
+            "teacher_name",
+            "teacher_phone",
+            "role",
+            "is_active",
+            "deactivated_at",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class ClassSubjectSerializer(serializers.ModelSerializer):
+    """Read serializer: a class curriculum entry with its eligible teachers."""
+
+    class_id = serializers.UUIDField(source="academic_class_id", read_only=True)
+    class_name = serializers.CharField(source="academic_class.name", read_only=True)
+    class_type = serializers.CharField(source="academic_class.class_type", read_only=True)
+    academic_year_id = serializers.UUIDField(
+        source="academic_class.academic_year_id", read_only=True
+    )
+    subject_id = serializers.UUIDField(read_only=True)
+    subject_name = serializers.CharField(source="subject.name", read_only=True)
+    subject_code = serializers.CharField(source="subject.code", read_only=True)
+    teachers = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ClassSubject
+        fields = [
+            "id",
+            "institution_id",
+            "class_id",
+            "class_name",
+            "class_type",
+            "academic_year_id",
+            "subject_id",
+            "subject_name",
+            "subject_code",
+            "is_active",
+            "deactivated_at",
+            "teachers",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+    def get_teachers(self, obj: ClassSubject) -> list[dict]:
+        return ClassSubjectTeacherSerializer(obj.teachers.all(), many=True).data
+
+
+class ClassSubjectWriteSerializer(serializers.Serializer):
+    """Input serializer for linking a subject to a class.
+
+    Pass ``subject_id`` to reuse the shared catalogue row, or ``name`` (and
+    optional ``code``) to create the catalogue row atomically.
+    """
+
+    class_id = serializers.UUIDField(required=True)
+    subject_id = serializers.UUIDField(required=False)
+    name = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    code = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    is_active = serializers.BooleanField(required=False, default=True)
+
+    def validate(self, attrs: dict) -> dict:
+        has_subject = attrs.get("subject_id") is not None
+        name = (attrs.get("name") or "").strip()
+        if not has_subject and not name:
+            raise serializers.ValidationError(
+                {"subject_id": "Select an existing subject or provide a name for a new one."}
+            )
+        if has_subject and name:
+            raise serializers.ValidationError(
+                {"name": "Provide either subject_id or name, not both."}
+            )
+        attrs["name"] = name
+        return attrs
+
+
+class ClassSubjectUpdateSerializer(serializers.Serializer):
+    is_active = serializers.BooleanField(required=False)
+
+
+class ClassSubjectTeacherWriteSerializer(serializers.Serializer):
+    teacher_membership_id = serializers.IntegerField(required=True)

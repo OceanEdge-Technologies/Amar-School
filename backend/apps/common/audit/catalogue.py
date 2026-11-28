@@ -112,6 +112,18 @@ AUDIT_EVENT_CATALOGUE: tuple[AuditEventDefinition, ...] = (
             ("subject.create", "subject", "Subject created"),
             ("subject.update", "subject", "Subject updated"),
             ("subject.deactivate", "subject", "Subject deactivated"),
+            ("class_subject.created", "class_subject", "Subject linked to class"),
+            ("class_subject.updated", "class_subject", "Class-subject updated"),
+            (
+                "class_subject.teacher.assigned",
+                "class_subject_teacher",
+                "Teacher assigned to class-subject",
+            ),
+            (
+                "class_subject.teacher.unassigned",
+                "class_subject_teacher",
+                "Teacher unassigned from class-subject",
+            ),
         ),
     ),
     *_events(

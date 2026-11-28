@@ -26,11 +26,23 @@ from apps.users.permissions import (
 from .constants import (
     HolidayType,
 )
-from .models import AcademicClass, AcademicYear, Enrollment, Holiday, Subject
+from .models import (
+    AcademicClass,
+    AcademicYear,
+    ClassSubject,
+    Enrollment,
+    Holiday,
+    Subject,
+)
 from .serializers import (
     AcademicClassSerializer,
     AcademicYearSerializer,
     BulkPromotionSerializer,
+    ClassSubjectSerializer,
+    ClassSubjectTeacherSerializer,
+    ClassSubjectTeacherWriteSerializer,
+    ClassSubjectUpdateSerializer,
+    ClassSubjectWriteSerializer,
     EnrollmentSerializer,
     HolidaySerializer,
     PromotionSerializer,
@@ -40,6 +52,7 @@ from .serializers import (
 from .services import (
     AcademicClassService,
     AcademicYearService,
+    ClassSubjectService,
     EnrollmentService,
     HolidayService,
     SubjectService,
@@ -809,3 +822,223 @@ class SubjectDeactivateView(BaseSubjectView):
                 ip_address=request.META.get("REMOTE_ADDR"),
             )
         return Response(SubjectSerializer(deactivated).data, status=status.HTTP_200_OK)
+
+
+# =============================================================================
+# Class-Subject Curriculum (D78 / OCE-148)
+# =============================================================================
+
+
+class BaseClassSubjectView(BaseSubjectView):
+    """Shared tenant resolution and lookup for class-subject endpoints."""
+
+    def get_class_subject(self, request, id) -> ClassSubject:
+        tenant = self.get_tenant(request)
+        with tenant_context(tenant.id):
+            class_subject = get_object_or_404(
+                ClassSubject.objects.select_related("academic_class", "subject").prefetch_related(
+                    "teachers__teacher_membership__user"
+                ),
+                id=id,
+                institution=tenant,
+            )
+            self.check_object_permissions(request, class_subject)
+            return class_subject
+
+    def serialize(self, class_subject: ClassSubject) -> dict:
+        refreshed = (
+            ClassSubject.objects.select_related("academic_class", "subject")
+            .prefetch_related("teachers__teacher_membership__user")
+            .get(pk=class_subject.pk)
+        )
+        return ClassSubjectSerializer(refreshed).data
+
+
+class ClassSubjectListCreateView(BaseClassSubjectView):
+    """List curriculum links or link a subject to a class."""
+
+    method_permissions = {
+        "GET": PermissionKey.SUBJECT_VIEW,
+        "POST": PermissionKey.SUBJECT_MANAGE,
+    }
+
+    def get(self, request, *args, **kwargs):
+        tenant = self.get_tenant(request)
+        with tenant_context(tenant.id):
+            qs = (
+                ClassSubject.objects.filter(institution=tenant)
+                .select_related("academic_class", "subject")
+                .prefetch_related("teachers__teacher_membership__user")
+            )
+            class_id = request.query_params.get("class_id")
+            if class_id:
+                qs = qs.filter(academic_class_id=class_id)
+            subject_id = request.query_params.get("subject_id")
+            if subject_id:
+                qs = qs.filter(subject_id=subject_id)
+            is_active_param = request.query_params.get("is_active")
+            if is_active_param is not None:
+                qs = qs.filter(is_active=is_active_param.lower() in ("true", "1"))
+            search_query = request.query_params.get("search", "").strip()
+            if search_query:
+                qs = qs.filter(
+                    Q(subject__name__icontains=search_query)
+                    | Q(subject__code__icontains=search_query)
+                    | Q(academic_class__name__icontains=search_query)
+                )
+
+            total_count = qs.count()
+            limit = _parse_limit(request, default=100)
+            offset = _parse_offset(request)
+            qs = qs[offset : offset + limit]
+            return Response(
+                {"count": total_count, "results": ClassSubjectSerializer(qs, many=True).data},
+                status=status.HTTP_200_OK,
+            )
+
+    def post(self, request, *args, **kwargs):
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+        serializer = ClassSubjectWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        with tenant_context(tenant.id):
+            class_subject = ClassSubjectService.create_class_subject(
+                tenant,
+                class_id=data["class_id"],
+                subject_id=data.get("subject_id"),
+                name=data.get("name", ""),
+                code=data.get("code", ""),
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id(),
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        return Response(self.serialize(class_subject), status=status.HTTP_201_CREATED)
+
+
+class ClassSubjectDetailView(BaseClassSubjectView):
+    """Retrieve or update a class curriculum link."""
+
+    method_permissions = {
+        "GET": PermissionKey.SUBJECT_VIEW,
+        "PUT": PermissionKey.SUBJECT_MANAGE,
+        "PATCH": PermissionKey.SUBJECT_MANAGE,
+    }
+
+    def get(self, request, id, *args, **kwargs):
+        return Response(self.serialize(self.get_class_subject(request, id)))
+
+    def patch(self, request, id, *args, **kwargs):
+        class_subject = self.get_class_subject(request, id)
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+        serializer = ClassSubjectUpdateSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        with tenant_context(tenant.id):
+            if "is_active" in serializer.validated_data:
+                class_subject = ClassSubjectService.set_active(
+                    class_subject,
+                    is_active=serializer.validated_data["is_active"],
+                    actor_user=request.user,
+                    actor_membership=membership,
+                    request_id=get_current_request_id(),
+                    ip_address=request.META.get("REMOTE_ADDR"),
+                )
+        return Response(self.serialize(class_subject))
+
+    def put(self, request, id, *args, **kwargs):
+        return self.patch(request, id, *args, **kwargs)
+
+
+class ClassSubjectDeactivateView(BaseClassSubjectView):
+    """Soft deactivate a class-subject, blocking while timetable rows exist."""
+
+    required_permission = PermissionKey.SUBJECT_MANAGE
+
+    def post(self, request, id, *args, **kwargs):
+        class_subject = self.get_class_subject(request, id)
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+        with tenant_context(tenant.id):
+            class_subject = ClassSubjectService.set_active(
+                class_subject,
+                is_active=False,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id(),
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        return Response(self.serialize(class_subject), status=status.HTTP_200_OK)
+
+
+class ClassSubjectTimetableEntriesView(BaseClassSubjectView):
+    """List timetable rows that depend on this class-subject."""
+
+    required_permission = PermissionKey.SUBJECT_VIEW
+
+    def get(self, request, id, *args, **kwargs):
+        class_subject = self.get_class_subject(request, id)
+        teacher_id = request.query_params.get("teacher_membership_id")
+        parsed_teacher_id = int(teacher_id) if teacher_id and teacher_id.isdigit() else None
+        entries = ClassSubjectService._timetable_entries(class_subject, parsed_teacher_id)
+        return Response({"count": len(entries), "results": entries})
+
+
+class ClassSubjectTeacherListCreateView(BaseClassSubjectView):
+    """List or assign teachers eligible for a class-subject."""
+
+    method_permissions = {
+        "GET": PermissionKey.SUBJECT_VIEW,
+        "POST": PermissionKey.SUBJECT_MANAGE,
+    }
+
+    def get(self, request, id, *args, **kwargs):
+        class_subject = self.get_class_subject(request, id)
+        assignments = class_subject.teachers.select_related("teacher_membership__user")
+        return Response(
+            {
+                "count": assignments.count(),
+                "results": ClassSubjectTeacherSerializer(assignments, many=True).data,
+            }
+        )
+
+    def post(self, request, id, *args, **kwargs):
+        class_subject = self.get_class_subject(request, id)
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+        serializer = ClassSubjectTeacherWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with tenant_context(tenant.id):
+            assignment = ClassSubjectService.assign_teacher(
+                class_subject,
+                teacher_membership_id=serializer.validated_data["teacher_membership_id"],
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id(),
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        return Response(
+            ClassSubjectTeacherSerializer(assignment).data, status=status.HTTP_201_CREATED
+        )
+
+
+class ClassSubjectTeacherDetailView(BaseClassSubjectView):
+    """Remove a teacher's eligibility for a class-subject."""
+
+    required_permission = PermissionKey.SUBJECT_MANAGE
+
+    def delete(self, request, id, membership_id, *args, **kwargs):
+        class_subject = self.get_class_subject(request, id)
+        tenant = self.get_tenant(request)
+        membership = get_active_membership(request.user, tenant)
+        with tenant_context(tenant.id):
+            assignment = ClassSubjectService.unassign_teacher(
+                class_subject,
+                teacher_membership_id=int(membership_id),
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id(),
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        return Response(ClassSubjectTeacherSerializer(assignment).data, status=status.HTTP_200_OK)

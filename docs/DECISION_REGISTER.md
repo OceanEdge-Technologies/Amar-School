@@ -100,6 +100,7 @@
 | **D75**     | OCE-51       | Student CSV Import Columns, Validation and Atomic Commit Policy                                              | Approved               | 2026-11-19    |
 | **D76**     | OCE-52       | Teacher CSV Import Columns, Account Linking and Atomic Commit Policy                                        | Approved               | 2026-11-19    |
 | **D77**     | OCE-49       | Release One Reporting Metrics, Attendance Formula and Monthly Guardian Report Contract                      | Approved               | 2026-11-19    |
+| **D78**     | OCE-148      | Class-Subject Curriculum, Multi-Teacher Eligibility and Timetable Time-Overlap Policy                        | Approved               | 2026-11-28    |
 
 ---
 
@@ -1107,3 +1108,20 @@
   - **Generation:** on-demand API; no scheduled job.
   - **APIs:** `/reports/summary/`, `/reports/attendance/monthly/` plus institution mirrors. Monthly report access audits `report.monthly_viewed`.
 - **Consequences:** Reports are reproducible from approved data and never invent grading. Term filters, student analytics graphs, comparisons and scheduled exports require future decisions.
+
+### D78 & OCE-148: Class-Subject Curriculum, Multi-Teacher Eligibility and Timetable Time-Overlap Policy
+
+- **Context:** UAT found that subjects are institution-wide catalogue rows with no class link, teacher-subject specialisations have no class dimension, and timetable conflicts are enforced only for the exact same period. D54 deferred `class_subjects` to OCE-57, and D73 explicitly declined to invent co-teaching or overlap policy. The owner approved a class-first curriculum with real time-overlap validation, amending D54 and D73 for this scope.
+- **Decision:**
+  - **Class-subject link:** add `ClassSubject(institution, academic_class, subject, is_active)` unique per institution/class/subject. `Subject` remains a single shared catalogue row; linking never duplicates it, so the same subject is reused across classes.
+  - **Teacher eligibility:** add `ClassSubjectTeacher(institution, class_subject, teacher_membership, is_active)` unique per institution/class-subject/teacher. Multiple teachers may be eligible for the same class-subject; the schedule is not stored here.
+  - **Single schedule source:** weekday/period remain only on `TimetableAssignment`. Teacher assignment cards show a read-only timetable summary; no duplicated schedule fields.
+  - **Class is mandatory:** class-subject creation and teacher assignment require a class; the UI blocks subject creation/linking without one.
+  - **Backward compatibility:** existing timetable rows are backfilled into class-subject links and teacher eligibility during migration. No timetable row is deleted or rewritten.
+  - **Curriculum enforcement:** timetable create/update requires an active class-subject link and an active teacher eligibility row for that link.
+  - **Overlap policy:** reject any partial or exact overlap of actual period start/end times for the teacher across the institution and for the class on the same weekday, within overlapping effective-date ranges and the same academic year. Open-ended effective ranges are unbounded.
+  - **Concurrency:** create/update run in a transaction that locks the class and teacher membership in a consistent order, then re-checks overlap before writing.
+  - **Error contract:** validation errors keep HTTP 400 and name the teacher or class, weekday, and both overlapping time ranges. Deactivation/unassignment with dependent timetable rows returns HTTP 409 with the affected entries in `error.details.affected_entries`; nothing is silently removed.
+  - **Permissions:** read uses `SUBJECT_VIEW`; create, link, deactivate and teacher assignment use `SUBJECT_MANAGE` (Head Teacher, Coaching Director, Authorized Staff). Teachers read only; students denied.
+  - **Audit:** `class_subject.created`, `class_subject.updated`, `class_subject.teacher.assigned`, `class_subject.teacher.unassigned`.
+- **Consequences:** Class curricula are explicit and reusable, multi-teacher co-teaching is representable without inventing room/substitute rules, and partial overlaps are rejected server-side. Historical timetable data is preserved. Rooms, substitutes and automatic rescheduling remain future work.

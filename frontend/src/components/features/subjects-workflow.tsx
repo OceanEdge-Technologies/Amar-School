@@ -1,10 +1,21 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
+import { academicService } from '@/lib/api/academic-service';
+import { classSubjectService } from '@/lib/api/class-subject-service';
 import { teacherService } from '@/lib/api/teacher-service';
-import { TeacherDirectoryRecord } from '@/lib/api/types';
+import { timetableService } from '@/lib/api/timetable-service';
+import { isApiError } from '@/lib/api/errors';
+import {
+  AcademicClassRecord,
+  ClassSubjectRecord,
+  ClassSubjectTimetableEntry,
+  SubjectRecord,
+  TeacherDirectoryRecord,
+  TimetableAssignmentRecord,
+} from '@/lib/api/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,22 +29,33 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { BookOpen, CheckCircle2, Pencil, Plus, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
-
-interface SubjectItem {
-  id: string;
-  name: string;
-  code: string;
-  isActive: boolean;
-}
-
-interface TeacherOption {
-  profileId: string;
-  name: string;
-  subjects: string[];
-}
+import { EmptyState } from '@/components/feedback/empty-state';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Loader2,
+  Plus,
+  RefreshCw,
+  UserPlus,
+  X,
+} from 'lucide-react';
 
 const MANAGE_ROLES = ['HEAD_TEACHER', 'COACHING_DIRECTOR', 'AUTHORIZED_STAFF'];
+const WEEKDAY_LABELS: Record<number, { bn: string; en: string }> = {
+  0: { bn: 'সোম', en: 'Mon' },
+  1: { bn: 'মঙ্গল', en: 'Tue' },
+  2: { bn: 'বুধ', en: 'Wed' },
+  3: { bn: 'বৃহঃ', en: 'Thu' },
+  4: { bn: 'শুক্র', en: 'Fri' },
+  5: { bn: 'শনি', en: 'Sat' },
+  6: { bn: 'রবি', en: 'Sun' },
+};
+
+type BlockedState = {
+  message: string;
+  entries: ClassSubjectTimetableEntry[];
+} | null;
 
 export function SubjectsWorkflow() {
   const { locale } = useI18n();
@@ -41,8 +63,11 @@ export function SubjectsWorkflow() {
   const { currentRole } = useSession();
   const canManage = MANAGE_ROLES.includes(currentRole);
 
-  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
-  const [teachers, setTeachers] = useState<TeacherOption[]>([]);
+  const [classSubjects, setClassSubjects] = useState<ClassSubjectRecord[]>([]);
+  const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
+  const [catalogue, setCatalogue] = useState<SubjectRecord[]>([]);
+  const [teachers, setTeachers] = useState<TeacherDirectoryRecord[]>([]);
+  const [assignments, setAssignments] = useState<TimetableAssignmentRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -50,46 +75,57 @@ export function SubjectsWorkflow() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
-  const [showInactive, setShowInactive] = useState(true);
-  const [assignSelection, setAssignSelection] = useState<Record<string, string>>({});
+  const [classFilter, setClassFilter] = useState('');
+  const [showInactive, setShowInactive] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editing, setEditing] = useState<SubjectItem | null>(null);
-  const [formData, setFormData] = useState({ name: '', code: '' });
-  const [formError, setFormError] = useState<string | null>(null);
+  const [createMode, setCreateMode] = useState<'existing' | 'new'>('existing');
+  const [createForm, setCreateForm] = useState({
+    classId: '',
+    subjectId: '',
+    name: '',
+    code: '',
+  });
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const [teacherTarget, setTeacherTarget] = useState<ClassSubjectRecord | null>(null);
+  const [teacherSelection, setTeacherSelection] = useState('');
+  const [teacherError, setTeacherError] = useState<string | null>(null);
+
+  const [blocked, setBlocked] = useState<BlockedState>(null);
+
+  const showSuccess = useCallback((message: string) => {
+    setSuccessMessage(message);
+    setActionError(null);
+    window.setTimeout(() => setSuccessMessage(null), 5000);
+  }, []);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [subjectData, teacherData] = await Promise.all([
-        teacherService.getSubjects(),
+      const [links, classData, catalogueData, teacherData, timetableData] = await Promise.all([
+        classSubjectService.list({ limit: 100 }),
+        academicService.getClasses({ is_active: true }),
+        teacherService.getSubjects({ is_active: true }),
         teacherService.getTeachers({ limit: 200 }),
+        timetableService.getAssignments({ limit: 100 }),
       ]);
-      setSubjects(
-        subjectData.results.map((subject) => ({
-          id: subject.id,
-          name: subject.name,
-          code: subject.code,
-          isActive: subject.is_active,
-        })),
-      );
+      setClassSubjects(links.results);
+      setClasses(classData);
+      setCatalogue(catalogueData.results);
       setTeachers(
-        teacherData.results
-          .filter((teacher: TeacherDirectoryRecord) => Boolean(teacher.profile_id))
-          .map((teacher: TeacherDirectoryRecord) => ({
-            profileId: teacher.profile_id as string,
-            name: isBn
-              ? teacher.name_bn || teacher.name_en || teacher.phone_number
-              : teacher.name_en || teacher.name_bn || teacher.phone_number,
-            subjects: teacher.subjects.map((subject) => subject.id),
-          })),
+        teacherData.results.filter(
+          (teacher) => teacher.role === 'TEACHER' || teacher.role === 'HEAD_TEACHER',
+        ),
       );
+      setAssignments(timetableData.results);
     } catch (err) {
       setLoadError(
         isBn
-          ? `বিষয়ের তালিকা লোড করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not load subjects: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          ? `শ্রেণিভিত্তিক বিষয় লোড করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not load class subjects: ${err instanceof Error ? err.message : 'Unknown error'}`,
       );
     } finally {
       setIsLoading(false);
@@ -101,556 +137,672 @@ export function SubjectsWorkflow() {
     void loadData();
   }, [loadData]);
 
-  const openCreate = () => {
-    setFormData({ name: '', code: '' });
-    setFormError(null);
-    setIsCreateOpen(true);
+  const availableSubjects = useMemo(() => {
+    const linked = new Set(
+      classSubjects
+        .filter((link) => link.class_id === createForm.classId && link.is_active)
+        .map((link) => link.subject_id),
+    );
+    return catalogue.filter((subject) => subject.is_active && !linked.has(subject.id));
+  }, [catalogue, classSubjects, createForm.classId]);
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return classSubjects.filter((link) => {
+      if (classFilter && link.class_id !== classFilter) return false;
+      if (!showInactive && !link.is_active) return false;
+      if (!query) return true;
+      return (
+        link.subject_name.toLowerCase().includes(query) ||
+        link.subject_code.toLowerCase().includes(query) ||
+        link.class_name.toLowerCase().includes(query)
+      );
+    });
+  }, [classSubjects, classFilter, search, showInactive]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, { className: string; items: ClassSubjectRecord[] }>();
+    for (const link of filtered) {
+      const existing = map.get(link.class_id);
+      if (existing) existing.items.push(link);
+      else map.set(link.class_id, { className: link.class_name, items: [link] });
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].className.localeCompare(b[1].className));
+  }, [filtered]);
+
+  const teacherName = (teacher: TeacherDirectoryRecord) =>
+    isBn
+      ? teacher.name_bn || teacher.name_en || teacher.phone_number
+      : teacher.name_en || teacher.name_bn || teacher.phone_number;
+
+  const scheduleSummary = (link: ClassSubjectRecord, membershipId: number) => {
+    const rows = assignments
+      .filter(
+        (row) =>
+          row.class_id === link.class_id &&
+          row.subject_id === link.subject_id &&
+          row.teacher_membership_id === membershipId,
+      )
+      .sort((a, b) => a.weekday - b.weekday || (a.period_number ?? 0) - (b.period_number ?? 0));
+    if (rows.length === 0) return isBn ? 'রুটিন নেই' : 'No timetable slot';
+    return rows
+      .map((row) => {
+        const day = WEEKDAY_LABELS[row.weekday];
+        return `${day ? (isBn ? day.bn : day.en) : row.weekday} ${row.start_time.slice(0, 5)}`;
+      })
+      .join(', ');
   };
 
-  const openEdit = (subject: SubjectItem) => {
-    setFormData({ name: subject.name, code: subject.code });
-    setFormError(null);
-    setEditing(subject);
+  const openCreate = () => {
+    setCreateMode('existing');
+    setCreateForm({
+      classId: classFilter || classes[0]?.id || '',
+      subjectId: '',
+      name: '',
+      code: '',
+    });
+    setCreateError(null);
+    setIsCreateOpen(true);
   };
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
-    const name = formData.name.trim();
-    if (!name) {
-      setFormError(isBn ? 'বিষয়ের নাম দিন।' : 'Enter the subject name.');
+    if (!createForm.classId) {
+      setCreateError(
+        isBn
+          ? 'প্রথমে শ্রেণি নির্বাচন করুন। শ্রেণি ছাড়া বিষয় তৈরি বা যুক্ত করা যায় না।'
+          : 'Select a class first. A subject cannot be created or linked without a class.',
+      );
       return;
     }
-    setBusyId('create');
-    setActionError(null);
+    if (createMode === 'existing' && !createForm.subjectId) {
+      setCreateError(isBn ? 'একটি বিষয় নির্বাচন করুন।' : 'Select a subject.');
+      return;
+    }
+    if (createMode === 'new' && !createForm.name.trim()) {
+      setCreateError(isBn ? 'বিষয়ের নাম দিন।' : 'Enter the subject name.');
+      return;
+    }
+    setIsSaving(true);
+    setCreateError(null);
     try {
-      await teacherService.createSubject({ name, code: formData.code.trim() });
+      await classSubjectService.create(
+        createMode === 'existing'
+          ? { class_id: createForm.classId, subject_id: createForm.subjectId }
+          : {
+              class_id: createForm.classId,
+              name: createForm.name.trim(),
+              code: createForm.code.trim(),
+            },
+      );
       setIsCreateOpen(false);
-      setSuccessMessage(isBn ? `"${name}" বিষয়টি যুক্ত হয়েছে।` : `Subject "${name}" added.`);
       await loadData();
+      showSuccess(
+        isBn ? 'শ্রেণির সাথে বিষয়টি সংযুক্ত হয়েছে।' : 'Subject linked to the class.',
+      );
     } catch (err) {
-      setFormError(
+      setCreateError(
         isBn
-          ? `বিষয় তৈরি করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not create subject: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          ? `সংযুক্ত করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not link the subject: ${err instanceof Error ? err.message : 'Unknown error'}`,
       );
     } finally {
-      setBusyId(null);
+      setIsSaving(false);
     }
   };
 
-  const handleUpdate = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!editing) return;
-    const name = formData.name.trim();
-    if (!name) {
-      setFormError(isBn ? 'বিষয়ের নাম দিন।' : 'Enter the subject name.');
-      return;
-    }
-    setBusyId(editing.id);
-    try {
-      await teacherService.updateSubject(editing.id, { name, code: formData.code.trim() });
-      setSuccessMessage(
-        isBn ? 'বিষয়ের তথ্য হালনাগাদ হয়েছে।' : 'Subject details updated successfully.',
-      );
-      setEditing(null);
-      await loadData();
-    } catch (err) {
-      setFormError(
-        isBn
-          ? `হালনাগাদ করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not update: ${err instanceof Error ? err.message : 'Unknown error'}`,
-      );
-    } finally {
-      setBusyId(null);
-    }
+  const parseBlocked = (err: unknown): BlockedState => {
+    if (!isApiError(err)) return null;
+    const details = err.details as unknown as {
+      affected_entries?: ClassSubjectTimetableEntry[];
+    };
+    if (!details?.affected_entries?.length) return null;
+    return { message: err.message, entries: details.affected_entries };
   };
 
-  const handleToggleActive = async (subject: SubjectItem) => {
-    setBusyId(subject.id);
+  const handleToggleActive = async (link: ClassSubjectRecord) => {
+    setBusyId(link.id);
     setActionError(null);
     try {
-      if (subject.isActive) {
-        await teacherService.deactivateSubject(subject.id);
-        setSuccessMessage(
-          isBn ? `"${subject.name}" নিষ্ক্রিয় করা হয়েছে।` : `"${subject.name}" deactivated.`,
-        );
+      if (link.is_active) {
+        await classSubjectService.deactivate(link.id);
+        await loadData();
+        showSuccess(isBn ? 'বিষয়টি নিষ্ক্রিয় করা হয়েছে।' : 'Class subject deactivated.');
       } else {
-        await teacherService.updateSubject(subject.id, { is_active: true });
-        setSuccessMessage(
-          isBn ? `"${subject.name}" পুনরায় সক্রিয় হয়েছে।` : `"${subject.name}" reactivated.`,
+        await classSubjectService.update(link.id, { is_active: true });
+        await loadData();
+        showSuccess(isBn ? 'বিষয়টি পুনরায় সক্রিয় করা হয়েছে।' : 'Class subject reactivated.');
+      }
+    } catch (err) {
+      const affected = parseBlocked(err);
+      if (affected) {
+        setBlocked(affected);
+      } else {
+        setActionError(
+          isBn
+            ? `পরিবর্তন সংরক্ষণ করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+            : `Could not save the change: ${err instanceof Error ? err.message : 'Unknown error'}`,
         );
       }
-      await loadData();
-    } catch (err) {
-      setActionError(
-        isBn
-          ? `পরিবর্তন সংরক্ষণ করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not save the change: ${err instanceof Error ? err.message : 'Unknown error'}`,
-      );
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleAssign = async (subject: SubjectItem) => {
-    const profileId = assignSelection[subject.id];
-    if (!profileId) {
-      setActionError(isBn ? 'আগে একজন শিক্ষক নির্বাচন করুন।' : 'Select a teacher first.');
+  const openTeacherDialog = (link: ClassSubjectRecord) => {
+    if (!link.is_active) {
+      setActionError(
+        isBn
+          ? 'শিক্ষক যুক্ত করার আগে বিষয়টি পুনরায় সক্রিয় করুন।'
+          : 'Reactivate the class subject before assigning teachers.',
+      );
       return;
     }
-    setBusyId(subject.id);
-    setActionError(null);
+    setTeacherTarget(link);
+    setTeacherSelection('');
+    setTeacherError(null);
+  };
+
+  const handleAssignTeacher = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!teacherTarget) return;
+    if (!teacherSelection) {
+      setTeacherError(isBn ? 'শিক্ষক নির্বাচন করুন।' : 'Select a teacher.');
+      return;
+    }
+    setBusyId(teacherTarget.id);
+    setTeacherError(null);
     try {
-      await teacherService.assignSubject(profileId, subject.id);
-      setAssignSelection((prev) => ({ ...prev, [subject.id]: '' }));
-      setSuccessMessage(
-        isBn ? `"${subject.name}" শিক্ষককে বরাদ্দ করা হয়েছে।` : `"${subject.name}" assigned.`,
-      );
+      await classSubjectService.assignTeacher(teacherTarget.id, Number(teacherSelection));
+      setTeacherTarget(null);
       await loadData();
+      showSuccess(isBn ? 'শিক্ষক যুক্ত হয়েছে।' : 'Teacher assigned.');
     } catch (err) {
-      setActionError(
+      setTeacherError(
         isBn
-          ? `বরাদ্দ করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not assign: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          ? `শিক্ষক যুক্ত করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Could not assign the teacher: ${err instanceof Error ? err.message : 'Unknown error'}`,
       );
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleUnassign = async (subject: SubjectItem, profileId: string) => {
-    setBusyId(subject.id);
+  const handleUnassignTeacher = async (link: ClassSubjectRecord, membershipId: number) => {
+    setBusyId(link.id);
     setActionError(null);
     try {
-      await teacherService.unassignSubject(profileId, subject.id);
-      setSuccessMessage(isBn ? 'বরাদ্দ বাতিল করা হয়েছে।' : 'Subject assignment removed.');
+      await classSubjectService.unassignTeacher(link.id, membershipId);
       await loadData();
+      showSuccess(isBn ? 'শিক্ষক সরানো হয়েছে।' : 'Teacher unassigned.');
     } catch (err) {
-      setActionError(
-        isBn
-          ? `বরাদ্দ বাতিল করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not remove assignment: ${err instanceof Error ? err.message : 'Unknown error'}`,
-      );
+      const affected = parseBlocked(err);
+      if (affected) {
+        setBlocked(affected);
+      } else {
+        setActionError(
+          isBn
+            ? `শিক্ষক সরানো যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+            : `Could not unassign the teacher: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        );
+      }
     } finally {
       setBusyId(null);
     }
   };
 
-  const filteredSubjects = subjects.filter((subject) => {
-    if (!showInactive && !subject.isActive) return false;
-    const query = search.trim().toLowerCase();
-    if (!query) return true;
-    return subject.name.toLowerCase().includes(query) || subject.code.toLowerCase().includes(query);
-  });
-
-  const activeCount = subjects.filter((subject) => subject.isActive).length;
-  const assignedTeachersFor = (subjectId: string) =>
-    teachers.filter((teacher) => teacher.subjects.includes(subjectId));
+  const availableTeachers = useMemo(() => {
+    if (!teacherTarget) return [];
+    const assigned = new Set(
+      teacherTarget.teachers.filter((teacher) => teacher.is_active).map((t) => t.teacher_membership_id),
+    );
+    return teachers.filter((teacher) => !assigned.has(teacher.membership_id));
+  }, [teacherTarget, teachers]);
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="bg-primary/10 text-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-xl">
-              <BookOpen className="h-5 w-5" />
-            </div>
-            <div>
-              <CardTitle>{isBn ? 'বিষয় তালিকা' : 'Subject Catalogue'}</CardTitle>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                {isBn
-                  ? 'প্রতিষ্ঠানের বিষয় তৈরি করুন, হালনাগাদ করুন এবং শিক্ষকদের বরাদ্দ করুন।'
-                  : 'Create and maintain institution subjects and assign them to teachers.'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => void loadData()} disabled={isLoading}>
-              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
-              <span className="ml-2">{isBn ? 'রিফ্রেশ' : 'Refresh'}</span>
-            </Button>
-            {canManage && (
-              <Button onClick={openCreate}>
-                <Plus className="h-4 w-4" />
-                <span className="ml-2">{isBn ? 'নতুন বিষয়' : 'New Subject'}</span>
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isBn ? 'মোট বিষয়' : 'Total subjects'}
-              </p>
-              <p className="text-lg font-semibold">{subjects.length}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isBn ? 'সক্রিয়' : 'Active'}
-              </p>
-              <p className="text-lg font-semibold text-emerald-600 dark:text-emerald-400">
-                {activeCount}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isBn ? 'নিষ্ক্রিয়' : 'Inactive'}
-              </p>
-              <p className="text-lg font-semibold text-slate-500">
-                {subjects.length - activeCount}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="flex-1">
-              <Input
-                aria-label={isBn ? 'বিষয় খুঁজুন' : 'Search subjects'}
-                placeholder={isBn ? 'নাম বা কোড দিয়ে খুঁজুন...' : 'Search by name or code...'}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-              <Checkbox
-                checked={showInactive}
-                onChange={(event) => setShowInactive(event.target.checked)}
-                aria-label={isBn ? 'নিষ্ক্রিয় বিষয়ও দেখান' : 'Show inactive subjects'}
-              />
-              {isBn ? 'নিষ্ক্রিয় বিষয়ও দেখান' : 'Show inactive'}
-            </label>
-          </div>
-        </CardContent>
-      </Card>
-
       {successMessage && (
         <div
           role="status"
-          aria-live="polite"
           className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
         >
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <CheckCircle2 className="h-5 w-5 shrink-0" />
           <span>{successMessage}</span>
         </div>
       )}
-
       {actionError && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
         >
-          {actionError}
+          <AlertCircle className="h-5 w-5 shrink-0" />
+          <span>{actionError}</span>
         </div>
       )}
 
-      {isLoading && subjects.length === 0 && (
-        <Card>
-          <CardContent className="p-8 text-center text-sm text-slate-500">
-            {isBn ? 'বিষয়ের তালিকা লোড হচ্ছে...' : 'Loading subjects...'}
-          </CardContent>
-        </Card>
-      )}
-
-      {loadError && !isLoading && (
-        <Card>
-          <CardContent className="space-y-3 p-6">
-            <p className="text-sm text-red-600 dark:text-red-400">{loadError}</p>
-            <Button variant="outline" onClick={() => void loadData()}>
-              {isBn ? 'আবার চেষ্টা করুন' : 'Try again'}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {!isLoading && !loadError && filteredSubjects.length === 0 && (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
-            <BookOpen className="h-10 w-10 text-slate-300 dark:text-slate-700" />
-            <p className="text-sm font-medium">
-              {subjects.length === 0
-                ? isBn
-                  ? 'এখনো কোনো বিষয় তৈরি হয়নি।'
-                  : 'No subjects yet.'
-                : isBn
-                  ? 'আপনার খোঁজার সাথে কোনো বিষয় মেলেনি।'
-                  : 'No subject matches your search.'}
-            </p>
-            {subjects.length === 0 && canManage && (
-              <>
-                <p className="max-w-md text-xs text-slate-500 dark:text-slate-400">
-                  {isBn
-                    ? 'প্রথম বিষয়টি তৈরি করুন। এরপর পরীক্ষা, নোট, রুটিন ও শিক্ষক বরাদ্দে এটি ব্যবহার করা যাবে।'
-                    : 'Create the first subject. It will then be available for exams, notes, timetable and teacher assignment.'}
-                </p>
-                <Button onClick={openCreate}>
-                  <Plus className="h-4 w-4" />
-                  <span className="ml-2">
-                    {isBn ? 'প্রথম বিষয় তৈরি করুন' : 'Create first subject'}
-                  </span>
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filteredSubjects.map((subject) => {
-          const assigned = assignedTeachersFor(subject.id);
-          const availableTeachers = teachers.filter(
-            (teacher) => !teacher.subjects.includes(subject.id),
-          );
-          return (
-            <Card key={subject.id}>
-              <CardContent className="space-y-4 p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-slate-100">
-                      {subject.name}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {subject.code
-                        ? isBn
-                          ? `কোড: ${subject.code}`
-                          : `Code: ${subject.code}`
-                        : isBn
-                          ? 'কোড নেই'
-                          : 'No code'}
-                    </p>
-                  </div>
-                  <Badge variant={subject.isActive ? 'default' : 'secondary'}>
-                    {subject.isActive ? (isBn ? 'সক্রিয়' : 'Active') : isBn ? 'নিষ্ক্রিয়' : 'Inactive'}
-                  </Badge>
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-                    {isBn ? 'বরাদ্দকৃত শিক্ষক' : 'Assigned teachers'}
-                  </p>
-                  {assigned.length === 0 ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {isBn
-                        ? 'এখনো কোনো শিক্ষককে বরাদ্দ করা হয়নি।'
-                        : 'Not assigned to any teacher yet.'}
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {assigned.map((teacher) => (
-                        <span
-                          key={teacher.profileId}
-                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
-                        >
-                          {teacher.name}
-                          {canManage && (
-                            <button
-                              type="button"
-                              aria-label={
-                                isBn
-                                  ? `${teacher.name} থেকে বরাদ্দ বাতিল করুন`
-                                  : `Remove assignment from ${teacher.name}`
-                              }
-                              onClick={() => void handleUnassign(subject, teacher.profileId)}
-                              disabled={busyId === subject.id}
-                              className="rounded-full p-0.5 text-slate-400 transition hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950/50"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {canManage && subject.isActive && availableTeachers.length > 0 && (
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <Select
-                      aria-label={isBn ? 'শিক্ষক নির্বাচন করুন' : 'Select teacher'}
-                      options={availableTeachers.map((teacher) => ({
-                        value: teacher.profileId,
-                        label: teacher.name,
-                      }))}
-                      placeholder={isBn ? 'শিক্ষক নির্বাচন করুন' : 'Select teacher'}
-                      value={assignSelection[subject.id] || ''}
-                      onChange={(event) =>
-                        setAssignSelection((prev) => ({
-                          ...prev,
-                          [subject.id]: event.target.value,
-                        }))
-                      }
-                    />
-                    <Button
-                      variant="outline"
-                      onClick={() => void handleAssign(subject)}
-                      disabled={busyId === subject.id || !assignSelection[subject.id]}
-                    >
-                      <UserPlus className="h-4 w-4" />
-                      <span className="ml-2">{isBn ? 'বরাদ্দ করুন' : 'Assign'}</span>
-                    </Button>
-                  </div>
-                )}
-
-                {canManage && (
-                  <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
-                    <Button variant="ghost" size="sm" onClick={() => openEdit(subject)}>
-                      <Pencil className="h-4 w-4" />
-                      <span className="ml-2">{isBn ? 'সম্পাদনা' : 'Edit'}</span>
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void handleToggleActive(subject)}
-                      disabled={busyId === subject.id}
-                      className={
-                        subject.isActive
-                          ? 'text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40'
-                          : 'text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
-                      }
-                    >
-                      {subject.isActive ? (
-                        <>
-                          <Trash2 className="h-4 w-4" />
-                          <span className="ml-2">{isBn ? 'নিষ্ক্রিয় করুন' : 'Deactivate'}</span>
-                        </>
-                      ) : (
-                        <>
-                          <RefreshCw className="h-4 w-4" />
-                          <span className="ml-2">{isBn ? 'সক্রিয় করুন' : 'Reactivate'}</span>
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-1 flex-col gap-3 sm:flex-row">
+          <div className="w-full sm:w-56">
+            <Select
+              id="subject-class-filter"
+              label={isBn ? 'শ্রেণি অনুযায়ী' : 'Filter by class'}
+              value={classFilter}
+              onChange={(event) => setClassFilter(event.target.value)}
+              options={[
+                { value: '', label: isBn ? 'সব শ্রেণি' : 'All classes' },
+                ...classes.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+            />
+          </div>
+          <div className="flex-1">
+            <Input
+              id="subject-search"
+              label={isBn ? 'খুঁজুন' : 'Search'}
+              placeholder={isBn ? 'বিষয় বা কোড…' : 'Subject or code…'}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+        </div>
+        {canManage && (
+          <Button
+            type="button"
+            variant="primary"
+            className="h-10 shrink-0 gap-1.5"
+            onClick={openCreate}
+            disabled={classes.length === 0}
+          >
+            <Plus className="h-4 w-4" />
+            <span>{isBn ? 'নতুন বিষয়' : 'New subject'}</span>
+          </Button>
+        )}
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Checkbox
+          id="show-inactive-class-subjects"
+          label={isBn ? 'নিষ্ক্রিয় বিষয়ও দেখুন' : 'Include inactive subjects'}
+          checked={showInactive}
+          onChange={(event) => setShowInactive(event.target.checked)}
+        />
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+          onClick={() => void loadData()}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          {isBn ? 'রিফ্রেশ' : 'Refresh'}
+        </button>
+      </div>
+
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>{isBn ? 'লোড হচ্ছে...' : 'Loading...'}</span>
+        </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          {loadError}
+        </div>
+      ) : classes.length === 0 ? (
+        <EmptyState
+          title={isBn ? 'প্রথমে শ্রেণি তৈরি করুন' : 'Create a class first'}
+          description={
+            isBn
+              ? 'বিষয় কেবল একটি শ্রেণির অধীনে তৈরি বা সংযুক্ত করা যায়। শ্রেণি তৈরি করে ফিরে আসুন।'
+              : 'Subjects can only be created or linked under a class. Create a class and return here.'
+          }
+          icon={<BookOpen className="h-6 w-6" />}
+        />
+      ) : grouped.length === 0 ? (
+        <EmptyState
+          title={isBn ? 'কোনো বিষয় পাওয়া যায়নি' : 'No subjects found'}
+          description={
+            isBn
+              ? 'নতুন বিষয় যোগ করে শ্রেণির Curriculum তৈরি করুন।'
+              : 'Add a subject to build the class curriculum.'
+          }
+          icon={<BookOpen className="h-6 w-6" />}
+        />
+      ) : (
+        <div className="space-y-5">
+          {grouped.map(([classId, group]) => (
+            <Card
+              key={classId}
+              className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
+            >
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm font-bold">
+                  <BookOpen className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  {group.className}
+                  <Badge variant="default">{group.items.length}</Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {group.items.map((link) => {
+                  const activeTeachers = link.teachers.filter((teacher) => teacher.is_active);
+                  return (
+                    <div
+                      key={link.id}
+                      className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-900 dark:text-slate-100">
+                            {link.subject_name}
+                            {link.subject_code ? (
+                              <span className="ml-2 font-mono text-[11px] text-slate-500">
+                                {link.subject_code}
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {isBn ? 'শিক্ষক' : 'Teachers'}: {activeTeachers.length}
+                          </p>
+                        </div>
+                        <Badge variant={link.is_active ? 'success' : 'default'}>
+                          {link.is_active
+                            ? isBn
+                              ? 'সক্রিয়'
+                              : 'Active'
+                            : isBn
+                              ? 'নিষ্ক্রিয়'
+                              : 'Inactive'}
+                        </Badge>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {activeTeachers.length === 0 ? (
+                          <span className="text-[11px] text-slate-400">
+                            {isBn ? 'এখনো কোনো শিক্ষক যুক্ত হয়নি।' : 'No teachers assigned yet.'}
+                          </span>
+                        ) : (
+                          activeTeachers.map((teacher) => (
+                            <span
+                              key={teacher.id}
+                              title={scheduleSummary(link, teacher.teacher_membership_id)}
+                              className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            >
+                              {teacher.teacher_name || `#${teacher.teacher_membership_id}`}
+                              <span className="text-emerald-600/80 dark:text-emerald-400/80">
+                                · {scheduleSummary(link, teacher.teacher_membership_id)}
+                              </span>
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  aria-label={
+                                    isBn
+                                      ? `${teacher.teacher_name} সরান`
+                                      : `Remove ${teacher.teacher_name}`
+                                  }
+                                  className="text-emerald-700 hover:text-rose-600 dark:text-emerald-300"
+                                  disabled={busyId === link.id}
+                                  onClick={() =>
+                                    void handleUnassignTeacher(
+                                      link,
+                                      teacher.teacher_membership_id,
+                                    )
+                                  }
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
+                            </span>
+                          ))
+                        )}
+                      </div>
+
+                      {canManage && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="gap-1"
+                            onClick={() => openTeacherDialog(link)}
+                            disabled={!link.is_active || busyId === link.id}
+                          >
+                            <UserPlus className="h-3.5 w-3.5" />
+                            {isBn ? 'শিক্ষক যোগ করুন' : 'Add teacher'}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleToggleActive(link)}
+                            disabled={busyId === link.id}
+                          >
+                            {link.is_active
+                              ? isBn
+                                ? 'নিষ্ক্রিয় করুন'
+                                : 'Deactivate'
+                              : isBn
+                                ? 'পুনরায় সক্রিয় করুন'
+                                : 'Reactivate'}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Create / link subject */}
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-        <DialogContent>
+        <DialogContent onClose={() => setIsCreateOpen(false)}>
           <DialogHeader>
-            <DialogTitle>{isBn ? 'নতুন বিষয় তৈরি করুন' : 'Create New Subject'}</DialogTitle>
+            <DialogTitle>{isBn ? 'শ্রেণিতে বিষয় যোগ করুন' : 'Add subject to a class'}</DialogTitle>
             <DialogDescription>
               {isBn
-                ? 'নতুন বিষয় প্রতিষ্ঠানের তালিকায় যুক্ত হবে এবং পরীক্ষা, নোট ও রুটিনে ব্যবহার করা যাবে।'
-                : 'The new subject will be added to the institution catalogue and available for exams, notes and timetable.'}
+                ? 'শ্রেণি বাধ্যতামূলক। একই বিষয় একাধিক শ্রেণিতে পুনরায় ব্যবহার করা যায়।'
+                : 'Class is mandatory. One subject can be reused across classes.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-4">
-            <div>
-              <label
-                htmlFor="subject-name"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {isBn ? 'বিষয়ের নাম *' : 'Subject name *'}
-              </label>
-              <Input
-                id="subject-name"
-                value={formData.name}
-                onChange={(event) => setFormData((prev) => ({ ...prev, name: event.target.value }))}
-                placeholder={isBn ? 'যেমন: গণিত' : 'e.g. Mathematics'}
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="subject-code"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {isBn ? 'কোড (ঐচ্ছিক)' : 'Code (optional)'}
-              </label>
-              <Input
-                id="subject-code"
-                value={formData.code}
-                onChange={(event) => setFormData((prev) => ({ ...prev, code: event.target.value }))}
-                placeholder="MATH"
-              />
-            </div>
-            {formError && (
-              <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                {formError}
-              </p>
-            )}
-            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <form onSubmit={handleCreate} className="space-y-3">
+            <Select
+              id="class-subject-class"
+              label={isBn ? 'শ্রেণি *' : 'Class *'}
+              value={createForm.classId}
+              onChange={(event) =>
+                setCreateForm((prev) => ({
+                  ...prev,
+                  classId: event.target.value,
+                  subjectId: '',
+                }))
+              }
+              options={classes.map((item) => ({ value: item.id, label: item.name }))}
+              required
+            />
+
+            <div className="flex gap-2">
               <Button
                 type="button"
-                variant="outline"
-                onClick={() => setIsCreateOpen(false)}
-                disabled={busyId === 'create'}
+                size="sm"
+                variant={createMode === 'existing' ? 'primary' : 'outline'}
+                onClick={() => setCreateMode('existing')}
               >
+                {isBn ? 'বিদ্যমান বিষয়' : 'Existing subject'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={createMode === 'new' ? 'primary' : 'outline'}
+                onClick={() => setCreateMode('new')}
+              >
+                {isBn ? 'নতুন বিষয়' : 'New subject'}
+              </Button>
+            </div>
+
+            {createMode === 'existing' ? (
+              <Select
+                id="class-subject-existing"
+                label={isBn ? 'বিষয় *' : 'Subject *'}
+                value={createForm.subjectId}
+                onChange={(event) =>
+                  setCreateForm((prev) => ({ ...prev, subjectId: event.target.value }))
+                }
+                options={availableSubjects.map((subject) => ({
+                  value: subject.id,
+                  label: `${subject.name}${subject.code ? ` (${subject.code})` : ''}`,
+                }))}
+                placeholder={
+                  availableSubjects.length === 0
+                    ? isBn
+                      ? 'এই শ্রেণিতে যুক্ত করার মতো নতুন বিষয় নেই'
+                      : 'No unlinked subjects available for this class'
+                    : isBn
+                      ? 'বিষয় নির্বাচন করুন'
+                      : 'Select a subject'
+                }
+                required
+              />
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  id="class-subject-name"
+                  label={isBn ? 'বিষয়ের নাম *' : 'Subject name *'}
+                  value={createForm.name}
+                  onChange={(event) =>
+                    setCreateForm((prev) => ({ ...prev, name: event.target.value }))
+                  }
+                  required
+                />
+                <Input
+                  id="class-subject-code"
+                  label={isBn ? 'কোড (ঐচ্ছিক)' : 'Code (optional)'}
+                  value={createForm.code}
+                  onChange={(event) =>
+                    setCreateForm((prev) => ({ ...prev, code: event.target.value }))
+                  }
+                />
+              </div>
+            )}
+
+            {createError && (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {createError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
-              <Button type="submit" disabled={busyId === 'create'}>
-                {busyId === 'create'
+              <Button type="submit" variant="primary" disabled={isSaving}>
+                {isSaving
                   ? isBn
                     ? 'সংরক্ষণ হচ্ছে...'
                     : 'Saving...'
                   : isBn
-                    ? 'বিষয় তৈরি করুন'
-                    : 'Create subject'}
+                    ? 'সংযুক্ত করুন'
+                    : 'Link subject'}
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(editing)} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent>
+      {/* Assign teacher */}
+      <Dialog
+        open={teacherTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setTeacherTarget(null);
+        }}
+      >
+        <DialogContent onClose={() => setTeacherTarget(null)}>
           <DialogHeader>
-            <DialogTitle>{isBn ? 'বিষয় সম্পাদনা' : 'Edit Subject'}</DialogTitle>
+            <DialogTitle>{isBn ? 'শিক্ষক যোগ করুন' : 'Assign a teacher'}</DialogTitle>
             <DialogDescription>
-              {isBn
-                ? `"${editing?.name || ''}" বিষয়ের নাম ও কোড হালনাগাদ করুন।`
-                : `Update the name and code of "${editing?.name || ''}".`}
+              {teacherTarget
+                ? `${teacherTarget.class_name} · ${teacherTarget.subject_name}`
+                : ''}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleUpdate} className="space-y-4">
-            <div>
-              <label
-                htmlFor="edit-subject-name"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {isBn ? 'বিষয়ের নাম *' : 'Subject name *'}
-              </label>
-              <Input
-                id="edit-subject-name"
-                value={formData.name}
-                onChange={(event) => setFormData((prev) => ({ ...prev, name: event.target.value }))}
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="edit-subject-code"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {isBn ? 'কোড (ঐচ্ছিক)' : 'Code (optional)'}
-              </label>
-              <Input
-                id="edit-subject-code"
-                value={formData.code}
-                onChange={(event) => setFormData((prev) => ({ ...prev, code: event.target.value }))}
-              />
-            </div>
-            {formError && (
-              <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                {formError}
+          <form onSubmit={handleAssignTeacher} className="space-y-3">
+            <Select
+              id="class-subject-teacher"
+              label={isBn ? 'শিক্ষক *' : 'Teacher *'}
+              value={teacherSelection}
+              onChange={(event) => setTeacherSelection(event.target.value)}
+              options={availableTeachers.map((teacher) => ({
+                value: String(teacher.membership_id),
+                label: teacherName(teacher),
+              }))}
+              placeholder={
+                availableTeachers.length === 0
+                  ? isBn
+                    ? 'সব শিক্ষক ইতিমধ্যে যুক্ত'
+                    : 'All teachers are already assigned'
+                  : isBn
+                    ? 'শিক্ষক নির্বাচন করুন'
+                    : 'Select a teacher'
+              }
+              required
+            />
+            {teacherError && (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {teacherError}
               </p>
             )}
-            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditing(null)}
-                disabled={Boolean(busyId)}
-              >
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={() => setTeacherTarget(null)}>
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
-              <Button type="submit" disabled={Boolean(busyId)}>
-                {isBn ? 'হালনাগাদ করুন' : 'Save changes'}
+              <Button type="submit" variant="primary" disabled={busyId !== null}>
+                {isBn ? 'যুক্ত করুন' : 'Assign'}
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Blocked by timetable rows */}
+      <Dialog open={blocked !== null} onOpenChange={(open) => !open && setBlocked(null)}>
+        <DialogContent onClose={() => setBlocked(null)}>
+          <DialogHeader>
+            <DialogTitle>
+              {isBn ? 'রুটিন এন্ট্রি আগে সমাধান করুন' : 'Resolve timetable entries first'}
+            </DialogTitle>
+            <DialogDescription>
+              {blocked?.message ||
+                (isBn
+                  ? 'এই পরিবর্তনটি রুটিনে ব্যবহৃত হচ্ছে।'
+                  : 'This change is still used by the timetable.')}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-64 space-y-2 overflow-y-auto">
+            {blocked?.entries.map((entry) => (
+              <div
+                key={entry.id}
+                className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
+              >
+                <p className="font-semibold">
+                  {entry.class_name} · {entry.weekday_label} · {entry.period_name}
+                </p>
+                <p>
+                  {entry.start_time.slice(0, 5)}–{entry.end_time.slice(0, 5)} ·{' '}
+                  {entry.teacher_name}
+                </p>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {isBn
+              ? 'রুটিন পেজ থেকে সংশ্লিষ্ট এন্ট্রি সরান বা নতুন সময়ে সরান, তারপর আবার চেষ্টা করুন। কোনো এন্ট্রি স্বয়ংক্রিয়ভাবে মুছে ফেলা হয়নি।'
+              : 'Remove or reschedule the affected entries from the timetable page, then try again. Nothing was deleted automatically.'}
+          </p>
+          <div className="flex justify-end">
+            <Button type="button" variant="primary" onClick={() => setBlocked(null)}>
+              {isBn ? 'বুঝেছি' : 'Got it'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

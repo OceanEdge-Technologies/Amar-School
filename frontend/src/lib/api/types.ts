@@ -1327,3 +1327,55 @@ export interface MonthlyAttendanceReportResponse {
   count: number;
   results: MonthlyAttendanceReportRow[];
 }
+
+// Class-subject curriculum (D78 / OCE-148)
+export interface ClassSubjectTeacherRecord {
+  id: string;
+  teacher_membership_id: number;
+  teacher_name: string;
+  teacher_phone: string;
+  role: string;
+  is_active: boolean;
+  deactivated_at?: string | null;
+  created_at: string;
+}
+
+export interface ClassSubjectRecord {
+  id: string;
+  institution_id: number;
+  class_id: string;
+  class_name: string;
+  class_type?: 'CLASS_GRADE' | 'COACHING_BATCH';
+  academic_year_id: string;
+  subject_id: string;
+  subject_name: string;
+  subject_code: string;
+  is_active: boolean;
+  deactivated_at?: string | null;
+  teachers: ClassSubjectTeacherRecord[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClassSubjectTimetableEntry {
+  id: string;
+  class_name: string;
+  subject_id: string;
+  teacher_membership_id: number;
+  teacher_name: string;
+  weekday: number;
+  weekday_label: string;
+  period_name: string;
+  start_time: string;
+  end_time: string;
+  effective_from: string | null;
+  effective_to: string | null;
+}
+
+export interface CreateClassSubjectPayload {
+  class_id: string;
+  subject_id?: string;
+  name?: string;
+  code?: string;
+  is_active?: boolean;
+}
