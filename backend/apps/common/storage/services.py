@@ -23,6 +23,7 @@ from apps.users.models import InstitutionMembership, User
 
 from .factory import get_storage_service
 from .models import StoredFile
+from .quota import check_storage_quota
 from .validators import generate_safe_storage_key, validate_file_upload
 
 logger = logging.getLogger("apps.common.storage")
@@ -91,26 +92,34 @@ class FileStorageService:
             filename=clean_filename,
         )
 
-        # 3. Store to backend adapter
-        adapter = get_storage_service()
-        try:
-            saved_path = adapter.save_file(
-                file_obj=file_obj,
-                destination_path=storage_key,
-                content_type=mime_type,
-            )
-        except Exception as exc:
-            logger.error(
-                "Storage adapter failed to save file: path=%s, error=%s",
-                storage_key,
-                str(exc),
-                exc_info=True,
-            )
-            raise StorageOperationError(f"Failed to store file in storage backend: {exc}") from exc
+        # 3. Serialise quota-checked uploads per institution. The transaction
+        # holds the institution lock until metadata commits, so two concurrent
+        # uploads cannot both consume the remaining allowance (D79).
+        with transaction.atomic():
+            Institution.objects.select_for_update().get(pk=institution.pk)
+            check_storage_quota(institution, size_bytes)
 
-        # 4. Save metadata record atomically
-        try:
-            with transaction.atomic():
+            # 4. Store to backend adapter (only after the quota check passes)
+            adapter = get_storage_service()
+            try:
+                saved_path = adapter.save_file(
+                    file_obj=file_obj,
+                    destination_path=storage_key,
+                    content_type=mime_type,
+                )
+            except Exception as exc:
+                logger.error(
+                    "Storage adapter failed to save file: path=%s, error=%s",
+                    storage_key,
+                    str(exc),
+                    exc_info=True,
+                )
+                raise StorageOperationError(
+                    f"Failed to store file in storage backend: {exc}"
+                ) from exc
+
+            # 5. Save metadata record and audit log
+            try:
                 stored_file = StoredFile.all_objects.create(
                     institution=institution,
                     storage_key=saved_path,
@@ -125,7 +134,6 @@ class FileStorageService:
                     is_deleted=False,
                 )
 
-                # 5. Emit structured audit log
                 record_audit_event(
                     action_code="file.uploaded",
                     entity_type="stored_file",
@@ -144,17 +152,17 @@ class FileStorageService:
                         "checksum_sha256": checksum,
                     },
                 )
-        except Exception:
-            # If database commit fails, attempt cleanup of written object
-            logger.critical(
-                "Database error saving StoredFile; attempting storage rollback: %s",
-                storage_key,
-            )
-            try:
-                adapter.delete_file(saved_path)
             except Exception:
-                logger.exception("Failed to delete orphaned storage key: %s", saved_path)
-            raise
+                # If database commit fails, attempt cleanup of written object
+                logger.critical(
+                    "Database error saving StoredFile; attempting storage rollback: %s",
+                    storage_key,
+                )
+                try:
+                    adapter.delete_file(saved_path)
+                except Exception:
+                    logger.exception("Failed to delete orphaned storage key: %s", saved_path)
+                raise
 
         return stored_file
 

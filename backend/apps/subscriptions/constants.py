@@ -102,6 +102,18 @@ PREMIUM_ONLY_ENTITLEMENTS: frozenset[str] = frozenset(
 # D62: student statuses that count toward a plan's student limit.
 COUNTED_STUDENT_STATUSES: tuple[str, ...] = ("ACTIVE", "INACTIVE", "SUSPENDED")
 
+# D79: plan-based storage allowances. These are seed configuration values; the
+# owner edits plan rows, not application code. No active plan falls back to the
+# Free allowance of 100 MB.
+STORAGE_MB = 1024 * 1024
+DEFAULT_STORAGE_LIMIT_BYTES: int = 100 * STORAGE_MB
+STORAGE_LIMIT_BY_PLAN: dict[str, int] = {
+    PlanCode.BASIC: 1024 * STORAGE_MB,  # 1 GB
+    PlanCode.STANDARD: 5 * 1024 * STORAGE_MB,  # 5 GB
+    PlanCode.PREMIUM: 10 * 1024 * STORAGE_MB,  # 10 GB
+    PlanCode.COACHING_CENTER: 1024 * STORAGE_MB,  # 1 GB
+}
+
 # D06 Section 11.4 / DEC-09 seed data. These are seed configuration values, not
 # hard-coded application rules: the owner edits the rows, not the code.
 PLAN_SEEDS: tuple[dict, ...] = (

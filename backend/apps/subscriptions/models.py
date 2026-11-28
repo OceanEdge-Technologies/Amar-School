@@ -44,6 +44,12 @@ class Plan(models.Model):
     currency_code = models.CharField(max_length=3, default="BDT")
     student_limit = models.PositiveIntegerField(null=True, blank=True)
     unlimited_students = models.BooleanField(default=False)
+    storage_limit_bytes = models.PositiveBigIntegerField(
+        null=True,
+        blank=True,
+        help_text=_("Total private file storage allowance in bytes (D79)."),
+    )
+    unlimited_storage = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -59,6 +65,11 @@ class Plan(models.Model):
             models.CheckConstraint(
                 condition=models.Q(price_amount__gte=0),
                 name="plan_price_non_negative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(storage_limit_bytes__isnull=True)
+                | models.Q(unlimited_storage=False),
+                name="plan_storage_limit_not_set_when_unlimited",
             ),
         ]
 
@@ -82,6 +93,14 @@ class Plan(models.Model):
             )
         if self.price_amount is not None and self.price_amount < 0:
             raise ValidationError({"price_amount": _("Price cannot be negative.")})
+        if self.unlimited_storage and self.storage_limit_bytes is not None:
+            raise ValidationError(
+                {
+                    "storage_limit_bytes": _(
+                        "An unlimited plan cannot define a numeric storage limit."
+                    )
+                }
+            )
 
 
 class Entitlement(models.Model):

@@ -6,7 +6,11 @@ import pytest
 from rest_framework.test import APIClient
 
 from apps.institutions.models import Institution, InstitutionType
-from apps.subscriptions.constants import ENTITLEMENT_CATALOG, PLAN_SEEDS
+from apps.subscriptions.constants import (
+    ENTITLEMENT_CATALOG,
+    PLAN_SEEDS,
+    STORAGE_LIMIT_BY_PLAN,
+)
 from apps.subscriptions.models import Entitlement, Plan, PlanEntitlement
 from apps.subscriptions.services import SubscriptionService
 from apps.users.models import (
@@ -50,6 +54,7 @@ def plans(db, entitlement_catalog):
             currency_code="BDT",
             student_limit=spec["student_limit"],
             unlimited_students=spec["unlimited_students"],
+            storage_limit_bytes=STORAGE_LIMIT_BY_PLAN.get(spec["code"]),
             is_active=True,
         )
         for code, enabled in spec["entitlements"].items():

@@ -1327,3 +1327,31 @@ export interface MonthlyAttendanceReportResponse {
   count: number;
   results: MonthlyAttendanceReportRow[];
 }
+
+// Plan storage quotas (D79 / OCE-149)
+export interface StorageUsageRecord {
+  used_bytes: number;
+  limit_bytes: number | null;
+  remaining_bytes: number | null;
+  unlimited: boolean;
+  plan: string | null;
+  source: 'FREE' | 'PLAN';
+}
+
+export interface SubscriptionSnapshotRecord {
+  institution_id: number;
+  plan: {
+    code: string;
+    name: string;
+    price_amount: string;
+    currency_code: string;
+    student_limit: number | null;
+    unlimited_students: boolean;
+    storage_limit_bytes: number | null;
+    unlimited_storage: boolean;
+  } | null;
+  entitlements: Record<string, boolean>;
+  usage: Record<string, unknown>;
+  storage: StorageUsageRecord;
+  assignment: Record<string, unknown> | null;
+}

@@ -105,3 +105,34 @@ class EntitlementRequired(APIException):
         )
         super().__init__(payload)
         self.detail = payload
+
+
+class StorageQuotaExceeded(APIException):
+    """Institution would exceed its plan's private storage allowance (D79)."""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "The institution has reached its storage limit."
+    default_code = "storage_quota_exceeded"
+
+    def __init__(
+        self,
+        *,
+        limit_bytes: int,
+        used_bytes: int,
+        required_bytes: int,
+        plan: str | None,
+    ):
+        remaining = max(limit_bytes - used_bytes, 0)
+        payload = error_envelope(
+            "STORAGE_QUOTA_EXCEEDED",
+            "The institution has reached its storage limit.",
+            {
+                "limit_bytes": limit_bytes,
+                "used_bytes": used_bytes,
+                "required_bytes": required_bytes,
+                "remaining_bytes": remaining,
+                "plan": plan,
+            },
+        )
+        super().__init__(payload)
+        self.detail = payload

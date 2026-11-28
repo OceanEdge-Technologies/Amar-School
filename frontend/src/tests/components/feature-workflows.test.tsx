@@ -6,6 +6,7 @@ import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
 import { academicService } from '@/lib/api/academic-service';
 import { teacherService } from '@/lib/api/teacher-service';
+import { subscriptionService } from '@/lib/api/subscription-service';
 import {
   StudentsWorkflow,
   TeachersWorkflow,
@@ -627,6 +628,26 @@ vi.mock('@/lib/api/teacher-service', () => {
   };
 });
 
+vi.mock('@/lib/api/subscription-service', () => ({
+  subscriptionService: {
+    getSnapshot: vi.fn().mockResolvedValue({
+      institution_id: 1,
+      plan: null,
+      entitlements: {},
+      usage: {},
+      storage: {
+        used_bytes: 0,
+        limit_bytes: 104857600,
+        remaining_bytes: 104857600,
+        unlimited: false,
+        plan: null,
+        source: 'FREE',
+      },
+      assignment: null,
+    }),
+  },
+}));
+
 function renderWithProviders(
   ui: React.ReactElement,
   {
@@ -1037,6 +1058,28 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
       expect(htView.getByText('শিক্ষার্থী নথি অপসারণ নিশ্চিতকরণ')).toBeInTheDocument();
     });
+
+    it('shows the storage allowance in the documents header', async () => {
+      vi.mocked(subscriptionService.getSnapshot).mockResolvedValueOnce({
+        institution_id: 1,
+        plan: null,
+        entitlements: {},
+        usage: {},
+        storage: {
+          used_bytes: 10 * 1024 * 1024,
+          limit_bytes: 100 * 1024 * 1024,
+          remaining_bytes: 90 * 1024 * 1024,
+          unlimited: false,
+          plan: null,
+          source: 'FREE',
+        },
+        assignment: null,
+      });
+
+      renderWithProviders(<DocumentsWorkflow />, { locale: 'en' });
+
+      expect(await screen.findByText('10.0 MB / 100.0 MB')).toBeInTheDocument();
+    });
   });
 
   describe('ReportsWorkflow & SettingsWorkflow', () => {
@@ -1060,6 +1103,40 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
       fireEvent.click(screen.getByText('প্ল্যান ও এআই সুবিধা (D04)'));
       expect(screen.getByText('মাইলস্টোন পরিসীমা ও পরিধি নীতি (DEC-04):')).toBeInTheDocument();
+    });
+
+    it('shows real storage usage from the subscription snapshot', async () => {
+      vi.mocked(subscriptionService.getSnapshot).mockResolvedValueOnce({
+        institution_id: 1,
+        plan: {
+          code: 'STANDARD',
+          name: 'School Standard',
+          price_amount: '5000.00',
+          currency_code: 'BDT',
+          student_limit: 500,
+          unlimited_students: false,
+          storage_limit_bytes: 5 * 1024 * 1024 * 1024,
+          unlimited_storage: false,
+        },
+        entitlements: {},
+        usage: {},
+        storage: {
+          used_bytes: 1536 * 1024 * 1024,
+          limit_bytes: 5 * 1024 * 1024 * 1024,
+          remaining_bytes: (5 * 1024 - 1536) * 1024 * 1024,
+          unlimited: false,
+          plan: 'STANDARD',
+          source: 'PLAN',
+        },
+        assignment: null,
+      });
+
+      renderWithProviders(<SettingsWorkflow />, { locale: 'en' });
+      fireEvent.click(screen.getByText('Plan & AI Entitlements'));
+
+      expect(await screen.findByText('1.5 GB')).toBeInTheDocument();
+      expect(screen.getByText('STANDARD')).toBeInTheDocument();
+      expect(screen.getByText(/Remaining: 3.5 GB/)).toBeInTheDocument();
     });
   });
 

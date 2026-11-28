@@ -5,7 +5,14 @@ import { useI18n } from '@/lib/i18n/context';
 import { useOptionalSession } from '@/lib/session/session-context';
 import { studentDocumentService } from '@/lib/api/student-document-service';
 import { studentService } from '@/lib/api/student-service';
-import { StudentDocumentRecord, StudentDocumentType, StudentProfileRecord } from '@/lib/api/types';
+import { subscriptionService } from '@/lib/api/subscription-service';
+import { isApiError } from '@/lib/api/errors';
+import {
+  StorageUsageRecord,
+  StudentDocumentRecord,
+  StudentDocumentType,
+  StudentProfileRecord,
+} from '@/lib/api/types';
 import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -75,6 +82,10 @@ function formatBytes(bytes: number, isBn: boolean): string {
     const kb = (bytes / 1024).toFixed(1);
     return isBn ? `${formatNumber(kb, 'bn')} KB` : `${kb} KB`;
   }
+  if (bytes >= 1024 * 1024 * 1024) {
+    const gb = (bytes / (1024 * 1024 * 1024)).toFixed(1);
+    return isBn ? `${formatNumber(gb, 'bn')} GB` : `${gb} GB`;
+  }
   const mb = (bytes / (1024 * 1024)).toFixed(1);
   return isBn ? `${formatNumber(mb, 'bn')} MB` : `${mb} MB`;
 }
@@ -106,6 +117,8 @@ export function DocumentsWorkflow() {
 
   const [documents, setDocuments] = useState<StudentDocumentRecord[]>([]);
   const [students, setStudents] = useState<StudentProfileRecord[]>([]);
+  const [storageUsage, setStorageUsage] = useState<StorageUsageRecord | null>(null);
+  const [storageLoaded, setStorageLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -134,6 +147,16 @@ export function DocumentsWorkflow() {
     }
   }, []);
 
+  const refreshStorageUsage = useCallback(async () => {
+    try {
+      const snapshot = await subscriptionService.getSnapshot();
+      setStorageUsage(snapshot.storage);
+      setStorageLoaded(true);
+    } catch {
+      // Keep the last known usage; upload/delete feedback already covers failures.
+    }
+  }, []);
+
   useEffect(() => {
     let ignore = false;
 
@@ -143,9 +166,10 @@ export function DocumentsWorkflow() {
         return;
       }
 
-      const [documentsResult, studentsResult] = await Promise.allSettled([
+      const [documentsResult, studentsResult, storageResult] = await Promise.allSettled([
         studentDocumentService.getDocuments({ limit: 100 }),
         studentService.getStudents({ limit: 100, include_archived: false }),
+        subscriptionService.getSnapshot(),
       ]);
 
       if (ignore) return;
@@ -162,6 +186,11 @@ export function DocumentsWorkflow() {
           isBn ? `নথি লোড করা যায়নি: ${message}` : `Failed to load documents: ${message}`,
         );
       }
+
+      if (storageResult.status === 'fulfilled') {
+        setStorageUsage(storageResult.value.storage);
+      }
+      setStorageLoaded(true);
 
       if (studentsResult.status === 'fulfilled') {
         const activeStudents = studentsResult.value.results.filter((item) => !item.is_archived);
@@ -251,15 +280,28 @@ export function DocumentsWorkflow() {
       setDocuments((prev) => [created, ...prev]);
       setIsUploadOpen(false);
       resetForm();
+      void refreshStorageUsage();
       showFeedback(
         isBn ? 'নথি সফলভাবে আর্কাইভে সংরক্ষিত হয়েছে।' : 'Document uploaded to the private archive.',
         null,
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Upload failed';
+      const quota = isApiError(err)
+        ? (err.details as unknown as { used_bytes?: number; limit_bytes?: number })
+        : null;
+      const withQuota =
+        quota?.used_bytes != null && quota?.limit_bytes != null
+          ? `${message} (${formatBytes(quota.used_bytes, isBn)} / ${formatBytes(
+              quota.limit_bytes,
+              isBn,
+            )})`
+          : message;
       showFeedback(
         null,
-        isBn ? `নথি আপলোড ব্যর্থ হয়েছে: ${message}` : `Document upload failed: ${message}`,
+        isBn
+          ? `নথি আপলোড ব্যর্থ হয়েছে: ${withQuota}`
+          : `Document upload failed: ${withQuota}`,
       );
     } finally {
       setIsUploading(false);
@@ -289,6 +331,7 @@ export function DocumentsWorkflow() {
     try {
       await studentDocumentService.deleteDocument(docToDelete.id);
       setDocuments((prev) => prev.filter((item) => item.id !== docToDelete.id));
+      void refreshStorageUsage();
       showFeedback(
         isBn
           ? `নথি "${docToDelete.file.original_filename}" সফলভাবে মুছে ফেলা হয়েছে (প্রধান শিক্ষক কর্তৃক অনুমোদিত)।`
@@ -410,16 +453,50 @@ export function DocumentsWorkflow() {
           </CardContent>
         </Card>
         <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <CardContent className="flex items-center gap-3 p-4">
-            <ShieldCheck className="h-5 w-5 text-emerald-600" />
-            <div>
+          <CardContent className="space-y-2 p-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-emerald-600" />
               <p className="text-xs text-slate-500">
-                {isBn ? 'প্রাইভেট স্টোরেজ' : 'Private storage'}
-              </p>
-              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                {isBn ? '১৫ মিনিটের লিংক' : '15-minute links'}
+                {isBn ? 'স্টোরেজ ব্যবহার' : 'Storage used'}
               </p>
             </div>
+            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {storageUsage
+                ? `${formatBytes(storageUsage.used_bytes, isBn)} / ${
+                    storageUsage.unlimited
+                      ? isBn
+                        ? 'আনলিমিটেড'
+                        : 'Unlimited'
+                      : formatBytes(storageUsage.limit_bytes ?? 0, isBn)
+                  }`
+                : storageLoaded
+                  ? '—'
+                  : isBn
+                    ? 'লোড হচ্ছে…'
+                    : 'Loading…'}
+            </p>
+            {storageUsage && !storageUsage.unlimited && storageUsage.limit_bytes ? (
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.min(
+                  100,
+                  Math.round((storageUsage.used_bytes / storageUsage.limit_bytes) * 100),
+                )}
+                className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+              >
+                <div
+                  className="h-full rounded-full bg-emerald-600"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round((storageUsage.used_bytes / storageUsage.limit_bytes) * 100),
+                    )}%`,
+                  }}
+                />
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>
