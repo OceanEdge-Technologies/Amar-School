@@ -7,10 +7,13 @@ import datetime
 import pytest
 from rest_framework import status
 
+from apps.academic.models import AcademicClass, ClassSubject, ClassSubjectTeacher
 from apps.common.audit.models import AuditEvent
+from apps.institutions.context import tenant_context
 from apps.leaves.models import LeaveRecipient
 from apps.leaves.services import LeaveService
 from apps.timetables.models import TimetableAssignment
+from apps.users.models import InstitutionMembership
 
 
 def _payload(year, class_obj, subject, teacher, period, weekday=0):
@@ -261,3 +264,295 @@ class TestLeaveRouting:
             )
         )
         assert {teacher_membership.id, other_teacher_membership.id} <= recipients
+
+
+@pytest.mark.django_db
+class TestTimetableTimeOverlap:
+    """Actual start/end overlap checks (D78 / OCE-148)."""
+
+    def _period(self, head_teacher, institution, name, start, end, number):
+        from apps.attendance.services import AttendanceService
+
+        membership = InstitutionMembership.all_objects.get(
+            user=head_teacher, institution=institution
+        )
+        return AttendanceService.create_period(
+            institution=institution,
+            actor_user=head_teacher,
+            actor_membership=membership,
+            name=name,
+            start_time=start,
+            end_time=end,
+            period_number=number,
+        )
+
+    def _class_with_curriculum(self, institution, academic_year, name, code, subject, teachers):
+        with tenant_context(institution.id):
+            class_obj = AcademicClass.objects.create(
+                institution=institution, name=name, code=code, academic_year=academic_year
+            )
+            link = ClassSubject.all_objects.create(
+                institution=institution, academic_class=class_obj, subject=subject
+            )
+            for teacher in teachers:
+                ClassSubjectTeacher.all_objects.create(
+                    institution=institution, class_subject=link, teacher_membership=teacher
+                )
+        return class_obj
+
+    def test_partial_overlap_across_classes_rejected_for_teacher(
+        self,
+        head_client,
+        head_teacher,
+        institution_school,
+        academic_year,
+        class_ten,
+        subject_math,
+        teacher_membership,
+        period_one,
+    ):
+        overlapping = self._period(
+            head_teacher,
+            institution_school,
+            "Period 1B",
+            datetime.time(8, 30),
+            datetime.time(9, 15),
+            9,
+        )
+        other_class = self._class_with_curriculum(
+            institution_school,
+            academic_year,
+            "Class 9",
+            "c9",
+            subject_math,
+            [teacher_membership],
+        )
+        first = head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(academic_year, class_ten, subject_math, teacher_membership, period_one),
+            format="json",
+        )
+        assert first.status_code == 201
+        second = head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(
+                academic_year, other_class, subject_math, teacher_membership, overlapping
+            ),
+            format="json",
+        )
+        assert second.status_code == status.HTTP_400_BAD_REQUEST
+        message = str(second.json())
+        assert "Teacher Amina" in message
+        assert "08:00" in message and "08:45" in message and "08:30" in message
+
+    def test_partial_overlap_in_same_class_rejected(
+        self,
+        head_client,
+        head_teacher,
+        institution_school,
+        academic_year,
+        class_ten,
+        subject_math,
+        teacher_membership,
+        other_teacher_membership,
+        period_one,
+    ):
+        overlapping = self._period(
+            head_teacher,
+            institution_school,
+            "Period 1C",
+            datetime.time(8, 30),
+            datetime.time(9, 15),
+            10,
+        )
+        # Both teachers are already mapped by the autouse curriculum fixture.
+        head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(academic_year, class_ten, subject_math, teacher_membership, period_one),
+            format="json",
+        )
+        response = head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(
+                academic_year,
+                class_ten,
+                subject_math,
+                other_teacher_membership,
+                overlapping,
+            ),
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "Class" in str(response.json())
+
+    def test_non_overlapping_period_is_accepted(
+        self,
+        head_client,
+        head_teacher,
+        institution_school,
+        academic_year,
+        class_ten,
+        subject_math,
+        teacher_membership,
+        period_one,
+    ):
+        later = self._period(
+            head_teacher,
+            institution_school,
+            "Period 1D",
+            datetime.time(9, 0),
+            datetime.time(9, 45),
+            11,
+        )
+        other_class = self._class_with_curriculum(
+            institution_school,
+            academic_year,
+            "Class 8",
+            "c8",
+            subject_math,
+            [teacher_membership],
+        )
+        head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(academic_year, class_ten, subject_math, teacher_membership, period_one),
+            format="json",
+        )
+        response = head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(academic_year, other_class, subject_math, teacher_membership, later),
+            format="json",
+        )
+        assert response.status_code == status.HTTP_201_CREATED
+
+    def test_update_path_rejects_overlap(
+        self,
+        head_client,
+        head_teacher,
+        institution_school,
+        academic_year,
+        class_ten,
+        subject_math,
+        teacher_membership,
+        period_one,
+    ):
+        overlapping = self._period(
+            head_teacher,
+            institution_school,
+            "Period 1E",
+            datetime.time(8, 30),
+            datetime.time(9, 15),
+            12,
+        )
+        other_class = self._class_with_curriculum(
+            institution_school,
+            academic_year,
+            "Class 7",
+            "c7",
+            subject_math,
+            [teacher_membership],
+        )
+        head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(academic_year, class_ten, subject_math, teacher_membership, period_one),
+            format="json",
+        )
+        second = head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(
+                academic_year,
+                other_class,
+                subject_math,
+                teacher_membership,
+                self._period(
+                    head_teacher,
+                    institution_school,
+                    "Period 1F",
+                    datetime.time(9, 0),
+                    datetime.time(9, 45),
+                    13,
+                ),
+            ),
+            format="json",
+        )
+        assert second.status_code == 201
+        response = head_client.patch(
+            f"/api/v1/timetables/{second.json()['id']}/",
+            data={"period_id": str(overlapping.id)},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "Teacher Amina" in str(response.json())
+
+    def test_teacher_must_be_mapped_to_class_subject(
+        self,
+        head_client,
+        academic_year,
+        class_ten,
+        subject_math,
+        other_teacher_membership,
+        period_one,
+    ):
+        ClassSubjectTeacher.all_objects.filter(teacher_membership=other_teacher_membership).delete()
+        response = head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(
+                academic_year, class_ten, subject_math, other_teacher_membership, period_one
+            ),
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "teacher_membership_id" in response.json()
+
+    def test_subject_must_be_linked_to_class(
+        self,
+        head_client,
+        academic_year,
+        class_ten,
+        subject_math,
+        teacher_membership,
+        period_one,
+    ):
+        ClassSubject.all_objects.filter(academic_class=class_ten, subject=subject_math).delete()
+        response = head_client.post(
+            "/api/v1/timetables/",
+            data=_payload(academic_year, class_ten, subject_math, teacher_membership, period_one),
+            format="json",
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "subject_id" in response.json()
+
+
+@pytest.mark.django_db
+def test_backfill_rebuilds_curriculum_without_touching_assignments(
+    institution_school,
+    academic_year,
+    class_ten,
+    subject_math,
+    teacher_membership,
+    period_one,
+):
+    """Existing timetable rows survive and yield class-subject links (D78)."""
+    import importlib
+
+    from django.apps import apps as django_apps
+
+    assignment = TimetableAssignment.all_objects.create(
+        institution=institution_school,
+        academic_year=academic_year,
+        academic_class=class_ten,
+        subject=subject_math,
+        teacher_membership=teacher_membership,
+        period=period_one,
+        weekday=6,
+    )
+    ClassSubject.all_objects.filter(academic_class=class_ten, subject=subject_math).delete()
+
+    migration = importlib.import_module("apps.timetables.migrations.0002_backfill_class_subjects")
+    migration.backfill_class_subjects(django_apps, None)
+
+    assert TimetableAssignment.all_objects.filter(id=assignment.id).exists()
+    link = ClassSubject.all_objects.get(academic_class=class_ten, subject=subject_math)
+    assert link.is_active is True
+    assert ClassSubjectTeacher.all_objects.filter(
+        class_subject=link, teacher_membership=teacher_membership, is_active=True
+    ).exists()

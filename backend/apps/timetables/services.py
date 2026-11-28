@@ -12,14 +12,21 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework.exceptions import PermissionDenied
 
 from apps.academic.constants import EnrollmentStatus
-from apps.academic.models import AcademicClass, AcademicYear, Enrollment, Subject
+from apps.academic.models import (
+    AcademicClass,
+    AcademicYear,
+    ClassSubject,
+    ClassSubjectTeacher,
+    Enrollment,
+    Subject,
+)
 from apps.attendance.models import AttendancePeriod
 from apps.common.audit.services import record_audit_event
 from apps.institutions.models import Institution
 from apps.students.models import StudentProfile
 from apps.users.models import InstitutionMembership, MembershipStatus, User, UserRole
 
-from .models import TimetableAssignment
+from .models import TimetableAssignment, Weekday
 
 MANAGE_ROLES = (UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR)
 TEACHING_ROLES = (UserRole.TEACHER, UserRole.HEAD_TEACHER)
@@ -69,6 +76,54 @@ class TimetableService:
         return queryset.none()
 
     @classmethod
+    def _validate_curriculum(
+        cls,
+        *,
+        institution: Institution,
+        academic_class: AcademicClass,
+        subject: Subject,
+        teacher_membership: InstitutionMembership,
+    ) -> None:
+        """Require an active class-subject link and teacher eligibility (D78)."""
+        link = (
+            ClassSubject.all_objects.select_for_update()
+            .filter(
+                institution=institution,
+                academic_class=academic_class,
+                subject=subject,
+                is_active=True,
+            )
+            .first()
+        )
+        if link is None:
+            raise ValidationError(
+                {
+                    "subject_id": _(
+                        "This subject is not part of the selected class curriculum. "
+                        "Add it to the class first."
+                    )
+                }
+            )
+        eligible = (
+            ClassSubjectTeacher.all_objects.select_for_update()
+            .filter(
+                institution=institution,
+                class_subject=link,
+                teacher_membership=teacher_membership,
+                is_active=True,
+            )
+            .first()
+        )
+        if eligible is None:
+            raise ValidationError(
+                {
+                    "teacher_membership_id": _(
+                        "This teacher is not assigned to this subject in the selected class."
+                    )
+                }
+            )
+
+    @classmethod
     def _validate(
         cls,
         *,
@@ -95,6 +150,106 @@ class TimetableService:
             raise ValidationError({"teacher_membership_id": _("Teacher membership is inactive.")})
         if effective_from and effective_to and effective_to < effective_from:
             raise ValidationError({"effective_to": _("End date cannot be before start date.")})
+        cls._validate_curriculum(
+            institution=institution,
+            academic_class=academic_class,
+            subject=subject,
+            teacher_membership=teacher_membership,
+        )
+
+    @staticmethod
+    def _effective_overlap_q(effective_from, effective_to) -> Q:
+        """Return a Q matching rows whose effective range overlaps the new one."""
+        overlaps = Q()
+        if effective_to is not None:
+            overlaps &= Q(effective_from__isnull=True) | Q(effective_from__lte=effective_to)
+        if effective_from is not None:
+            overlaps &= Q(effective_to__isnull=True) | Q(effective_to__gte=effective_from)
+        return overlaps
+
+    @classmethod
+    def _assert_no_time_overlap(
+        cls,
+        *,
+        institution: Institution,
+        academic_year: AcademicYear,
+        academic_class: AcademicClass,
+        teacher_membership: InstitutionMembership,
+        period: AttendancePeriod,
+        weekday: int,
+        effective_from,
+        effective_to,
+        exclude_id=None,
+    ) -> None:
+        """Reject any partial or exact time overlap for the teacher and the class.
+
+        Overlap is computed on actual period start/end times, not period
+        identity, so two differently numbered periods that share minutes still
+        conflict. Effective date ranges must also overlap; open-ended ranges
+        are treated as unbounded.
+        """
+        base = (
+            TimetableAssignment.all_objects.filter(
+                institution=institution,
+                academic_year=academic_year,
+                weekday=weekday,
+                period__start_time__lt=period.end_time,
+                period__end_time__gt=period.start_time,
+            )
+            .select_related("period", "academic_class", "teacher_membership__user")
+            .filter(cls._effective_overlap_q(effective_from, effective_to))
+        )
+        if exclude_id is not None:
+            base = base.exclude(pk=exclude_id)
+
+        weekday_label = str(dict(Weekday.choices).get(weekday, weekday))
+
+        teacher_conflict = base.filter(teacher_membership=teacher_membership).first()
+        if teacher_conflict is not None:
+            existing = teacher_conflict.period
+            raise ValidationError(
+                {
+                    "slot": _(
+                        "Teacher %(teacher)s already teaches %(class)s on %(day)s "
+                        "from %(start)s to %(end)s (%(period)s), which overlaps "
+                        "%(new_start)s–%(new_end)s."
+                    )
+                    % {
+                        "teacher": teacher_membership.user.name
+                        or teacher_membership.user.phone_number,
+                        "class": teacher_conflict.academic_class.name,
+                        "day": weekday_label,
+                        "start": existing.start_time.strftime("%H:%M"),
+                        "end": existing.end_time.strftime("%H:%M"),
+                        "period": existing.name,
+                        "new_start": period.start_time.strftime("%H:%M"),
+                        "new_end": period.end_time.strftime("%H:%M"),
+                    }
+                }
+            )
+
+        class_conflict = base.filter(academic_class=academic_class).first()
+        if class_conflict is not None:
+            existing = class_conflict.period
+            raise ValidationError(
+                {
+                    "slot": _(
+                        "Class %(class)s already has %(subject)s on %(day)s "
+                        "from %(start)s to %(end)s (%(period)s), which overlaps "
+                        "%(new_start)s–%(new_end)s."
+                    )
+                    % {
+                        "class": academic_class.name,
+                        "subject": class_conflict.subject.name,
+                        "day": weekday_label,
+                        "start": existing.start_time.strftime("%H:%M"),
+                        "end": existing.end_time.strftime("%H:%M"),
+                        "period": existing.name,
+                        "new_start": period.start_time.strftime("%H:%M"),
+                        "new_end": period.end_time.strftime("%H:%M"),
+                    }
+                }
+            )
 
     @classmethod
     @transaction.atomic
@@ -120,13 +275,19 @@ class TimetableService:
         academic_year = AcademicYear.all_objects.filter(
             institution=institution, id=academic_year_id
         ).first()
-        academic_class = AcademicClass.all_objects.filter(
-            institution=institution, id=class_id
-        ).first()
+        # Lock the class then the teacher (consistent order) so concurrent
+        # submissions cannot both pass the overlap check and commit.
+        academic_class = (
+            AcademicClass.all_objects.select_for_update()
+            .filter(institution=institution, id=class_id)
+            .first()
+        )
         subject = Subject.all_objects.filter(institution=institution, id=subject_id).first()
-        teacher = InstitutionMembership.all_objects.filter(
-            institution=institution, id=teacher_membership_id
-        ).first()
+        teacher = (
+            InstitutionMembership.all_objects.select_for_update()
+            .filter(institution=institution, id=teacher_membership_id)
+            .first()
+        )
         period = AttendancePeriod.all_objects.filter(institution=institution, id=period_id).first()
         if not academic_year:
             raise ValidationError({"academic_year_id": _("Academic year not found.")})
@@ -148,6 +309,16 @@ class TimetableService:
             subject=subject,
             teacher_membership=teacher,
             period=period,
+            effective_from=effective_from,
+            effective_to=effective_to,
+        )
+        cls._assert_no_time_overlap(
+            institution=institution,
+            academic_year=academic_year,
+            academic_class=academic_class,
+            teacher_membership=teacher,
+            period=period,
+            weekday=weekday,
             effective_from=effective_from,
             effective_to=effective_to,
         )
@@ -233,6 +404,30 @@ class TimetableService:
             assignment.effective_from = effective_from
         if effective_to is not None:
             assignment.effective_to = effective_to
+
+        # Lock the same rows as create, in the same order, before re-checking
+        # overlap so two concurrent submissions cannot both succeed.
+        AcademicClass.all_objects.select_for_update().get(pk=assignment.academic_class_id)
+        InstitutionMembership.all_objects.select_for_update().get(
+            pk=assignment.teacher_membership_id
+        )
+        cls._validate_curriculum(
+            institution=assignment.institution,
+            academic_class=assignment.academic_class,
+            subject=assignment.subject,
+            teacher_membership=assignment.teacher_membership,
+        )
+        cls._assert_no_time_overlap(
+            institution=assignment.institution,
+            academic_year=assignment.academic_year,
+            academic_class=assignment.academic_class,
+            teacher_membership=assignment.teacher_membership,
+            period=assignment.period,
+            weekday=assignment.weekday,
+            effective_from=assignment.effective_from,
+            effective_to=assignment.effective_to,
+            exclude_id=assignment.id,
+        )
         assignment.full_clean()
         try:
             assignment.save()

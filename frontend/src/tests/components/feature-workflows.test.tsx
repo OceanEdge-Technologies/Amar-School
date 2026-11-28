@@ -6,6 +6,8 @@ import { SessionProvider } from '@/lib/session/session-context';
 import { UserRole } from '@/types/roles';
 import { academicService } from '@/lib/api/academic-service';
 import { teacherService } from '@/lib/api/teacher-service';
+import { classSubjectService } from '@/lib/api/class-subject-service';
+import { timetableService } from '@/lib/api/timetable-service';
 import { subscriptionService } from '@/lib/api/subscription-service';
 import {
   StudentsWorkflow,
@@ -21,6 +23,7 @@ import {
   DocumentsWorkflow,
   ReportsWorkflow,
   SettingsWorkflow,
+  TimetableWorkflow,
   FeaturesShowcase,
 } from '@/components/features';
 
@@ -628,6 +631,27 @@ vi.mock('@/lib/api/teacher-service', () => {
   };
 });
 
+vi.mock('@/lib/api/class-subject-service', () => ({
+  classSubjectService: {
+    list: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+    create: vi.fn(),
+    update: vi.fn(),
+    deactivate: vi.fn(),
+    getTimetableEntries: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+    assignTeacher: vi.fn(),
+    unassignTeacher: vi.fn(),
+  },
+}));
+
+vi.mock('@/lib/api/timetable-service', () => ({
+  timetableService: {
+    getAssignments: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+    createAssignment: vi.fn(),
+    updateAssignment: vi.fn(),
+    deleteAssignment: vi.fn(),
+  },
+}));
+
 vi.mock('@/lib/api/subscription-service', () => ({
   subscriptionService: {
     getSnapshot: vi.fn().mockResolvedValue({
@@ -815,92 +839,272 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
     });
   });
 
+
+  describe('TimetableWorkflow (D78 cascade)', () => {
+    const links = [
+      {
+        id: 'cs-1',
+        institution_id: 1,
+        class_id: 'class-1',
+        class_name: '১০ম শ্রেণি (ক শাখা)',
+        academic_year_id: 'year-1',
+        subject_id: 'subject-1',
+        subject_name: 'গণিত',
+        subject_code: 'MATH',
+        is_active: true,
+        deactivated_at: null,
+        teachers: [
+          {
+            id: 'cst-1',
+            teacher_membership_id: 1,
+            teacher_name: 'মাওলানা রফিকুল ইসলাম',
+            teacher_phone: '+8801711100001',
+            role: 'TEACHER',
+            is_active: true,
+            deactivated_at: null,
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'cs-2',
+        institution_id: 1,
+        class_id: 'class-2',
+        class_name: '৯ম শ্রেণি',
+        academic_year_id: 'year-1',
+        subject_id: 'subject-2',
+        subject_name: 'পদার্থবিজ্ঞান',
+        subject_code: 'PHY',
+        is_active: true,
+        deactivated_at: null,
+        teachers: [
+          {
+            id: 'cst-2',
+            teacher_membership_id: 2,
+            teacher_name: 'শিক্ষক করিম',
+            teacher_phone: '+8801711100002',
+            role: 'TEACHER',
+            is_active: true,
+            deactivated_at: null,
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ];
+
+    it('cascades class to class-subject to eligible teacher', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValue({ count: 2, results: links });
+      vi.mocked(academicService.getClasses).mockResolvedValueOnce([
+        {
+          id: 'class-1',
+          institution_id: 1,
+          name: '১০ম শ্রেণি (ক শাখা)',
+          academic_year: 'year-1',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+        {
+          id: 'class-2',
+          institution_id: 1,
+          name: '৯ম শ্রেণি',
+          academic_year: 'year-1',
+          is_active: true,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ]);
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByText('রুটিন এন্ট্রি যোগ করুন'));
+
+      const subjectSelect = screen.getByLabelText('বিষয়') as HTMLSelectElement;
+      expect(subjectSelect.value).toBe('subject-1');
+      expect(within(subjectSelect).queryByText('পদার্থবিজ্ঞান')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('শিক্ষক')).toHaveValue('1');
+
+      fireEvent.change(screen.getByLabelText('শ্রেণি'), { target: { value: 'class-2' } });
+
+      expect((screen.getByLabelText('বিষয়') as HTMLSelectElement).value).toBe('subject-2');
+      expect(screen.getByLabelText('শিক্ষক')).toHaveValue('2');
+      expect(
+        within(screen.getByLabelText('শিক্ষক') as HTMLSelectElement).getByText('শিক্ষক করিম'),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the form values and shows the conflict message on save failure', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValue({ count: 1, results: [links[0]] });
+      vi.mocked(timetableService.createAssignment).mockRejectedValueOnce(
+        new Error(
+          'Teacher মাওলানা রফিকুল ইসলাম already teaches ৯ম শ্রেণি on Sunday from 08:30 to 09:15',
+        ),
+      );
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByText('রুটিন এন্ট্রি যোগ করুন'));
+      fireEvent.change(screen.getByLabelText('বার'), { target: { value: '6' } });
+      fireEvent.click(screen.getByText('সংরক্ষণ করুন'));
+
+      expect((await screen.findAllByText(/রুটিন সংরক্ষণ ব্যর্থ/)).length).toBeGreaterThan(0);
+      expect(screen.getByText('রুটিন এন্ট্রি তৈরি')).toBeInTheDocument();
+      expect(screen.getByLabelText('বার')).toHaveValue('6');
+      expect(screen.getByLabelText('বিষয়')).toHaveValue('subject-1');
+    });
+  });
+
   describe('SubjectsWorkflow', () => {
-    const subjectRow = {
-      id: 'subject-1',
+    const classRow = {
+      id: 'class-1',
       institution_id: 1,
-      name: 'ইসলাম ও নৈতিক শিক্ষা',
-      code: 'ISL',
+      name: '১০ম শ্রেণি (ক শাখা)',
+      academic_year: 'year-1',
       is_active: true,
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    const linkRow = {
+      id: 'cs-1',
+      institution_id: 1,
+      class_id: 'class-1',
+      class_name: '১০ম শ্রেণি (ক শাখা)',
+      academic_year_id: 'year-1',
+      subject_id: 'subject-1',
+      subject_name: 'ইসলাম ও নৈতিক শিক্ষা',
+      subject_code: 'ISL',
+      is_active: true,
+      deactivated_at: null,
+      teachers: [
+        {
+          id: 'cst-1',
+          teacher_membership_id: 1,
+          teacher_name: 'মাওলানা রফিকুল ইসলাম',
+          teacher_phone: '+8801711100001',
+          role: 'TEACHER',
+          is_active: true,
+          deactivated_at: null,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ],
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     };
 
-    it('renders the live subject catalogue with assigned teachers', async () => {
-      vi.mocked(teacherService.getSubjects).mockResolvedValueOnce({
+    it('renders class-grouped subjects with eligible teachers', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValueOnce({
         count: 1,
-        results: [subjectRow],
+        results: [linkRow],
       });
 
       renderWithProviders(<SubjectsWorkflow />);
 
       expect(await screen.findByText('ইসলাম ও নৈতিক শিক্ষা')).toBeInTheDocument();
-      expect(screen.getByText(/কোড: ISL/)).toBeInTheDocument();
+      expect(screen.getAllByText('১০ম শ্রেণি (ক শাখা)').length).toBeGreaterThan(0);
       expect(screen.getByText('মাওলানা রফিকুল ইসলাম')).toBeInTheDocument();
       expect(screen.getAllByText('সক্রিয়').length).toBeGreaterThan(0);
     });
 
-    it('creates a subject through the API and reports success', async () => {
-      vi.mocked(teacherService.getSubjects).mockResolvedValue({ count: 0, results: [] });
-      vi.mocked(teacherService.createSubject).mockResolvedValueOnce({
-        ...subjectRow,
-        id: 'subject-new',
-        name: 'গণিত',
-        code: 'MATH',
-      });
+    it('requires a class before a subject can be created', async () => {
+      vi.mocked(academicService.getClasses).mockResolvedValueOnce([]);
+      vi.mocked(classSubjectService.list).mockResolvedValueOnce({ count: 0, results: [] });
 
       renderWithProviders(<SubjectsWorkflow />);
 
-      expect(await screen.findByText('এখনো কোনো বিষয় তৈরি হয়নি।')).toBeInTheDocument();
-      fireEvent.click(screen.getByText('নতুন বিষয়'));
-
-      fireEvent.change(screen.getByLabelText('বিষয়ের নাম *'), {
-        target: { value: 'গণিত' },
-      });
-      fireEvent.change(screen.getByLabelText('কোড (ঐচ্ছিক)'), {
-        target: { value: 'MATH' },
-      });
-      fireEvent.click(screen.getByText('বিষয় তৈরি করুন'));
-
-      await waitFor(() =>
-        expect(teacherService.createSubject).toHaveBeenCalledWith({
-          name: 'গণিত',
-          code: 'MATH',
-        }),
-      );
-      expect(await screen.findByText('"গণিত" বিষয়টি যুক্ত হয়েছে।')).toBeInTheDocument();
+      expect(await screen.findByText('প্রথমে শ্রেণি তৈরি করুন')).toBeInTheDocument();
+      expect(screen.getByText('নতুন বিষয়').closest('button')).toBeDisabled();
     });
 
-    it('deactivates a subject and shows the honest API error when it fails', async () => {
-      vi.mocked(teacherService.getSubjects).mockResolvedValue({
+    it('links an existing catalogue subject to the selected class', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValue({ count: 0, results: [] });
+      vi.mocked(teacherService.getSubjects).mockResolvedValueOnce({
         count: 1,
-        results: [subjectRow],
+        results: [
+          {
+            id: 'subject-1',
+            institution_id: 1,
+            name: 'গণিত',
+            code: 'MATH',
+            is_active: true,
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+          },
+        ],
       });
-      vi.mocked(teacherService.deactivateSubject).mockRejectedValueOnce(
-        new Error('Permission denied'),
+      vi.mocked(classSubjectService.create).mockResolvedValueOnce(linkRow);
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      fireEvent.click(await screen.findByText('নতুন বিষয়'));
+      fireEvent.change(await screen.findByLabelText(/^বিষয়/), {
+        target: { value: 'subject-1' },
+      });
+      fireEvent.click(screen.getByText('সংযুক্ত করুন'));
+
+      await waitFor(() =>
+        expect(classSubjectService.create).toHaveBeenCalledWith({
+          class_id: 'class-1',
+          subject_id: 'subject-1',
+        }),
+      );
+      expect(await screen.findByText('শ্রেণির সাথে বিষয়টি সংযুক্ত হয়েছে।')).toBeInTheDocument();
+    });
+
+    it('shows affected timetable entries instead of silently deactivating', async () => {
+      const { ApiError } = await import('@/lib/api/errors');
+      vi.mocked(classSubjectService.list).mockResolvedValue({
+        count: 1,
+        results: [linkRow],
+      });
+      vi.mocked(classSubjectService.deactivate).mockRejectedValueOnce(
+        new ApiError({
+          status: 409,
+          code: 'CLASS_SUBJECT_IN_USE',
+          message: 'This class-subject still has timetable entries.',
+          details: {
+            affected_entries: [
+              {
+                id: 'tt-1',
+                class_name: '১০ম শ্রেণি (ক শাখা)',
+                subject_id: 'subject-1',
+                teacher_membership_id: 1,
+                teacher_name: 'মাওলানা রফিকুল ইসলাম',
+                weekday: 6,
+                weekday_label: 'Sunday',
+                period_name: 'Period 1',
+                start_time: '08:00:00',
+                end_time: '08:45:00',
+                effective_from: null,
+                effective_to: null,
+              },
+            ],
+          } as unknown as Record<string, string[]>,
+        }),
       );
 
       renderWithProviders(<SubjectsWorkflow />);
 
       fireEvent.click(await screen.findByText('নিষ্ক্রিয় করুন'));
 
+      expect(await screen.findByText('রুটিন এন্ট্রি আগে সমাধান করুন')).toBeInTheDocument();
+      expect(screen.getByText(/Sunday · Period 1/)).toBeInTheDocument();
       expect(
-        await screen.findByText(/পরিবর্তন সংরক্ষণ করা যায়নি: Permission denied/),
+        screen.getByText(/কোনো এন্ট্রি স্বয়ংক্রিয়ভাবে মুছে ফেলা হয়নি/),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/নিষ্ক্রিয় করা হয়েছে।/)).not.toBeInTheDocument();
     });
 
     it('hides management controls from teachers', async () => {
-      vi.mocked(teacherService.getSubjects).mockResolvedValue({
+      vi.mocked(classSubjectService.list).mockResolvedValue({
         count: 1,
-        results: [subjectRow],
+        results: [linkRow],
       });
 
       renderWithProviders(<SubjectsWorkflow />, { initialRole: 'TEACHER' });
 
       expect(await screen.findByText('ইসলাম ও নৈতিক শিক্ষা')).toBeInTheDocument();
       expect(screen.queryByText('নতুন বিষয়')).not.toBeInTheDocument();
-      expect(screen.queryByText('সম্পাদনা')).not.toBeInTheDocument();
+      expect(screen.queryByText('শিক্ষক যোগ করুন')).not.toBeInTheDocument();
       expect(screen.queryByText('নিষ্ক্রিয় করুন')).not.toBeInTheDocument();
     });
   });

@@ -5,14 +5,13 @@ import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { timetableService } from '@/lib/api/timetable-service';
 import { academicService } from '@/lib/api/academic-service';
+import { classSubjectService } from '@/lib/api/class-subject-service';
 import { attendanceService } from '@/lib/api/attendance-service';
-import { teacherService } from '@/lib/api/teacher-service';
 import {
   AcademicClassRecord,
   AcademicYearRecord,
   AttendancePeriodRecord,
-  SubjectRecord,
-  TeacherDirectoryRecord,
+  ClassSubjectRecord,
   TimetableAssignmentRecord,
 } from '@/lib/api/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -50,15 +49,15 @@ export function TimetableWorkflow() {
 
   const [assignments, setAssignments] = useState<TimetableAssignmentRecord[]>([]);
   const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
-  const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
+  const [classSubjects, setClassSubjects] = useState<ClassSubjectRecord[]>([]);
   const [periods, setPeriods] = useState<AttendancePeriodRecord[]>([]);
-  const [teachers, setTeachers] = useState<TeacherDirectoryRecord[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYearRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState({
     academicYearId: '',
     classId: '',
@@ -103,20 +102,12 @@ export function TimetableWorkflow() {
       const results = await Promise.allSettled([
         timetableService.getAssignments({ limit: 100 }),
         academicService.getClasses({ is_active: true }),
-        teacherService.getSubjects({ is_active: true }),
+        classSubjectService.list({ is_active: true, limit: 100 }),
         attendanceService.getPeriods({ is_active: true }),
-        teacherService.getTeachers({ limit: 100 }),
         academicService.getAcademicYears(),
       ]);
       if (ignore) return;
-      const [
-        assignmentResult,
-        classResult,
-        subjectResult,
-        periodResult,
-        teacherResult,
-        yearResult,
-      ] = results;
+      const [assignmentResult, classResult, subjectResult, periodResult, yearResult] = results;
       if (assignmentResult.status === 'fulfilled') setAssignments(assignmentResult.value.results);
       else {
         const message =
@@ -129,15 +120,8 @@ export function TimetableWorkflow() {
         );
       }
       if (classResult.status === 'fulfilled') setClasses(classResult.value);
-      if (subjectResult.status === 'fulfilled') setSubjects(subjectResult.value.results);
+      if (subjectResult.status === 'fulfilled') setClassSubjects(subjectResult.value.results);
       if (periodResult.status === 'fulfilled') setPeriods(periodResult.value);
-      if (teacherResult.status === 'fulfilled') {
-        setTeachers(
-          teacherResult.value.results.filter(
-            (teacher) => teacher.role === 'TEACHER' || teacher.role === 'HEAD_TEACHER',
-          ),
-        );
-      }
       if (yearResult.status === 'fulfilled') setAcademicYears(yearResult.value);
       setIsLoading(false);
     }
@@ -159,13 +143,40 @@ export function TimetableWorkflow() {
     return map;
   }, [assignments]);
 
+  const linksForClass = useMemo(
+    () => classSubjects.filter((link) => link.class_id === form.classId && link.is_active),
+    [classSubjects, form.classId],
+  );
+
+  const selectedLink = useMemo(
+    () => linksForClass.find((link) => link.subject_id === form.subjectId) ?? null,
+    [linksForClass, form.subjectId],
+  );
+
+  const teacherOptions = useMemo(
+    () =>
+      (selectedLink?.teachers ?? [])
+        .filter((teacher) => teacher.is_active)
+        .map((teacher) => ({
+          value: String(teacher.teacher_membership_id),
+          label: teacher.teacher_name,
+        })),
+    [selectedLink],
+  );
+
   const openCreate = () => {
+    const firstClassId = classes[0]?.id ?? '';
+    const firstLink = classSubjects.find(
+      (link) => link.class_id === firstClassId && link.is_active,
+    );
+    const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
+    setFormError(null);
     setForm({
       academicYearId:
         academicYears.find((year) => year.is_active)?.id ?? academicYears[0]?.id ?? '',
-      classId: classes[0]?.id ?? '',
-      subjectId: subjects[0]?.id ?? '',
-      teacherMembershipId: '',
+      classId: firstClassId,
+      subjectId: firstLink?.subject_id ?? '',
+      teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
       periodId: periods[0]?.id ?? '',
       weekday: '0',
       effectiveFrom: '',
@@ -174,13 +185,60 @@ export function TimetableWorkflow() {
     setIsDialogOpen(true);
   };
 
+  const handleClassChange = (classId: string) => {
+    const firstLink = classSubjects.find(
+      (link) => link.class_id === classId && link.is_active,
+    );
+    const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
+    setForm((prev) => ({
+      ...prev,
+      classId,
+      subjectId: firstLink?.subject_id ?? '',
+      teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
+    }));
+    setFormError(null);
+  };
+
+  const handleSubjectChange = (subjectId: string) => {
+    const link = classSubjects.find(
+      (item) =>
+        item.class_id === form.classId &&
+        item.subject_id === subjectId &&
+        item.is_active,
+    );
+    const firstTeacher = link?.teachers.find((teacher) => teacher.is_active);
+    setForm((prev) => ({
+      ...prev,
+      subjectId,
+      teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
+    }));
+    setFormError(null);
+  };
+
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!form.classId) {
+      setFormError(isBn ? 'শ্রেণি নির্বাচন করুন।' : 'Select a class.');
+      return;
+    }
+    if (!form.subjectId) {
+      setFormError(
+        isBn
+          ? 'এই শ্রেণিতে কোনো বিষয় যুক্ত নেই। আগে Subjects পেজ থেকে বিষয় যোগ করুন।'
+          : 'This class has no linked subjects. Add one from the Subjects page first.',
+      );
+      return;
+    }
     if (!form.teacherMembershipId) {
-      showFeedback(null, isBn ? 'শিক্ষক নির্বাচন করুন।' : 'Select a teacher.');
+      setFormError(
+        isBn
+          ? 'এই শ্রেণি-বিষয়ে শিক্ষক যুক্ত করা নেই। Subjects পেজ থেকে শিক্ষক যোগ করুন।'
+          : 'No teacher is assigned to this class subject. Add one from the Subjects page.',
+      );
       return;
     }
     setIsSaving(true);
+    setFormError(null);
     try {
       const created = await timetableService.createAssignment({
         academic_year_id: form.academicYearId,
@@ -197,10 +255,11 @@ export function TimetableWorkflow() {
       showFeedback(isBn ? 'রুটিন এন্ট্রি সফলভাবে তৈরি হয়েছে।' : 'Timetable entry created.', null);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Save failed';
-      showFeedback(
-        null,
-        isBn ? `রুটিন সংরক্ষণ ব্যর্থ: ${message}` : `Failed to save timetable entry: ${message}`,
-      );
+      const localized = isBn
+        ? `রুটিন সংরক্ষণ ব্যর্থ: ${message}`
+        : `Failed to save timetable entry: ${message}`;
+      setFormError(localized);
+      showFeedback(null, localized);
     } finally {
       setIsSaving(false);
     }
@@ -372,16 +431,28 @@ export function TimetableWorkflow() {
               <Select
                 aria-label={isBn ? 'শ্রেণি' : 'Class'}
                 value={form.classId}
-                onChange={(event) => setForm((prev) => ({ ...prev, classId: event.target.value }))}
+                onChange={(event) => handleClassChange(event.target.value)}
                 options={classes.map((item) => ({ value: item.id, label: item.name }))}
               />
               <Select
                 aria-label={isBn ? 'বিষয়' : 'Subject'}
                 value={form.subjectId}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, subjectId: event.target.value }))
+                onChange={(event) => handleSubjectChange(event.target.value)}
+                options={linksForClass.map((link) => ({
+                  value: link.subject_id,
+                  label: link.subject_code
+                    ? `${link.subject_name} (${link.subject_code})`
+                    : link.subject_name,
+                }))}
+                placeholder={
+                  linksForClass.length === 0
+                    ? isBn
+                      ? 'এই শ্রেণিতে বিষয় যুক্ত নেই'
+                      : 'No subjects linked to this class'
+                    : isBn
+                      ? 'বিষয় নির্বাচন করুন'
+                      : 'Select a subject'
                 }
-                options={subjects.map((subject) => ({ value: subject.id, label: subject.name }))}
               />
               <Select
                 aria-label={isBn ? 'শিক্ষক' : 'Teacher'}
@@ -389,16 +460,25 @@ export function TimetableWorkflow() {
                 onChange={(event) =>
                   setForm((prev) => ({ ...prev, teacherMembershipId: event.target.value }))
                 }
-                options={teachers.map((teacher) => ({
-                  value: String(teacher.membership_id),
-                  label: isBn ? teacher.name_bn || teacher.name_en : teacher.name_en,
-                }))}
+                options={teacherOptions}
+                placeholder={
+                  teacherOptions.length === 0
+                    ? isBn
+                      ? 'এই বিষয়ে শিক্ষক নেই'
+                      : 'No teacher assigned to this subject'
+                    : isBn
+                      ? 'শিক্ষক নির্বাচন করুন'
+                      : 'Select a teacher'
+                }
               />
               <Select
                 aria-label={isBn ? 'পিরিয়ড' : 'Period'}
                 value={form.periodId}
                 onChange={(event) => setForm((prev) => ({ ...prev, periodId: event.target.value }))}
-                options={periods.map((period) => ({ value: period.id, label: period.name }))}
+                options={periods.map((period) => ({
+                  value: period.id,
+                  label: `${period.name} (${period.start_time.slice(0, 5)}–${period.end_time.slice(0, 5)})`,
+                }))}
               />
               <Select
                 aria-label={isBn ? 'বার' : 'Weekday'}
@@ -426,6 +506,15 @@ export function TimetableWorkflow() {
                 }
               />
             </div>
+            {formError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
               <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
                 {isBn ? 'বাতিল' : 'Cancel'}

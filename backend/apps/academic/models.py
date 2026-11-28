@@ -567,3 +567,121 @@ class Subject(TenantScopedModel):
     def __str__(self) -> str:
         code = f" ({self.code})" if self.code else ""
         return f"{self.name}{code}"
+
+
+class ClassSubject(TenantScopedModel):
+    """Link between a class/batch and a shared subject catalogue entry (D78).
+
+    Invariants:
+    - One Subject row is shared across classes; the link is what makes a subject
+      part of a given class curriculum.
+    - Unique per (institution, class, subject).
+    - Deactivation is soft; timetable entries referencing the class+subject are
+      never deleted by this model.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    academic_class = models.ForeignKey(
+        AcademicClass,
+        on_delete=models.CASCADE,
+        related_name="class_subjects",
+        verbose_name=_("Class / Batch"),
+    )
+    subject = models.ForeignKey(
+        Subject,
+        on_delete=models.PROTECT,
+        related_name="class_links",
+        verbose_name=_("Subject"),
+    )
+    is_active = models.BooleanField(default=True, db_index=True, verbose_name=_("Is Active"))
+    deactivated_at = models.DateTimeField(null=True, blank=True, verbose_name=_("Deactivated At"))
+
+    class Meta:
+        db_table = "class_subjects"
+        ordering = ["academic_class__sort_order", "academic_class__name", "subject__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "academic_class", "subject"],
+                name="unique_institution_class_subject",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["institution", "academic_class", "is_active"],
+                name="idx_cs_inst_class_active",
+            ),
+            models.Index(fields=["institution", "subject"], name="idx_cs_inst_subject"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.academic_class_id} -> {self.subject_id}"
+
+    def clean(self) -> None:
+        super().clean()
+        if self.academic_class_id and self.academic_class.institution_id != self.institution_id:
+            raise ValidationError(
+                {"academic_class": _("Class belongs to a different institution.")}
+            )
+        if self.subject_id and self.subject.institution_id != self.institution_id:
+            raise ValidationError({"subject": _("Subject belongs to a different institution.")})
+
+
+class ClassSubjectTeacher(TenantScopedModel):
+    """Teacher eligibility for a class-subject link (D78).
+
+    Schedule (weekday/period) intentionally lives only in the timetable; this
+    model answers "who may teach this subject in this class".
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    class_subject = models.ForeignKey(
+        ClassSubject,
+        on_delete=models.CASCADE,
+        related_name="teachers",
+        verbose_name=_("Class Subject"),
+    )
+    teacher_membership = models.ForeignKey(
+        "users.InstitutionMembership",
+        on_delete=models.CASCADE,
+        related_name="class_subject_assignments",
+        verbose_name=_("Teacher Membership"),
+    )
+    is_active = models.BooleanField(default=True, db_index=True, verbose_name=_("Is Active"))
+    deactivated_at = models.DateTimeField(null=True, blank=True, verbose_name=_("Deactivated At"))
+
+    class Meta:
+        db_table = "class_subject_teachers"
+        ordering = ["class_subject_id", "teacher_membership_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "class_subject", "teacher_membership"],
+                name="unique_institution_class_subject_teacher",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["institution", "teacher_membership", "is_active"],
+                name="idx_cst_inst_teacher_active",
+            ),
+            models.Index(
+                fields=["institution", "class_subject", "is_active"],
+                name="idx_cst_inst_cs_active",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.class_subject_id} -> teacher {self.teacher_membership_id}"
+
+    def clean(self) -> None:
+        super().clean()
+        if self.class_subject_id and self.class_subject.institution_id != self.institution_id:
+            raise ValidationError(
+                {"class_subject": _("Class subject belongs to a different institution.")}
+            )
+        if (
+            self.teacher_membership_id
+            and self.teacher_membership.institution_id != self.institution_id
+        ):
+            raise ValidationError(
+                {"teacher_membership": _("Membership belongs to a different institution.")}
+            )
