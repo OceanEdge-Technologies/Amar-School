@@ -11,6 +11,7 @@ import {
   isRateLimitError,
   isServerError,
   isValidationError,
+  getApiErrorMessage,
 } from '../../lib/api/errors';
 
 describe('ApiError & Structured Error Handling (M7.1 / OCE-78)', () => {
@@ -182,5 +183,33 @@ describe('ApiError & Structured Error Handling (M7.1 / OCE-78)', () => {
     expect(err.message).toContain('10s');
     expect(err.getUserMessage('bn')).toContain('১০ সেকেন্ড');
     expect(err.getUserMessage('en')).toContain('10 seconds');
+  });
+});
+
+describe('getApiErrorMessage', () => {
+  it('prefers concrete DRF field messages over the generic status text', () => {
+    const payload = {
+      subject_id: 'This subject is already linked to the selected class.',
+    };
+    const response = new Response(JSON.stringify(payload), { status: 409 });
+    const err = ApiError.fromResponse(response, payload);
+
+    expect(err.message).toBe('Request failed with status 409');
+    expect(getApiErrorMessage(err, 'en')).toBe(
+      'This subject is already linked to the selected class.',
+    );
+  });
+
+  it('joins multiple field messages and falls back for plain errors', () => {
+    const payload = {
+      slot: ['Teacher Amina already teaches Class 10 on Sunday 08:30-09:15.'],
+      class_id: ['Class is not active.'],
+    };
+    const err = ApiError.fromResponse(new Response('{}', { status: 400 }), payload);
+
+    expect(getApiErrorMessage(err, 'bn')).toContain('Teacher Amina');
+    expect(getApiErrorMessage(err, 'bn')).toContain('Class is not active.');
+    expect(getApiErrorMessage(new Error('boom'), 'bn', 'fallback')).toBe('boom');
+    expect(getApiErrorMessage({}, 'bn', 'fallback')).toBe('fallback');
   });
 });
