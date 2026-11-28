@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MetricCard } from '../metric-card';
 import { QuickActions } from '../quick-actions';
+import { MembershipApprovals } from '../membership-approvals';
 import { ActivityFeed } from '../activity-feed';
 import {
   COACHING_DIRECTOR_METRICS,
@@ -42,6 +43,9 @@ export function CoachingDirectorView({ headingLevel = 'h3' }: CoachingDirectorVi
       {/* Main Grid: Left 2/3, Right 1/3 */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          {/* Live registration/membership approvals (DEC-07) */}
+          <MembershipApprovals />
+
           {/* Active Coaching Batches Today */}
           <Card>
             <CardHeader className="flex flex-row items-start justify-between pb-4">
