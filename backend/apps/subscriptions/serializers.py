@@ -26,6 +26,8 @@ class PlanSerializer(serializers.ModelSerializer):
             "currency_code",
             "student_limit",
             "unlimited_students",
+            "storage_limit_bytes",
+            "unlimited_storage",
             "limit_state",
             "is_active",
             "entitlements",
@@ -52,6 +54,8 @@ class PlanWriteSerializer(serializers.Serializer):
     price_amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
     student_limit = serializers.IntegerField(min_value=0, allow_null=True, required=False)
     unlimited_students = serializers.BooleanField(required=False)
+    storage_limit_bytes = serializers.IntegerField(min_value=0, allow_null=True, required=False)
+    unlimited_storage = serializers.BooleanField(required=False)
     is_active = serializers.BooleanField(required=False)
     entitlements = serializers.DictField(child=serializers.BooleanField(), required=False)
 
@@ -129,6 +133,8 @@ class InstitutionPlanSummarySerializer(serializers.ModelSerializer):
             "name": assignment.plan.name,
             "student_limit": assignment.plan.student_limit,
             "unlimited_students": assignment.plan.unlimited_students,
+            "storage_limit_bytes": assignment.plan.storage_limit_bytes,
+            "unlimited_storage": assignment.plan.unlimited_storage,
         }
 
     def get_plan_status(self, obj: Institution):
@@ -147,6 +153,7 @@ class EntitlementSnapshotSerializer(serializers.Serializer):
     plan = serializers.DictField(allow_null=True)
     entitlements = serializers.DictField(child=serializers.BooleanField())
     usage = serializers.DictField()
+    storage = serializers.DictField()
     assignment = serializers.DictField(allow_null=True)
 
 

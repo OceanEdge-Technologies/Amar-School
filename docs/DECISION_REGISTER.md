@@ -100,6 +100,7 @@
 | **D75**     | OCE-51       | Student CSV Import Columns, Validation and Atomic Commit Policy                                              | Approved               | 2026-11-19    |
 | **D76**     | OCE-52       | Teacher CSV Import Columns, Account Linking and Atomic Commit Policy                                        | Approved               | 2026-11-19    |
 | **D77**     | OCE-49       | Release One Reporting Metrics, Attendance Formula and Monthly Guardian Report Contract                      | Approved               | 2026-11-19    |
+| **D79**     | OCE-149      | Plan-Based Private Storage Allowances and Upload Quota Enforcement                                          | Approved               | 2026-11-28    |
 
 ---
 
@@ -1107,3 +1108,15 @@
   - **Generation:** on-demand API; no scheduled job.
   - **APIs:** `/reports/summary/`, `/reports/attendance/monthly/` plus institution mirrors. Monthly report access audits `report.monthly_viewed`.
 - **Consequences:** Reports are reproducible from approved data and never invent grading. Term filters, student analytics graphs, comparisons and scheduled exports require future decisions.
+
+### D79 & OCE-149: Plan-Based Private Storage Allowances and Upload Quota Enforcement
+
+- **Context:** D59/OCE-50 explicitly deferred per-plan storage limits and usage counters in Release One. UAT requires real allowances, visible usage and backend enforcement across documents, notes and general uploads. The owner approved a storage mapping over existing plans without creating or renaming plans or changing prices.
+- **Decision:**
+  - **Allowances:** no active plan = 100 MB (Free); BASIC = 1 GB; STANDARD = 5 GB; PREMIUM = 10 GB; COACHING_CENTER = 1 GB. Existing plan codes, names and prices are unchanged.
+  - **Plan fields:** add `storage_limit_bytes` and `unlimited_storage` to `Plan`, mirroring the existing student-limit semantics. Seeded by data migration for the approved codes.
+  - **Usage:** `GET /subscriptions/entitlements/` exposes `storage {used_bytes, limit_bytes, remaining_bytes, unlimited, plan, source}`. Usage is the sum of non-deleted `StoredFile.size_bytes` for the institution; soft deletion reduces usage immediately and tenant isolation applies to every query.
+  - **Enforcement:** `FileStorageService.store_file` checks the quota after validation and before writing any bytes. The institution row and active plan assignment are locked in the caller's transaction, so concurrent uploads cannot both consume the remaining allowance. Over-limit uploads return HTTP 409 `STORAGE_QUOTA_EXCEEDED` with used/limit/required/remaining/plan.
+  - **Coverage:** documents, class notes and general file uploads all pass through `store_file`; no separate quota path is allowed.
+  - **Frontend:** Settings → Entitlements and the documents header show used/limit/remaining from the real snapshot; over-limit upload errors surface the backend message.
+- **Consequences:** Storage limits are data-driven and cannot be bypassed by client-side checks. Quota is enforced at upload time and recalculated from file records, so there are no drifting counters. Per-category allowances, archival tiers and paid storage add-ons remain future work.
