@@ -167,6 +167,16 @@ export interface Dictionary {
     resendIn: string;
     resendOtp: string;
     resendSuccess: string;
+    otpAlreadySent: string;
+    otpSameCodeResent: string;
+    otpAttemptsExhausted: string;
+    otpLastResendUsed: string;
+    otpSmsDelayNotice: string;
+    otpProviderAccepted: string;
+    otpDeliveryUnconfirmed: string;
+    otpDeliveryConfirmed: string;
+    otpDispatchFailed: string;
+    otpTooManyRequests: string;
     editPhone: string;
     verifyButton: string;
     registerTitle: string;
@@ -504,7 +514,24 @@ export const dictionaries: Record<Locale, Dictionary> = {
       otpSentTo: 'কোড পাঠানো হয়েছে',
       resendIn: 'সেকেন্ড পর পুনরায় পাঠানো যাবে',
       resendOtp: 'কোড পুনরায় পাঠান',
-      resendSuccess: 'নতুন ওটিপি কোড পাঠানো হয়েছে',
+      resendSuccess: 'একই ওটিপি কোড আবার পাঠানো হয়েছে',
+      otpAlreadySent:
+        'আপনার কোড ইতিমধ্যে পাঠানো হয়েছে। এখনই প্রাপ্ত কোডটি দিয়ে যাচাই করুন। {seconds} সেকেন্ড পর আবার পাঠানো যাবে।',
+      otpSameCodeResent: 'একই কোড আবার পাঠানো হয়েছে। আগের SMS-এর কোডটিও ব্যবহার করতে পারবেন।',
+      otpAttemptsExhausted:
+        'অনেকবার OTP অনুরোধ করা হয়েছে। অনুগ্রহ করে আগের SMS-এ পাওয়া OTP দিয়ে চেষ্টা করুন — মাঝে মাঝে মেসেজ পৌঁছাতে কয়েক মিনিট সময় লাগে। বর্তমান কোডের মেয়াদ শেষ হলে নতুন কোড চাওয়া যাবে।',
+      otpLastResendUsed:
+        'এই কোডের জন্য সর্বোচ্চ ৩ বার SMS পাঠানো হয়েছে। অনুগ্রহ করে আগের SMS-এ পাওয়া OTP ব্যবহার করুন — কোডের মেয়াদ শেষ না হওয়া পর্যন্ত এটি বৈধ।',
+      otpSmsDelayNotice:
+        'SMS পৌঁছাতে কয়েক মিনিট সময় লাগতে পারে। বারবার পাঠানোর দরকার নেই — একই OTP বৈধ থাকবে।',
+      otpProviderAccepted:
+        'SMS প্রোভাইডার অনুরোধ গ্রহণ করেছে। হ্যান্ডসেটে পৌঁছানো এখনো নিশ্চিত নয়; সাধারণত ৩০–৬০ সেকেন্ডের মধ্যে আসে।',
+      otpDeliveryUnconfirmed:
+        'এখনো ডেলিভারি নিশ্চিত হয়নি। SMS না এলে কাউন্টডাউন শেষে আবার পাঠাতে পারেন।',
+      otpDeliveryConfirmed: 'SMS সফলভাবে পৌঁছেছে।',
+      otpDispatchFailed: 'SMS প্রোভাইডার কোডটি পাঠাতে পারেনি। {seconds} সেকেন্ড পর আবার চেষ্টা করুন।',
+      otpTooManyRequests:
+        'অনেকবার অনুরোধ করা হয়েছে। অনুগ্রহ করে {seconds} সেকেন্ড অপেক্ষা করুন। আগে কোনো কোড পেয়ে থাকলে সেটি এখনই ব্যবহার করতে পারেন।',
       editPhone: 'নম্বর পরিবর্তন করুন',
       verifyButton: 'যাচাই ও প্রবেশ',
       registerTitle: 'নতুন অ্যাকাউন্ট আবেদন',
@@ -847,7 +874,26 @@ export const dictionaries: Record<Locale, Dictionary> = {
       otpSentTo: 'Code sent to',
       resendIn: 'seconds to resend code',
       resendOtp: 'Resend Code',
-      resendSuccess: 'A new OTP code has been dispatched',
+      resendSuccess: 'The same OTP code has been resent',
+      otpAlreadySent:
+        'A code has already been sent to your number. You can use it now. Resend available in {seconds}s.',
+      otpSameCodeResent:
+        'The same code has been resent. You can also use the code from the earlier SMS.',
+      otpAttemptsExhausted:
+        'Too many OTP attempts. Please use the OTP from the previous SMS — sometimes the message takes a few minutes to arrive. You can request a new code after the current code expires.',
+      otpLastResendUsed:
+        'The maximum of 3 SMS messages has been sent for this code. Please use the OTP from the previous SMS — it remains valid until expiry.',
+      otpSmsDelayNotice:
+        'SMS can take a few minutes to arrive. Please don’t resend repeatedly — the same OTP remains valid.',
+      otpProviderAccepted:
+        'The SMS provider accepted the request. Handset delivery is not confirmed yet; it usually arrives within 30–60 seconds.',
+      otpDeliveryUnconfirmed:
+        'Delivery is not confirmed yet. If the SMS has not arrived, you can resend when the countdown ends.',
+      otpDeliveryConfirmed: 'SMS delivered successfully.',
+      otpDispatchFailed:
+        'The SMS provider could not send the code. Please try again in {seconds} seconds.',
+      otpTooManyRequests:
+        'Too many requests. Please wait {seconds} seconds. If you already received a code, you can still use it.',
       editPhone: 'Change phone number',
       verifyButton: 'Verify & Continue',
       registerTitle: 'Account Registration Request',

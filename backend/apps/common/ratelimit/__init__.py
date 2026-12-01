@@ -13,6 +13,7 @@ from .constants import (
     SCOPE_LOGIN,
     SCOPE_NOTIFICATION,
     SCOPE_OTP_REQUEST,
+    SCOPE_OTP_STATUS,
     SCOPE_OTP_VERIFY,
     SCOPE_SMS_DISPATCH,
 )
@@ -25,6 +26,8 @@ from .throttling import (
     FileUploadRateThrottle,
     LoginRateThrottle,
     OTPRateThrottle,
+    OTPStatusRateThrottle,
+    OTPVerifyRateThrottle,
     ScopedAbuseThrottle,
     SMSDispatchRateThrottle,
 )
@@ -38,6 +41,7 @@ __all__ = [
     "SCOPE_LOGIN",
     "SCOPE_OTP_REQUEST",
     "SCOPE_OTP_VERIFY",
+    "SCOPE_OTP_STATUS",
     "SCOPE_FILE_UPLOAD",
     "SCOPE_BULK_IMPORT",
     "SCOPE_SMS_DISPATCH",
@@ -56,6 +60,8 @@ __all__ = [
     "BaseAbuseThrottle",
     "LoginRateThrottle",
     "OTPRateThrottle",
+    "OTPVerifyRateThrottle",
+    "OTPStatusRateThrottle",
     "FileUploadRateThrottle",
     "BulkImportRateThrottle",
     "SMSDispatchRateThrottle",

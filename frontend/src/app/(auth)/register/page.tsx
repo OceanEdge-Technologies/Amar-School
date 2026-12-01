@@ -162,6 +162,12 @@ function RegisterContent() {
         params.set('mode', data.mode);
         params.set('institution_type', data.institutionType);
         params.set('role', data.role || 'TEACHER');
+        if (otpResponse.data?.cooldown_remaining_seconds !== undefined) {
+          params.set('cooldown', String(otpResponse.data.cooldown_remaining_seconds));
+        }
+        if (otpResponse.data?.attempts_exhausted) {
+          params.set('notice', 'exhausted');
+        }
         router.push(`/verify-otp?${params.toString()}`);
         return;
       }
@@ -208,11 +214,20 @@ function RegisterContent() {
       router.push(`/registration-pending?${pendingParams.toString()}`);
     } catch (err: unknown) {
       if (isApiError(err)) {
-        const fieldMessage = Object.values(err.details || {})
-          .flat()
-          .filter(Boolean)
-          .join(' ');
-        setErrorMessage(fieldMessage || err.getUserMessage(isBn ? 'bn' : 'en'));
+        if (err.status === 429) {
+          setErrorMessage(
+            (isBn
+              ? 'অনেকবার অনুরোধ করা হয়েছে। অনুগ্রহ করে {seconds} সেকেন্ড অপেক্ষা করুন। আগে কোনো কোড পেয়ে থাকলে সেটি এখনই ব্যবহার করতে পারেন।'
+              : 'Too many requests. Please wait {seconds} seconds. If you already received a code, you can still use it.'
+            ).replace('{seconds}', String(err.retryAfterSeconds || 300)),
+          );
+        } else {
+          const fieldMessage = Object.values(err.details || {})
+            .flat()
+            .filter(Boolean)
+            .join(' ');
+          setErrorMessage(fieldMessage || err.getUserMessage(isBn ? 'bn' : 'en'));
+        }
       } else {
         setErrorMessage(
           isBn

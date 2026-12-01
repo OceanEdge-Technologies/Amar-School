@@ -75,6 +75,13 @@ export const API_ENDPOINTS = {
     module: 'M3_PLATFORM',
     description: 'Verify 6-digit OTP challenge and issue verification token',
   },
+  AUTH_OTP_STATUS: {
+    path: '/auth/otp/status/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Read safe OTP delivery, cooldown, and expiry status',
+  },
   AUTH_REGISTER: {
     path: '/auth/register/',
     method: 'POST',

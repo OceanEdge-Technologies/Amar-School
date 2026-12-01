@@ -1,5 +1,7 @@
 """API views for User accounts, authentication, credential operations, and institution memberships."""
 
+from uuid import UUID
+
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -11,7 +13,12 @@ from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.common.ratelimit import LoginRateThrottle, OTPRateThrottle
+from apps.common.ratelimit import (
+    LoginRateThrottle,
+    OTPRateThrottle,
+    OTPStatusRateThrottle,
+    OTPVerifyRateThrottle,
+)
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution
 
@@ -29,6 +36,7 @@ from .models import (
     GuardianRelationship,
     InstitutionMembership,
     MembershipStatus,
+    OTPChallenge,
     StudentGuardian,
     User,
     UserRole,
@@ -64,8 +72,8 @@ from .services import (
     approve_institution_membership,
     change_pin,
     create_guardian,
-    create_otp_challenge,
     delete_guardian,
+    get_otp_status_payload,
     link_student_guardian,
     login_user,
     logout_session,
@@ -73,6 +81,7 @@ from .services import (
     register_user,
     register_user_with_otp,
     reject_institution_membership,
+    request_otp_challenge,
     reset_pin_with_otp,
     resolve_students_for_guardian_phone,
     unlink_student_guardian,
@@ -336,7 +345,7 @@ class InstitutionMembershipDetailView(BaseMembershipView):
 
 
 class OTPRequestView(APIView):
-    """Request a rate-limited OTP challenge dispatched via SMS."""
+    """Request or resend an idempotent, rate-limited SMS OTP challenge."""
 
     permission_classes = [AllowAny]
     throttle_classes = [OTPRateThrottle]
@@ -351,41 +360,147 @@ class OTPRequestView(APIView):
             inst = generics.get_object_or_404(Institution, id=inst_id)
 
         try:
-            challenge, raw_otp_code = create_otp_challenge(
+            result = request_otp_challenge(
                 phone_number=serializer.validated_data["phone_number"],
                 purpose=serializer.validated_data["purpose"],
                 institution=inst,
+                challenge_id=(
+                    str(serializer.validated_data["challenge_id"])
+                    if serializer.validated_data.get("challenge_id")
+                    else None
+                ),
                 actor=getattr(request, "user", None),
             )
+
+            status_payload = get_otp_status_payload(result.challenge)
+            if result.exhausted:
+                message = (
+                    "Too many OTP attempts. Please use the OTP from the previous SMS; "
+                    "sometimes the message takes a few minutes to arrive. You can request "
+                    "a new code after the current code expires."
+                )
+            elif result.failed:
+                message = (
+                    "The SMS provider could not send the code. Please try again in "
+                    f"{result.cooldown_remaining} seconds."
+                )
+            elif result.reused and not result.dispatched:
+                message = (
+                    "A code has already been sent. Please wait "
+                    f"{result.cooldown_remaining} seconds before resending; you can use "
+                    "the code you received now."
+                )
+            elif result.reused and result.dispatched:
+                message = (
+                    "The same code has been resent. You can also use the code from the "
+                    "earlier SMS."
+                )
+            else:
+                message = (
+                    "Verification code sent. SMS can take a few minutes to arrive; the "
+                    "same code remains valid."
+                )
+
             data = {
-                "challenge_id": str(challenge.id),
-                "phone_number": challenge.phone_number,
-                "purpose": challenge.purpose,
-                "expires_in_seconds": getattr(settings, "OTP_EXPIRY_SECONDS", 300),
-                "resend_cooldown_seconds": getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 60),
+                "challenge_id": str(result.challenge.id),
+                "phone_number": result.challenge.phone_number,
+                "purpose": result.challenge.purpose,
+                "reused": result.reused,
+                "dispatched": result.dispatched,
+                "failed": result.failed,
+                "attempts_exhausted": result.exhausted,
+                "cooldown_remaining_seconds": status_payload["cooldown_remaining_seconds"],
+                "resend_cooldown_seconds": getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 300),
+                **status_payload,
+                "delivery": {
+                    "state": status_payload["delivery_state"],
+                    "provider": status_payload["provider"],
+                    "accepted_at": status_payload["accepted_at"],
+                    "delivered_at": status_payload["delivered_at"],
+                    "confirmed_by": status_payload["confirmed_by"],
+                    "error_code": status_payload["error_code"],
+                },
             }
-            # Development-only convenience so the UI can be exercised without
+            # Development-only convenience so the UI can exercise the flow without
             # tailing server logs. Never enabled by default outside development.
             if getattr(settings, "OTP_DEV_ECHO", False):
-                data["dev_otp_code"] = raw_otp_code
+                data["dev_otp_code"] = result.raw_code
 
             return Response(
-                {
-                    "success": True,
-                    "message": "Verification code sent successfully.",
-                    "data": data,
-                },
+                {"success": True, "message": message, "data": data},
                 status=status.HTTP_200_OK,
             )
         except DjangoValidationError as exc:
             return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
 
 
+class OTPStatusView(APIView):
+    """Return safe delivery and countdown status for an OTP challenge."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [OTPStatusRateThrottle]
+
+    def get(self, request):
+        challenge_id = request.query_params.get("challenge_id")
+        raw_phone = request.query_params.get("phone_number")
+
+        if not challenge_id or not raw_phone:
+            return Response(
+                {"error": ["challenge_id and phone_number are required."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            UUID(str(challenge_id))
+        except (ValueError, TypeError, AttributeError):
+            return Response(
+                {"error": ["challenge_id must be a valid UUID."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            normalized_phone = normalize_phone_number(raw_phone)
+        except DjangoValidationError as exc:
+            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+        challenge = OTPChallenge.objects.filter(
+            id=challenge_id,
+            phone_number=normalized_phone,
+        ).first()
+        if challenge is None:
+            return Response(
+                {"error": ["OTP challenge not found."]},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        status_payload = get_otp_status_payload(challenge)
+        return Response(
+            {
+                "success": True,
+                "data": {
+                    "challenge_id": str(challenge.id),
+                    "phone_number": challenge.phone_number,
+                    "purpose": challenge.purpose,
+                    **status_payload,
+                    "delivery": {
+                        "state": status_payload["delivery_state"],
+                        "provider": status_payload["provider"],
+                        "accepted_at": status_payload["accepted_at"],
+                        "delivered_at": status_payload["delivered_at"],
+                        "confirmed_by": status_payload["confirmed_by"],
+                        "error_code": status_payload["error_code"],
+                    },
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class OTPVerifyView(APIView):
     """Verify submitted OTP code and receive a single-use verification token."""
 
     permission_classes = [AllowAny]
-    throttle_classes = [OTPRateThrottle]
+    throttle_classes = [OTPVerifyRateThrottle]
 
     def post(self, request):
         serializer = OTPVerifySerializer(data=request.data)

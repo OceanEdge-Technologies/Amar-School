@@ -139,6 +139,7 @@ class OTPRequestSerializer(serializers.Serializer):
     phone_number = serializers.CharField(max_length=20)
     purpose = serializers.ChoiceField(choices=OTPPurpose.choices)
     institution_id = serializers.IntegerField(required=False, allow_null=True)
+    challenge_id = serializers.UUIDField(required=False, allow_null=True)
 
     def validate_phone_number(self, value):
         return normalize_phone_number(value)

@@ -7,15 +7,23 @@ import { InlineError } from '@/components/feedback/inline-error';
 import { useI18n } from '@/lib/i18n/context';
 import { toBengaliNumeral, cn } from '@/lib/utils';
 
+export interface OTPResendResult {
+  message?: string;
+  cooldownSeconds?: number;
+  resetDigits?: boolean;
+}
+
 export interface OTPVerificationProps {
   phone: string;
   onVerify?: (otp: string) => void | Promise<void>;
-  onResendOtp?: () => void | Promise<void>;
+  onResendOtp?: () => Promise<OTPResendResult | void>;
   onEditPhone?: () => void;
   isLoading?: boolean;
   errorMessage?: string | null;
   onClearError?: () => void;
   cooldownSeconds?: number;
+  resendDisabled?: boolean;
+  resendDisabledMessage?: string;
   className?: string;
 }
 
@@ -27,7 +35,9 @@ export function OTPVerification({
   isLoading = false,
   errorMessage,
   onClearError,
-  cooldownSeconds = 60,
+  cooldownSeconds = 300,
+  resendDisabled = false,
+  resendDisabledMessage,
   className,
 }: OTPVerificationProps) {
   const { dict, locale } = useI18n();
@@ -122,11 +132,20 @@ export function OTPVerification({
   };
 
   const handleResend = async () => {
-    if (secondsRemaining > 0 || isResending) return;
+    if (secondsRemaining > 0 || isResending || resendDisabled) return;
     setIsResending(true);
     try {
       if (onResendOtp) {
-        await onResendOtp();
+        const result = await onResendOtp();
+        if (result) {
+          setResendNotification(result.message || dict.auth.resendSuccess);
+          setSecondsRemaining(result.cooldownSeconds ?? cooldownSeconds);
+          if (result.resetDigits !== false) {
+            setDigits(['', '', '', '', '', '']);
+            inputRefs.current[0]?.focus();
+          }
+          return;
+        }
       }
       setSecondsRemaining(cooldownSeconds);
       setResendNotification(dict.auth.resendSuccess);
@@ -226,7 +245,11 @@ export function OTPVerification({
 
       {/* Resend Cooldown Countdown */}
       <div className="border-t border-slate-100 pt-2 text-center text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
-        {secondsRemaining > 0 ? (
+        {resendDisabled ? (
+          <p className="mx-auto max-w-sm text-amber-700 dark:text-amber-300">
+            {resendDisabledMessage || dict.auth.otpAttemptsExhausted}
+          </p>
+        ) : secondsRemaining > 0 ? (
           <p>
             <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
               {formatNum(secondsRemaining)}

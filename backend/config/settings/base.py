@@ -158,12 +158,14 @@ REST_FRAMEWORK = {
         "anon": "100/minute",
         "user": "1000/minute",
         "login": "10/minute",
-        "otp_request": "5/minute",
-        "otp_verify": "10/minute",
+        "otp_request": "30/15m",
+        "otp_verify": "10/15m",
+        "otp_status": "120/minute",
         "file_upload": "30/minute",
         "bulk_import": "10/hour",
         "sms_dispatch": "20/hour",
     },
+    "EXCEPTION_HANDLER": "apps.api.exceptions.api_exception_handler",
 }
 
 # Structured Application Logging Configuration
@@ -344,8 +346,20 @@ AI_PROVIDER_TYPE = env("AI_PROVIDER_TYPE", default="mock")
 # OTP & Challenge Verification Configuration (AUTH-002, AUTH-003, AUTH-005, DEC-07)
 # ------------------------------------------------------------------------------
 OTP_LENGTH = env.int("OTP_LENGTH", default=6)
+# Minimum single-message validity window. The full challenge lifetime is
+# controlled by OTP_MAX_TOTAL_LIFETIME_SECONDS so the same code can be resent.
 OTP_EXPIRY_SECONDS = env.int("OTP_EXPIRY_SECONDS", default=300)  # 5 minutes
-OTP_RESEND_COOLDOWN_SECONDS = env.int("OTP_RESEND_COOLDOWN_SECONDS", default=60)  # 60 seconds
+OTP_RESEND_COOLDOWN_SECONDS = env.int("OTP_RESEND_COOLDOWN_SECONDS", default=300)  # 5 minutes
+OTP_MAX_SEND_ATTEMPTS = env.int("OTP_MAX_SEND_ATTEMPTS", default=3)
+OTP_MAX_TOTAL_LIFETIME_SECONDS = env.int("OTP_MAX_TOTAL_LIFETIME_SECONDS", default=900)
+OTP_PROVIDER_FAILURE_RETRY_SECONDS = env.int("OTP_PROVIDER_FAILURE_RETRY_SECONDS", default=10)
+OTP_DELIVERY_STUCK_SECONDS = env.int("OTP_DELIVERY_STUCK_SECONDS", default=120)
+# Optional dedicated secret for deterministic OTP derivation. Falls back to
+# DJANGO_SECRET_KEY when unset. Rotating it invalidates pending OTP codes.
+OTP_DERIVATION_SECRET = env("OTP_DERIVATION_SECRET", default="")
+# A user who proved possession of the OTP has confirmed handset delivery. This
+# setting is reserved for future provider delivery-report grace handling.
+OTP_VERIFY_REPLAY_GRACE_SECONDS = env.int("OTP_VERIFY_REPLAY_GRACE_SECONDS", default=120)
 OTP_MAX_ATTEMPTS = env.int("OTP_MAX_ATTEMPTS", default=5)  # 5 attempts lockout
 OTP_TOKEN_EXPIRY_SECONDS = env.int("OTP_TOKEN_EXPIRY_SECONDS", default=900)  # 15 minutes
 # Development-only: echo the OTP in the request response so a tester can

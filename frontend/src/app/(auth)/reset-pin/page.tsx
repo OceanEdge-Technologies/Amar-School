@@ -64,15 +64,30 @@ function ResetPinContent() {
         purpose: 'PIN_RESET',
         challenge_id: response.data?.challenge_id || '',
       });
+      if (response.data?.cooldown_remaining_seconds !== undefined) {
+        params.set('cooldown', String(response.data.cooldown_remaining_seconds));
+      }
+      if (response.data?.attempts_exhausted) {
+        params.set('notice', 'exhausted');
+      }
       router.push(`/verify-otp?${params.toString()}`);
     } catch (err) {
-      setErrorMessage(
-        isApiError(err)
-          ? err.getUserMessage(isBn ? 'bn' : 'en')
-          : isBn
-            ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।'
-            : 'Could not send the OTP. Please try again.',
-      );
+      if (isApiError(err) && err.status === 429) {
+        setErrorMessage(
+          (isBn
+            ? 'অনেকবার অনুরোধ করা হয়েছে। অনুগ্রহ করে {seconds} সেকেন্ড অপেক্ষা করুন। আগে কোনো কোড পেয়ে থাকলে সেটি এখনই ব্যবহার করতে পারেন।'
+            : 'Too many requests. Please wait {seconds} seconds. If you already received a code, you can still use it.'
+          ).replace('{seconds}', String(err.retryAfterSeconds || 300)),
+        );
+      } else {
+        setErrorMessage(
+          isApiError(err)
+            ? err.getUserMessage(isBn ? 'bn' : 'en')
+            : isBn
+              ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।'
+              : 'Could not send the OTP. Please try again.',
+        );
+      }
     } finally {
       setIsLoading(false);
     }

@@ -49,6 +49,17 @@ class OTPStatus(models.TextChoices):
     INVALIDATED = "INVALIDATED", _("Invalidated")
 
 
+class OTPDispatchState(models.TextChoices):
+    """Provider-level state of the latest OTP SMS dispatch."""
+
+    PENDING = "PENDING", _("Pending Dispatch")
+    SUBMITTED = "SUBMITTED", _("Submitted to Provider")
+    DELIVERED = "DELIVERED", _("Delivered")
+    FAILED = "FAILED", _("Dispatch Failed")
+    REJECTED = "REJECTED", _("Rejected by Provider")
+    UNCONFIRMED = "UNCONFIRMED", _("Delivery Unconfirmed")
+
+
 class UserManager(BaseUserManager):
     """Custom user manager supporting normalized phone numbers and PIN authentication."""
 
@@ -263,6 +274,45 @@ class OTPChallenge(models.Model):
         default=dict,
         blank=True,
         help_text=_("Contextual metadata associated with the challenge."),
+    )
+    otp_nonce = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text=_(
+            "Random nonce used to derive the OTP deterministically so the same "
+            "code can be resent without storing plaintext."
+        ),
+    )
+    send_count = models.PositiveSmallIntegerField(
+        default=0,
+        help_text=_("Number of SMS send attempts accepted by the provider for this challenge."),
+    )
+    last_sms_message = models.ForeignKey(
+        "common.SMSMessage",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="otp_challenges",
+        help_text=_("Latest SMS ledger entry dispatched for this OTP challenge."),
+    )
+    last_dispatch_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=_("Timestamp of the latest provider dispatch attempt."),
+    )
+    dispatch_state = models.CharField(
+        max_length=32,
+        choices=OTPDispatchState.choices,
+        default=OTPDispatchState.PENDING,
+        db_index=True,
+        help_text=_("Provider-level state of the latest OTP SMS dispatch."),
+    )
+    last_error_code = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text=_("Safe provider error code from the latest dispatch attempt."),
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

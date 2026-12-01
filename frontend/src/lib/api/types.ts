@@ -152,6 +152,44 @@ export interface OtpRequest {
     | 'PASSWORD_RESET'
     | 'PHONE_VERIFICATION';
   institution_id?: number | string;
+  challenge_id?: string;
+}
+
+export type OtpDeliveryState =
+  'PENDING' | 'SUBMITTED' | 'UNCONFIRMED' | 'DELIVERED' | 'FAILED' | 'REJECTED';
+
+export interface OtpDelivery {
+  state: OtpDeliveryState;
+  provider?: string;
+  accepted_at?: string | null;
+  delivered_at?: string | null;
+  confirmed_by?: string | null;
+  error_code?: string;
+}
+
+export interface OtpStatusData {
+  challenge_id: string;
+  phone_number: string;
+  purpose: string;
+  challenge_status: 'PENDING' | 'VERIFIED' | 'EXPIRED' | 'FAILED_MAX_ATTEMPTS' | 'INVALIDATED';
+  delivery_state: OtpDeliveryState;
+  delivery: OtpDelivery;
+  provider?: string;
+  accepted_at?: string | null;
+  delivered_at?: string | null;
+  confirmed_by?: string | null;
+  error_code?: string;
+  expires_in_seconds: number;
+  cooldown_remaining_seconds: number;
+  send_attempts: number;
+  max_send_attempts: number;
+  can_resend: boolean;
+  attempts_exhausted: boolean;
+}
+
+export interface OtpStatusResponse {
+  success: boolean;
+  data: OtpStatusData;
 }
 
 export interface OtpRequestResponse {
@@ -163,6 +201,16 @@ export interface OtpRequestResponse {
     purpose: string;
     expires_in_seconds: number;
     resend_cooldown_seconds: number;
+    cooldown_remaining_seconds: number;
+    reused: boolean;
+    dispatched: boolean;
+    failed: boolean;
+    attempts_exhausted: boolean;
+    send_attempts: number;
+    max_send_attempts: number;
+    can_resend: boolean;
+    delivery_state: OtpDeliveryState;
+    delivery: OtpDelivery;
     /** Development-only convenience; never returned when OTP_DEV_ECHO is off. */
     dev_otp_code?: string;
   };

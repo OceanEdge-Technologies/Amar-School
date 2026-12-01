@@ -251,7 +251,7 @@ class OTPChallengeLifecycleTests(TestCase):
     def test_sms_delivery_failure_handling(self):
         """When SMS provider fails, challenge is invalidated and ValidationError raised."""
         with patch(
-            "apps.users.services.get_sms_provider",
+            "apps.common.notifications.services.get_sms_provider",
             return_value=MockSMSProvider(simulate_failure=True),
         ):
             with self.assertRaises(ValidationError) as ctx:

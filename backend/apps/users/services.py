@@ -1,5 +1,7 @@
 """Service layer for user identity, credentials, OTP verification, authentication, and membership lifecycle (OCE-64, OCE-65, OCE-66)."""
 
+import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
@@ -14,7 +16,12 @@ from django.utils import timezone
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
-from apps.common.notifications import get_sms_provider
+from apps.common.notifications.models import SMSDeliveryStatus, SMSMessage, SMSPurpose
+from apps.common.notifications.services import (
+    SMSDeliveryError,
+    SMSRateLimitExceededError,
+    SMSService,
+)
 from apps.institutions.cache import build_tenant_cache_key
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution, InstitutionType
@@ -60,6 +67,7 @@ from .models import (
     InstitutionMembership,
     MembershipStatus,
     OTPChallenge,
+    OTPDispatchState,
     OTPPurpose,
     OTPStatus,
     StudentGuardian,
@@ -279,6 +287,151 @@ def update_membership_status(
     return membership
 
 
+@dataclass
+class OTPRequestResult:
+    """Outcome of an idempotent OTP request/resend operation."""
+
+    challenge: OTPChallenge
+    raw_code: str = ""
+    dispatched: bool = False
+    reused: bool = False
+    exhausted: bool = False
+    failed: bool = False
+    cooldown_remaining: int = 0
+    error_code: str = ""
+    error_message: str = ""
+
+
+def _otp_derivation_secret() -> bytes:
+    """Return the server-side secret used to derive resendable OTP codes."""
+    secret = (
+        getattr(settings, "OTP_DERIVATION_SECRET", "")
+        or getattr(settings, "SECRET_KEY", "")
+        or "amar-school-otp"
+    )
+    return str(secret).encode("utf-8")
+
+
+def _derive_otp_code(nonce: str, phone_number: str, purpose: str) -> str:
+    """Derive a stable 6-digit OTP from a random nonce without storing plaintext."""
+    payload = f"{nonce}:{phone_number}:{purpose}".encode()
+    digest = hmac.new(_otp_derivation_secret(), payload, hashlib.sha256).digest()
+    return f"{int.from_bytes(digest[:8], 'big') % 1_000_000:06d}"
+
+
+def _otp_brand_name(challenge: OTPChallenge) -> str:
+    institution = challenge.institution
+    if institution and institution.name:
+        return institution.name.strip()
+    return "Amar School"
+
+
+def _dispatch_state_for_sms(status: str) -> str:
+    if status == SMSDeliveryStatus.DELIVERED:
+        return OTPDispatchState.DELIVERED
+    if status == SMSDeliveryStatus.QUEUED:
+        return OTPDispatchState.SUBMITTED
+    if status == SMSDeliveryStatus.REJECTED:
+        return OTPDispatchState.REJECTED
+    return OTPDispatchState.FAILED
+
+
+def _dispatch_otp_challenge(
+    challenge: OTPChallenge,
+    *,
+    actor: Any | None = None,
+) -> tuple[bool, str]:
+    """Send the challenge's derived OTP and record it in the SMS ledger.
+
+    Returns ``(success, error_code)``. The plaintext code never enters the
+    database, logs, or audit trail — only the provider receives it.
+    """
+    code = _derive_otp_code(challenge.otp_nonce, challenge.phone_number, challenge.purpose)
+    message_text = f"Your {_otp_brand_name(challenge)} OTP is {code}"
+    now = timezone.now()
+
+    try:
+        sms_record = SMSService.send_single_sms(
+            recipient_phone=challenge.phone_number,
+            message_text=message_text,
+            purpose=SMSPurpose.OTP,
+            # Authentication OTPs are platform-wide; do not expose them in a tenant's SMS log.
+            institution=None,
+            sent_by_user=actor if getattr(actor, "is_authenticated", False) else None,
+        )
+    except (SMSRateLimitExceededError, SMSDeliveryError, ValidationError) as exc:
+        challenge.dispatch_state = OTPDispatchState.FAILED
+        challenge.last_dispatch_at = now
+        challenge.last_error_code = "SMS_DISPATCH_BLOCKED"
+        challenge.save(
+            update_fields=[
+                "dispatch_state",
+                "last_dispatch_at",
+                "last_error_code",
+                "updated_at",
+            ]
+        )
+        return False, str(exc)
+
+    challenge.last_sms_message = sms_record
+    challenge.last_dispatch_at = now
+    challenge.dispatch_state = _dispatch_state_for_sms(sms_record.status)
+    challenge.last_error_code = sms_record.error_code or ""
+    challenge.save(
+        update_fields=[
+            "last_sms_message",
+            "last_dispatch_at",
+            "dispatch_state",
+            "last_error_code",
+            "updated_at",
+        ]
+    )
+
+    success = sms_record.status in (SMSDeliveryStatus.QUEUED, SMSDeliveryStatus.DELIVERED)
+    return success, "" if success else (sms_record.error_code or "SMS_DISPATCH_FAILED")
+
+
+def _create_otp_challenge_record(
+    *,
+    normalized_phone: str,
+    purpose: str,
+    institution: Institution | None,
+    metadata: dict | None,
+) -> tuple[OTPChallenge, str]:
+    """Create a fresh challenge with a random nonce and derived OTP."""
+    now = timezone.now()
+    lifetime_seconds = int(getattr(settings, "OTP_MAX_TOTAL_LIFETIME_SECONDS", 900))
+    max_attempts = int(getattr(settings, "OTP_MAX_ATTEMPTS", 5))
+
+    # Invalidate any prior pending challenges for this phone and purpose.
+    OTPChallenge.objects.filter(
+        phone_number=normalized_phone,
+        purpose=purpose,
+        status=OTPStatus.PENDING,
+    ).update(status=OTPStatus.INVALIDATED)
+
+    nonce = secrets.token_hex(32)
+    code = _derive_otp_code(nonce, normalized_phone, purpose)
+
+    challenge = OTPChallenge.objects.create(
+        phone_number=normalized_phone,
+        purpose=purpose,
+        otp_hash=make_password(code),
+        otp_nonce=nonce,
+        status=OTPStatus.PENDING,
+        attempts=0,
+        max_attempts=max_attempts,
+        expires_at=now + timedelta(seconds=lifetime_seconds),
+        resend_available_at=now
+        + timedelta(seconds=int(getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 300))),
+        institution=institution,
+        metadata=metadata or {},
+        send_count=0,
+        dispatch_state=OTPDispatchState.PENDING,
+    )
+    return challenge, code
+
+
 def create_otp_challenge(
     phone_number: str,
     purpose: str,
@@ -286,12 +439,11 @@ def create_otp_challenge(
     metadata: dict | None = None,
     actor: Any | None = None,
 ) -> tuple[OTPChallenge, str]:
-    """Create a new rate-limited OTP challenge and dispatch SMS via provider-neutral contract.
+    """Create a new OTP challenge and dispatch it via the SMS ledger.
 
-    Returns:
-        tuple[OTPChallenge, str]: (challenge_instance, raw_otp_code)
-        The raw_otp_code is returned strictly for caller dispatch/tests; it is NEVER persisted
-        in plaintext or written to logs (AUTH-002, AUTH-004).
+    This is the strict, always-new-challenge path used by internal callers and
+    tests. The public API uses :func:`request_otp_challenge` so repeat requests
+    reuse the same code instead of invalidating a delayed SMS.
     """
     normalized_phone = normalize_phone_number(phone_number)
 
@@ -300,7 +452,7 @@ def create_otp_challenge(
 
     now = timezone.now()
 
-    # 1. Enforce resend cooldown (e.g. 60 seconds)
+    # Preserve the strict cooldown contract for direct/internal callers.
     recent = (
         OTPChallenge.objects.filter(
             phone_number=normalized_phone,
@@ -310,68 +462,241 @@ def create_otp_challenge(
         .order_by("-created_at")
         .first()
     )
-
     if recent:
         wait_seconds = max(1, int((recent.resend_available_at - now).total_seconds()))
         raise ValidationError(
             _(f"Please wait {wait_seconds} seconds before requesting a new verification code.")
         )
 
-    # 2. Invalidate any prior pending challenges for this phone and purpose
-    OTPChallenge.objects.filter(
-        phone_number=normalized_phone,
+    challenge, code = _create_otp_challenge_record(
+        normalized_phone=normalized_phone,
         purpose=purpose,
-        status=OTPStatus.PENDING,
-    ).update(status=OTPStatus.INVALIDATED)
-
-    # 3. Generate 6-digit numeric OTP and cryptographic hash (zero plaintext persistence)
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    otp_hash = make_password(code)
-
-    expiry_seconds = getattr(settings, "OTP_EXPIRY_SECONDS", 300)
-    cooldown_seconds = getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 60)
-    max_attempts = getattr(settings, "OTP_MAX_ATTEMPTS", 5)
-
-    challenge = OTPChallenge.objects.create(
-        phone_number=normalized_phone,
-        purpose=purpose,
-        otp_hash=otp_hash,
-        status=OTPStatus.PENDING,
-        attempts=0,
-        max_attempts=max_attempts,
-        expires_at=now + timedelta(seconds=expiry_seconds),
-        resend_available_at=now + timedelta(seconds=cooldown_seconds),
         institution=institution,
-        metadata=metadata or {},
+        metadata=metadata,
     )
 
-    # 4. Dispatch SMS via provider-neutral notification contract (M4)
-    sms_provider = get_sms_provider()
-    brand_name = (institution.name if institution and institution.name else "Amar School").strip()
-    message_text = f"Your {brand_name} OTP is {code}"
-
-    inst_id = institution.id if institution else None
-    try:
-        delivery_result = sms_provider.send_sms(
-            recipient=normalized_phone,
-            message_text=message_text,
-            institution_id=inst_id,
-        )
-        if not delivery_result.success:
-            challenge.status = OTPStatus.INVALIDATED
-            challenge.save(update_fields=["status", "updated_at"])
-            raise ValidationError(_("Failed to deliver SMS verification code. Please try again."))
-    except Exception as exc:
+    success, _error_code = _dispatch_otp_challenge(challenge, actor=actor)
+    if not success:
         challenge.status = OTPStatus.INVALIDATED
         challenge.save(update_fields=["status", "updated_at"])
-        if isinstance(exc, ValidationError):
-            raise
-        raise ValidationError(
-            _("Failed to deliver SMS verification code. Please try again.")
-        ) from exc
+        raise ValidationError(_("Failed to deliver SMS verification code. Please try again."))
 
     log_otp_requested(challenge, actor=actor)
     return challenge, code
+
+
+@transaction.atomic
+def request_otp_challenge(
+    phone_number: str,
+    purpose: str,
+    institution: Institution | None = None,
+    challenge_id: str | None = None,
+    metadata: dict | None = None,
+    actor: Any | None = None,
+) -> OTPRequestResult:
+    """Idempotent OTP request/resend used by the public API.
+
+    - Repeat requests inside the cooldown return the existing challenge and code.
+    - A resend after the cooldown re-sends the *same* code and extends validity.
+    - After ``OTP_MAX_SEND_ATTEMPTS`` accepted sends, no further SMS is dispatched.
+    """
+    normalized_phone = normalize_phone_number(phone_number)
+
+    if purpose not in OTPPurpose.values:
+        raise ValidationError(_(f"Invalid OTP purpose: {purpose}"))
+
+    now = timezone.now()
+    challenge: OTPChallenge | None = None
+
+    if challenge_id:
+        challenge = (
+            OTPChallenge.objects.select_for_update()
+            .filter(id=challenge_id, phone_number=normalized_phone, purpose=purpose)
+            .first()
+        )
+    if challenge is None:
+        challenge = (
+            OTPChallenge.objects.select_for_update()
+            .filter(phone_number=normalized_phone, purpose=purpose)
+            .order_by("-created_at")
+            .first()
+        )
+
+    if (
+        challenge
+        and challenge.status == OTPStatus.PENDING
+        and not challenge.is_expired()
+        and challenge.otp_nonce
+    ):
+        code = _derive_otp_code(challenge.otp_nonce, challenge.phone_number, challenge.purpose)
+        max_send_attempts = int(getattr(settings, "OTP_MAX_SEND_ATTEMPTS", 3))
+
+        if challenge.send_count >= max_send_attempts:
+            return OTPRequestResult(
+                challenge=challenge,
+                raw_code=code,
+                reused=True,
+                exhausted=True,
+                cooldown_remaining=0,
+            )
+
+        cooldown_remaining = max(0, int((challenge.resend_available_at - now).total_seconds()))
+        if cooldown_remaining > 0:
+            return OTPRequestResult(
+                challenge=challenge,
+                raw_code=code,
+                reused=True,
+                dispatched=False,
+                cooldown_remaining=cooldown_remaining,
+            )
+
+        success, error_code = _dispatch_otp_challenge(challenge, actor=actor)
+        if success:
+            challenge.send_count += 1
+            cooldown_seconds = int(getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 300))
+            challenge.resend_available_at = now + timedelta(seconds=cooldown_seconds)
+            challenge.save(
+                update_fields=[
+                    "send_count",
+                    "resend_available_at",
+                    "updated_at",
+                ]
+            )
+            log_otp_requested(challenge, actor=actor)
+            return OTPRequestResult(
+                challenge=challenge,
+                raw_code=code,
+                dispatched=True,
+                reused=True,
+                cooldown_remaining=cooldown_seconds,
+            )
+
+        retry_seconds = int(getattr(settings, "OTP_PROVIDER_FAILURE_RETRY_SECONDS", 10))
+        challenge.resend_available_at = now + timedelta(seconds=retry_seconds)
+        challenge.save(update_fields=["resend_available_at", "updated_at"])
+        return OTPRequestResult(
+            challenge=challenge,
+            raw_code=code,
+            reused=True,
+            failed=True,
+            cooldown_remaining=retry_seconds,
+            error_code=error_code,
+        )
+
+    # No usable pending challenge: create a fresh one.
+    challenge, code = _create_otp_challenge_record(
+        normalized_phone=normalized_phone,
+        purpose=purpose,
+        institution=institution,
+        metadata=metadata,
+    )
+    success, error_code = _dispatch_otp_challenge(challenge, actor=actor)
+    cooldown_seconds = int(getattr(settings, "OTP_RESEND_COOLDOWN_SECONDS", 300))
+
+    if success:
+        challenge.send_count = 1
+        challenge.save(update_fields=["send_count", "updated_at"])
+        log_otp_requested(challenge, actor=actor)
+        return OTPRequestResult(
+            challenge=challenge,
+            raw_code=code,
+            dispatched=True,
+            cooldown_remaining=cooldown_seconds,
+        )
+
+    retry_seconds = int(getattr(settings, "OTP_PROVIDER_FAILURE_RETRY_SECONDS", 10))
+    challenge.resend_available_at = now + timedelta(seconds=retry_seconds)
+    challenge.save(update_fields=["resend_available_at", "updated_at"])
+    return OTPRequestResult(
+        challenge=challenge,
+        raw_code=code,
+        failed=True,
+        cooldown_remaining=retry_seconds,
+        error_code=error_code,
+    )
+
+
+def _latest_sms_for_challenge(challenge: OTPChallenge) -> SMSMessage | None:
+    """Fetch the linked SMS ledger row through the unscoped manager."""
+    if not challenge.last_sms_message_id:
+        return None
+    return SMSMessage.all_objects.filter(id=challenge.last_sms_message_id).first()
+
+
+def get_otp_delivery_state(challenge: OTPChallenge) -> str:
+    """Return the honest provider-level delivery state for a challenge."""
+    sms = _latest_sms_for_challenge(challenge)
+    if sms is None:
+        return OTPDispatchState.PENDING
+
+    if sms.status == SMSDeliveryStatus.DELIVERED:
+        return OTPDispatchState.DELIVERED
+    if sms.status == SMSDeliveryStatus.REJECTED:
+        return OTPDispatchState.REJECTED
+    if sms.status == SMSDeliveryStatus.FAILED:
+        return OTPDispatchState.FAILED
+
+    stuck_seconds = int(getattr(settings, "OTP_DELIVERY_STUCK_SECONDS", 120))
+    accepted_at = sms.sent_at or challenge.last_dispatch_at
+    if accepted_at and (timezone.now() - accepted_at).total_seconds() > stuck_seconds:
+        return OTPDispatchState.UNCONFIRMED
+    return OTPDispatchState.SUBMITTED
+
+
+def get_otp_status_payload(challenge: OTPChallenge) -> dict[str, Any]:
+    """Build a safe, user-facing status payload for an OTP challenge."""
+    now = timezone.now()
+    expires_in = max(0, int((challenge.expires_at - now).total_seconds()))
+    cooldown_remaining = max(0, int((challenge.resend_available_at - now).total_seconds()))
+    max_send_attempts = int(getattr(settings, "OTP_MAX_SEND_ATTEMPTS", 3))
+    is_pending = challenge.status == OTPStatus.PENDING and not challenge.is_expired()
+
+    sms = _latest_sms_for_challenge(challenge)
+    confirmed_by = None
+    if sms and isinstance(sms.metadata, dict):
+        confirmed_by = sms.metadata.get("delivery_confirmed_by")
+
+    return {
+        "challenge_status": challenge.status,
+        "delivery_state": get_otp_delivery_state(challenge),
+        "provider": sms.provider if sms else "",
+        "accepted_at": sms.sent_at if sms else None,
+        "delivered_at": sms.delivered_at if sms else None,
+        "confirmed_by": confirmed_by,
+        "error_code": sms.error_code if sms else challenge.last_error_code,
+        "expires_in_seconds": expires_in,
+        "cooldown_remaining_seconds": cooldown_remaining,
+        "send_attempts": challenge.send_count,
+        "max_send_attempts": max_send_attempts,
+        "can_resend": bool(
+            is_pending and challenge.send_count < max_send_attempts and cooldown_remaining <= 0
+        ),
+        "attempts_exhausted": bool(is_pending and challenge.send_count >= max_send_attempts),
+    }
+
+
+def mark_otp_delivery_confirmed(challenge: OTPChallenge) -> None:
+    """Mark the latest OTP SMS delivered after the user proves possession of the code."""
+    now = timezone.now()
+    sms = _latest_sms_for_challenge(challenge)
+    if sms:
+        metadata = dict(sms.metadata or {})
+        metadata["delivery_confirmed_by"] = "user_verification"
+        metadata["delivery_confirmed_at"] = now.isoformat()
+        delivered_at = sms.delivered_at or now
+        SMSMessage.all_objects.filter(id=sms.id).update(
+            status=SMSDeliveryStatus.DELIVERED,
+            delivered_at=delivered_at,
+            metadata=metadata,
+            updated_at=now,
+        )
+        sms.status = SMSDeliveryStatus.DELIVERED
+        sms.delivered_at = delivered_at
+        sms.metadata = metadata
+
+    if challenge.dispatch_state != OTPDispatchState.DELIVERED:
+        challenge.dispatch_state = OTPDispatchState.DELIVERED
+        challenge.save(update_fields=["dispatch_state", "updated_at"])
 
 
 def verify_otp_challenge(
@@ -492,6 +817,7 @@ def verify_otp_challenge(
         log_otp_failed(challenge, reason=reason, actor=actor)
         raise ValidationError(message)
 
+    mark_otp_delivery_confirmed(challenge)
     log_otp_verified(challenge, actor=actor)
     return challenge, token
 

@@ -200,12 +200,27 @@ def probe_storage() -> dict[str, Any]:
 
 
 def probe_sms() -> dict[str, Any]:
-    """Inspect SMS gateway adapter and delivery subsystem."""
-    provider_type = getattr(settings, "SMS_PROVIDER_TYPE", "mock")
+    """Inspect the effective SMS gateway adapter and delivery subsystem."""
+    from apps.common.notifications.factory import get_sms_provider
+
+    provider = get_sms_provider()
+    provider_name = getattr(provider, "provider_name", "") or (
+        provider.__class__.__name__.lower().replace("provider", "")
+    )
+
+    configured = True
+    if provider_name == "bulksmsbd":
+        configured = bool(
+            (getattr(settings, "BULKSMSBD_API_KEY", "") or "").strip()
+            and (getattr(settings, "BULKSMSBD_SENDER_ID", "") or "").strip()
+            and (getattr(settings, "BULKSMSBD_API_URL", "") or "").strip()
+        )
+
     return {
         "component": COMPONENT_SMS,
-        "status": STATUS_HEALTHY,
-        "provider_type": provider_type,
+        "status": STATUS_HEALTHY if configured else STATUS_DEGRADED,
+        "provider_type": provider_name,
+        "configured": configured,
         "rate_limiting_active": True,
     }
 

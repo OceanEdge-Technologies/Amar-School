@@ -7,6 +7,7 @@ SCOPE_GLOBAL = "global"
 SCOPE_LOGIN = "login"
 SCOPE_OTP_REQUEST = "otp_request"
 SCOPE_OTP_VERIFY = "otp_verify"
+SCOPE_OTP_STATUS = "otp_status"
 SCOPE_FILE_UPLOAD = "file_upload"
 SCOPE_BULK_IMPORT = "bulk_import"
 SCOPE_SMS_DISPATCH = "sms_dispatch"
@@ -27,10 +28,13 @@ DIMENSION_ACTION = "action"
 DEFAULT_RATES = {
     # Login: 10 attempts per minute per IP to mitigate rapid distributed burst abuse (SEC-006)
     SCOPE_LOGIN: "10/m",
-    # OTP Challenge: 5 requests per 15 minutes per phone/IP
-    SCOPE_OTP_REQUEST: "5/15m",
+    # OTP Challenge: 30 requests per 15 minutes per phone/IP (repeat requests are
+    # idempotent and do not dispatch another SMS unless the cooldown has elapsed).
+    SCOPE_OTP_REQUEST: "30/15m",
     # OTP Verification: 10 attempts per 15 minutes per phone/challenge
     SCOPE_OTP_VERIFY: "10/15m",
+    # OTP status polling: 120 reads per minute per phone/IP
+    SCOPE_OTP_STATUS: "120/m",
     # File Uploads: 30 uploads per minute per user/tenant
     SCOPE_FILE_UPLOAD: "30/m",
     # Bulk Imports: 10 import batches per hour per tenant

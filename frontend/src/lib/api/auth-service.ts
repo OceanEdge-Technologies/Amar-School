@@ -15,6 +15,7 @@ import {
   LogoutResponse,
   OtpRequest,
   OtpRequestResponse,
+  OtpStatusResponse,
   OtpVerifyRequest,
   OtpVerifyResponse,
   RegisterRequest,
@@ -120,6 +121,22 @@ export const authService = {
    */
   async requestOtp(payload: OtpRequest): Promise<OtpRequestResponse> {
     return apiClient.post<OtpRequestResponse>(API_ENDPOINTS.AUTH_OTP_REQUEST.path, payload, {
+      skipAuthRefresh: true,
+    });
+  },
+
+  /**
+   * Read safe OTP delivery and countdown status (GET /api/v1/auth/otp/status/)
+   */
+  async getOtpStatus(params: {
+    challengeId: string;
+    phoneNumber: string;
+  }): Promise<OtpStatusResponse> {
+    return apiClient.get<OtpStatusResponse>(API_ENDPOINTS.AUTH_OTP_STATUS.path, {
+      params: {
+        challenge_id: params.challengeId,
+        phone_number: params.phoneNumber,
+      },
       skipAuthRefresh: true,
     });
   },

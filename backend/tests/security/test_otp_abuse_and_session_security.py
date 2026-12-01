@@ -18,6 +18,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from apps.common.notifications.mock import MockSMSProvider
 from apps.users.exceptions import InvalidTokenError, TokenReplayError
 from apps.users.models import (
     AuthSession,
@@ -36,24 +37,30 @@ from apps.users.tokens import decode_token
 
 @pytest.mark.django_db
 class TestOTPAbuseDefenses:
-    def test_rapid_otp_requests_trigger_cooldown(self, multi_tenant_env):
-        """Requesting OTP repeatedly before cooldown expires is rejected (AUTH-003)."""
+    def test_rapid_otp_requests_reuse_same_challenge(self, multi_tenant_env):
+        """Repeat requests inside cooldown reuse the OTP instead of sending another SMS."""
         client = APIClient()
         phone = "01711777001"
         url = "/api/v1/auth/otp/request/"
+        MockSMSProvider.clear()
 
-        # First request succeeds
+        # First request succeeds and dispatches one SMS.
         res1 = client.post(
             url, data={"phone_number": phone, "purpose": OTPPurpose.LOGIN}, format="json"
         )
         assert res1.status_code == status.HTTP_200_OK
+        assert len(MockSMSProvider.get_outbox()) == 1
 
-        # Immediate second request fails due to cooldown window
+        # Immediate second request reuses the same challenge and does not resend.
         res2 = client.post(
             url, data={"phone_number": phone, "purpose": OTPPurpose.LOGIN}, format="json"
         )
-        assert res2.status_code in (status.HTTP_400_BAD_REQUEST, status.HTTP_429_TOO_MANY_REQUESTS)
-        assert any("wait" in str(msg).lower() for msg in res2.data.get("error", []))
+        assert res2.status_code == status.HTTP_200_OK
+        assert res2.data["data"]["reused"] is True
+        assert res2.data["data"]["dispatched"] is False
+        assert res2.data["data"]["challenge_id"] == res1.data["data"]["challenge_id"]
+        assert len(MockSMSProvider.get_outbox()) == 1
+        MockSMSProvider.clear()
 
     def test_max_failed_attempts_locks_and_invalidates_otp(self, multi_tenant_env):
         """Exceeding max verification attempts invalidates the challenge (AUTH-002, AUTH-005)."""

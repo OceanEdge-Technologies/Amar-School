@@ -17,6 +17,8 @@ from .constants import (
     SCOPE_GLOBAL,
     SCOPE_LOGIN,
     SCOPE_OTP_REQUEST,
+    SCOPE_OTP_STATUS,
+    SCOPE_OTP_VERIFY,
     SCOPE_SMS_DISPATCH,
 )
 from .service import RateLimitResult, rate_limiter
@@ -155,6 +157,36 @@ class OTPRateThrottle(BaseAbuseThrottle):
             raw_phone = request.data.get("phone_number", "")
             phone = "".join(filter(str.isdigit, str(raw_phone)))
 
+        if phone:
+            return f"ip:{ip}:phone:{phone}"
+        return f"ip:{ip}"
+
+
+class OTPVerifyRateThrottle(BaseAbuseThrottle):
+    """Rate throttle for OTP code verification attempts (PRD AUTH-003, AUTH-005)."""
+
+    scope = SCOPE_OTP_VERIFY
+
+    def get_ident(self, request: Any, view: Any) -> str:
+        ip = get_client_ip(request)
+        phone = ""
+        if hasattr(request, "data") and isinstance(request.data, dict):
+            raw_phone = request.data.get("phone_number", "")
+            phone = "".join(filter(str.isdigit, str(raw_phone)))
+
+        if phone:
+            return f"ip:{ip}:phone:{phone}"
+        return f"ip:{ip}"
+
+
+class OTPStatusRateThrottle(BaseAbuseThrottle):
+    """Rate throttle for read-only OTP delivery status polling."""
+
+    scope = SCOPE_OTP_STATUS
+
+    def get_ident(self, request: Any, view: Any) -> str:
+        ip = get_client_ip(request)
+        phone = "".join(filter(str.isdigit, str(request.query_params.get("phone_number", ""))))
         if phone:
             return f"ip:{ip}:phone:{phone}"
         return f"ip:{ip}"

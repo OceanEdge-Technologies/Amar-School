@@ -162,3 +162,35 @@ The test suite in `apps/common/tests/test_sms.py` (20 automated tests) validates
 5. **Gateway Failures:** Handling transient and permanent errors gracefully with audit trail updates.
 6. **Background Tasks:** Executing Celery delivery and exponential backoff retry.
 7. **REST APIs & Security:** Tenant isolation, role-based authorization (Staff allowed; Teacher/Student rejected with 403).
+
+---
+
+## 9. OTP Resend & Delivery Truth (AUTH-002, AUTH-003)
+
+OTP requests are idempotent so a delayed SMS does not invalidate the code the user is waiting for.
+
+| Rule | Value |
+| :--- | :--- |
+| Resend countdown | 5 minutes (`OTP_RESEND_COOLDOWN_SECONDS=300`) |
+| Send attempts per OTP | 3 total: initial + 2 resends (`OTP_MAX_SEND_ATTEMPTS=3`) |
+| Hard OTP lifetime | 15 minutes (`OTP_MAX_TOTAL_LIFETIME_SECONDS=900`) |
+| Provider failure retry | 10 seconds (`OTP_PROVIDER_FAILURE_RETRY_SECONDS=10`) |
+| Code storage | Random nonce + hash; the code is re-derived with HMAC and never stored in plaintext |
+
+- Repeat requests inside the countdown return the same `challenge_id` and OTP with `reused=true`; no second SMS is dispatched.
+- A resend after the countdown re-sends the **same** code and extends validity by another 5 minutes.
+- After three accepted sends, further requests return an informational `attempts_exhausted` notice and no SMS.
+- Each dispatch is recorded in `sms_messages` with `purpose=OTP`, `institution=NULL` (platform-wide), the provider message ID, and its status.
+- `GET /api/v1/auth/otp/status/?challenge_id=<uuid>&phone_number=<number>` returns safe delivery state and countdowns.
+
+### Delivery states
+
+| State | Meaning |
+| :--- | :--- |
+| `PENDING` | No provider dispatch has completed yet |
+| `SUBMITTED` | Provider accepted the message (`202` for BulkSMSBD) |
+| `UNCONFIRMED` | Accepted, but no delivery confirmation after `OTP_DELIVERY_STUCK_SECONDS` |
+| `DELIVERED` | Provider DLR, or the user successfully verified the code |
+| `FAILED` / `REJECTED` | Provider rejected or could not accept the message |
+
+BulkSMSBD's documented API confirms submission only; it does not expose a documented DLR endpoint. Until a DLR API/webhook is added, `SUBMITTED` and `UNCONFIRMED` are the honest states. Successful OTP verification marks the latest dispatch `DELIVERED` with `confirmed_by=user_verification`.
