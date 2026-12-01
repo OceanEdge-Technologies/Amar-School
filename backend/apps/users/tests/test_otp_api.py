@@ -67,7 +67,7 @@ class OTPAndRegistrationAPITests(APITestCase):
         # Retrieve raw code from mock SMS outbox for testing
         outbox = MockSMSProvider.get_outbox()
         self.assertEqual(len(outbox), 1)
-        raw_code = outbox[0]["message_text"].split(": ")[1][:6]
+        raw_code = outbox[0]["message_text"].rsplit(" ", 1)[-1][:6]
 
         # 2. Verify OTP
         verify_url = reverse("api_v1:users:otp-verify")

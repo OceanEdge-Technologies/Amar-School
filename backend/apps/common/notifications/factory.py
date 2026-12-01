@@ -2,6 +2,7 @@
 
 from django.conf import settings
 
+from .bulksmsbd import BulkSMSBDProvider
 from .interface import BaseEmailProvider, BasePushProvider, BaseSMSProvider
 from .mock import MockEmailProvider, MockPushProvider, MockSMSProvider
 from .muthosms import MuthoSMSProvider
@@ -12,6 +13,8 @@ def get_sms_provider() -> BaseSMSProvider:
     """Return the configured SMS provider without exposing provider configuration."""
     backend = (getattr(settings, "SMS_BACKEND", "") or "").lower()
     provider_type = (getattr(settings, "SMS_PROVIDER_TYPE", "") or "").lower()
+    if backend == "bulksmsbd" or provider_type == "bulksmsbd":
+        return BulkSMSBDProvider()
     if backend == "muthosms" or provider_type == "muthosms":
         return MuthoSMSProvider()
     return MockSMSProvider()

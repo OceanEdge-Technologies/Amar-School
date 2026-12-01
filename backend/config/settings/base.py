@@ -310,6 +310,14 @@ AWS_QUERYSTRING_EXPIRE = 900  # 15 minutes presigned URL lifetime
 # ------------------------------------------------------------------------------
 SMS_BACKEND = env("SMS_BACKEND", default="console")
 MUTHOSMS_API_URL = env("MUTHOSMS_API_URL", default="")
+
+# BulkSMSBD (https://bulksmsbd.net/developers) — account-level approved sender ID.
+BULKSMSBD_API_KEY = env("BULKSMSBD_API_KEY", default="")
+BULKSMSBD_SENDER_ID = env("BULKSMSBD_SENDER_ID", default="")
+BULKSMSBD_API_URL = env("BULKSMSBD_API_URL", default="https://bulksmsbd.net/api/smsapi")
+BULKSMSBD_TYPE = env("BULKSMSBD_TYPE", default="text")
+BULKSMSBD_TIMEOUT = env.int("BULKSMSBD_TIMEOUT", default=10)
+
 SMS_PROVIDER_TYPE = env("SMS_PROVIDER_TYPE", default="mock")
 
 EMAIL_HOST = env("EMAIL_HOST", default="")
