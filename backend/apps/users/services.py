@@ -347,9 +347,8 @@ def create_otp_challenge(
 
     # 4. Dispatch SMS via provider-neutral notification contract (M4)
     sms_provider = get_sms_provider()
-    message_text = (
-        f"Amar School verification code: {code}. Valid for 5 minutes. Do not share this code."
-    )
+    brand_name = (institution.name if institution and institution.name else "Amar School").strip()
+    message_text = f"Your {brand_name} OTP is {code}"
 
     inst_id = institution.id if institution else None
     try:
