@@ -269,6 +269,7 @@ vi.mock('@/lib/api/attendance-service', () => ({
     getSummary: vi.fn().mockResolvedValue({ count: 0, from: null, to: null, results: [] }),
     createPeriod: vi.fn(),
     updatePeriod: vi.fn(),
+    deletePeriod: vi.fn(),
   },
 }));
 
@@ -1019,7 +1020,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
       expect(await screen.findByRole('table')).toBeInTheDocument();
       expect(screen.getByText('সোমবার')).toBeInTheDocument();
-      expect(screen.getAllByText('গণিত').length).toBeGreaterThan(0);
+      expect((await screen.findAllByText('গণিত')).length).toBeGreaterThan(0);
       expect(screen.getAllByText('মাওলানা রফিকুল ইসলাম').length).toBeGreaterThan(0);
 
       fireEvent.click(screen.getByRole('button', { name: /মঙ্গলবার · Period 1/ }));
@@ -1140,14 +1141,24 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
     it('creates missing periods from the empty-routine box', async () => {
       vi.mocked(timetableService.getAssignments).mockResolvedValue({ count: 0, results: [] });
-      vi.mocked(attendanceService.createPeriod).mockResolvedValue({
-        ...periodRow,
-        id: 'period-2',
-        name: 'Period 2',
-        period_number: 2,
-        start_time: '08:55:00',
-        end_time: '09:40:00',
-      });
+      vi.mocked(attendanceService.getPeriods).mockResolvedValueOnce([]);
+      vi.mocked(attendanceService.createPeriod)
+        .mockResolvedValueOnce({
+          ...periodRow,
+          id: 'period-1',
+          name: 'Period 1',
+          period_number: 1,
+          start_time: '08:00:00',
+          end_time: '08:45:00',
+        })
+        .mockResolvedValueOnce({
+          ...periodRow,
+          id: 'period-2',
+          name: 'Period 2',
+          period_number: 2,
+          start_time: '08:55:00',
+          end_time: '09:40:00',
+        });
 
       renderWithProviders(<TimetableWorkflow />);
 
@@ -1155,8 +1166,13 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       fireEvent.change(screen.getByLabelText('পিরিয়ড সংখ্যা'), { target: { value: '2' } });
       fireEvent.click(screen.getAllByRole('button', { name: 'রুটিন তৈরি করুন' }).at(-1)!);
 
-      await waitFor(() => expect(attendanceService.createPeriod).toHaveBeenCalledTimes(1));
-      expect(attendanceService.createPeriod).toHaveBeenCalledWith(
+      await waitFor(() => expect(attendanceService.createPeriod).toHaveBeenCalledTimes(2));
+      expect(attendanceService.createPeriod).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ name: 'Period 1', period_number: 1 }),
+      );
+      expect(attendanceService.createPeriod).toHaveBeenNthCalledWith(
+        2,
         expect.objectContaining({ name: 'Period 2', period_number: 2 }),
       );
     });
@@ -1199,6 +1215,117 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
           end_time: '08:45',
         }),
       );
+    });
+
+    it('edits a period from its clickable header', async () => {
+      mockGrid([assignmentRow]);
+      vi.mocked(attendanceService.getPeriods).mockResolvedValue([periodRow]);
+      vi.mocked(attendanceService.updatePeriod).mockResolvedValue({
+        ...periodRow,
+        name: 'সকালের অ্যাসেম্বলি',
+      });
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'পিরিয়ড সম্পাদনা: Period 1' }));
+      fireEvent.change(screen.getByLabelText(/^পিরিয়ডের নাম/), {
+        target: { value: 'সকালের অ্যাসেম্বলি' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'সংরক্ষণ' }));
+
+      await waitFor(() =>
+        expect(attendanceService.updatePeriod).toHaveBeenCalledWith('period-1', {
+          name: 'সকালের অ্যাসেম্বলি',
+          start_time: '08:00',
+          end_time: '08:45',
+          period_number: 1,
+          is_active: true,
+        }),
+      );
+      expect(await screen.findByText('পিরিয়ড আপডেট হয়েছে।')).toBeInTheDocument();
+    });
+
+    it('creates a single period from the Add period button', async () => {
+      mockGrid([assignmentRow]);
+      vi.mocked(attendanceService.createPeriod).mockResolvedValue({
+        ...periodRow,
+        id: 'period-2',
+        name: 'পিরিয়ড 2',
+        period_number: 2,
+        start_time: '08:55:00',
+        end_time: '09:40:00',
+      });
+      vi.mocked(attendanceService.getPeriods)
+        .mockResolvedValueOnce([periodRow])
+        .mockResolvedValueOnce([
+          periodRow,
+          {
+            ...periodRow,
+            id: 'period-2',
+            name: 'পিরিয়ড 2',
+            period_number: 2,
+            start_time: '08:55:00',
+            end_time: '09:40:00',
+          },
+        ]);
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'পিরিয়ড যোগ' }));
+      expect(screen.getByLabelText(/^পিরিয়ডের নাম/)).toHaveValue('পিরিয়ড 2');
+      fireEvent.click(screen.getByRole('button', { name: 'সংরক্ষণ' }));
+
+      await waitFor(() =>
+        expect(attendanceService.createPeriod).toHaveBeenCalledWith(
+          expect.objectContaining({ name: 'পিরিয়ড 2', period_number: 2, is_active: true }),
+        ),
+      );
+      expect(await screen.findByText('নতুন পিরিয়ড তৈরি হয়েছে।')).toBeInTheDocument();
+    });
+
+    it('blocks deleting a period that is used by timetable entries', async () => {
+      const { ApiError } = await import('@/lib/api/errors');
+      mockGrid([assignmentRow]);
+      vi.mocked(attendanceService.getPeriods).mockResolvedValue([periodRow]);
+      vi.mocked(attendanceService.deletePeriod).mockRejectedValueOnce(
+        new ApiError({
+          status: 400,
+          code: 'VALIDATION_ERROR',
+          message: 'Request failed with status 400',
+          details: {
+            period: ['This period is used in timetable entries. Deactivate it instead.'],
+          },
+        }),
+      );
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'পিরিয়ড সম্পাদনা: Period 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'মুছুন' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'মুছে ফেলুন' }));
+
+      await waitFor(() => expect(attendanceService.deletePeriod).toHaveBeenCalledWith('period-1'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/পিরিয়ড মুছে ফেলা যায়নি/);
+      expect(
+        await screen.findByText(/This period is used in timetable entries/),
+      ).toBeInTheDocument();
+    });
+
+    it('deletes an unused period after confirmation', async () => {
+      mockGrid([assignmentRow]);
+      vi.mocked(attendanceService.deletePeriod).mockResolvedValue(undefined);
+      vi.mocked(attendanceService.getPeriods)
+        .mockResolvedValueOnce([periodRow])
+        .mockResolvedValueOnce([]);
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'পিরিয়ড সম্পাদনা: Period 1' }));
+      fireEvent.click(screen.getByRole('button', { name: 'মুছুন' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'মুছে ফেলুন' }));
+
+      await waitFor(() => expect(attendanceService.deletePeriod).toHaveBeenCalledWith('period-1'));
+      expect(await screen.findByText('পিরিয়ড মুছে ফেলা হয়েছে।')).toBeInTheDocument();
     });
 
     it('hides management controls and shared period editing from students', async () => {

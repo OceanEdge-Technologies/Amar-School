@@ -64,6 +64,65 @@ class TestAttendancePeriods:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
+    def test_head_deletes_unused_period(self, head_client, period_second):
+        response = head_client.delete(f"/api/v1/attendance/periods/{period_second.id}/")
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        from apps.attendance.models import AttendancePeriod
+
+        assert not AttendancePeriod.all_objects.filter(id=period_second.id).exists()
+        assert AuditEvent.all_objects.filter(action_code="attendance.period.deleted").exists()
+
+    def test_teacher_cannot_delete_period(self, teacher_client, period_second):
+        response = teacher_client.delete(f"/api/v1/attendance/periods/{period_second.id}/")
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_delete_period_blocked_by_timetable_entry(
+        self,
+        head_client,
+        period_morning,
+        institution_school,
+        academic_year,
+        class_ten,
+        head_teacher,
+    ):
+        from apps.academic.models import Subject
+        from apps.institutions.context import tenant_context
+        from apps.timetables.models import TimetableAssignment, Weekday
+        from apps.users.models import InstitutionMembership
+
+        with tenant_context(institution_school.id):
+            subject = Subject.objects.create(institution=institution_school, name="Mathematics")
+            membership = InstitutionMembership.all_objects.get(
+                user=head_teacher, institution=institution_school
+            )
+            TimetableAssignment.objects.create(
+                institution=institution_school,
+                academic_year=academic_year,
+                academic_class=class_ten,
+                subject=subject,
+                teacher_membership=membership,
+                period=period_morning,
+                weekday=Weekday.MONDAY,
+            )
+
+        response = head_client.delete(f"/api/v1/attendance/periods/{period_morning.id}/")
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "timetable" in str(response.json()).lower()
+
+    def test_delete_period_blocked_by_attendance_record(
+        self, head_client, class_ten, period_morning, enrollment_one, enrollment_two
+    ):
+        response = head_client.post(
+            "/api/v1/attendance/bulk/",
+            data=_bulk_payload(class_ten, period_morning, [enrollment_one, enrollment_two]),
+            format="json",
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        delete_response = head_client.delete(f"/api/v1/attendance/periods/{period_morning.id}/")
+        assert delete_response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "attendance" in str(delete_response.json()).lower()
+
 
 @pytest.mark.django_db
 class TestBulkAttendance:

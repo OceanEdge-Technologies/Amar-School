@@ -61,6 +61,7 @@ export const attendanceService = {
   async updatePeriod(
     id: string,
     payload: {
+      name?: string;
       start_time?: string;
       end_time?: string;
       period_number?: number | null;
@@ -70,6 +71,11 @@ export const attendanceService = {
   ): Promise<AttendancePeriodRecord> {
     const path = resolveEndpointPath(API_ENDPOINTS.ATTENDANCE_PERIOD_DETAIL.path, { id });
     return apiClient.patch<AttendancePeriodRecord>(path, payload, options);
+  },
+
+  async deletePeriod(id: string, options?: RequestOptions): Promise<void> {
+    const path = resolveEndpointPath(API_ENDPOINTS.ATTENDANCE_PERIOD_DETAIL.path, { id });
+    await apiClient.delete<void>(path, options);
   },
 
   async getRecords(

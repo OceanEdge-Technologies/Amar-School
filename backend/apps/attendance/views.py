@@ -125,6 +125,7 @@ class AttendancePeriodDetailView(BaseAttendanceView):
     method_permissions = {
         "GET": PermissionKey.ATTENDANCE_VIEW,
         "PATCH": PermissionKey.ATTENDANCE_RECORD,
+        "DELETE": PermissionKey.ATTENDANCE_RECORD,
     }
 
     def _get_period(self, request, period_id) -> AttendancePeriod:
@@ -157,6 +158,23 @@ class AttendancePeriodDetailView(BaseAttendanceView):
                 exc.message_dict if hasattr(exc, "message_dict") else exc.messages
             ) from exc
         return Response(AttendancePeriodSerializer(period).data)
+
+    def delete(self, request, id, *args, **kwargs):
+        membership = self.get_membership(request)
+        period = self._get_period(request, id)
+        try:
+            AttendanceService.delete_period(
+                period,
+                actor_user=request.user,
+                actor_membership=membership,
+                request_id=get_current_request_id() or "",
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AttendanceRecordListView(BaseAttendanceView):
