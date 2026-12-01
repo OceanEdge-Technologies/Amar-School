@@ -1,7 +1,7 @@
 # VPS Deployment Runbook (OCE-89 / OCE-91)
 
 **Host:** `160.25.5.66` (`amarschool`), Ubuntu 24.04, 2 vCPU / 3.9 GB RAM / 50 GB disk.
-**Hostname:** `160-25-5-66.sslip.io` until a real domain is pointed at the host.
+**Hostname:** `amarschool.oceanedgetech.com` (`SITE_ADDRESS` in `deploy/.env`).
 **Status:** single-host, no HA. Daily backups; restore drill required before go-live.
 
 ## 1. What runs where
@@ -76,7 +76,7 @@ docker compose -f docker-compose.prod.yml exec backend python manage.py migrate
 docker compose -f docker-compose.prod.yml exec backend python manage.py check_production_environment
 docker compose -f docker-compose.prod.yml exec backend python manage.py seed_loadtest_data --code loadtest-school --students 50
 
-curl -s -o /dev/null -w '%{http_code}\n' https://160-25-5-66.sslip.io/health/ready
+curl -s -o /dev/null -w '%{http_code}\n' https://amarschool.oceanedgetech.com/health/ready
 ```
 
 ## 6. Backups and restore drills
@@ -103,7 +103,7 @@ docker compose -f docker-compose.prod.yml build
 docker compose -f docker-compose.prod.yml exec backend python manage.py migrate --plan
 docker compose -f docker-compose.prod.yml exec backend python manage.py migrate
 docker compose -f docker-compose.prod.yml up -d
-curl -fsS https://160-25-5-66.sslip.io/health/services
+curl -fsS https://amarschool.oceanedgetech.com/health/services
 ```
 
 Rollback: check out the previous commit, rebuild/`up -d`; restore the pre-deploy
@@ -199,3 +199,43 @@ pairwise rollbacks between TLS-era releases still need a rehearsal.
   in `console`/`mock` mode until a verified recipient exists.
 - The shipped `/` route redirects to `/dashboard` (the design-system galleries
   are no longer served); unauthenticated users are sent to `/login`.
+
+## 11. Domain cutover (`oceanedgetech.com` subdomain)
+
+The public site address is driven by `SITE_ADDRESS`, `PUBLIC_BASE_URL`,
+`APP_BASE_URL`, `DJANGO_ALLOWED_HOSTS`, and `DJANGO_CSRF_TRUSTED_ORIGINS`.
+
+1. Point the chosen subdomain at the VPS:
+   ```text
+   amarschool.oceanedgetech.com  A  160.25.5.66
+   ```
+   Use DNS-only (no Cloudflare proxy) until Caddy has issued the certificate.
+2. In `deploy/.env`:
+   ```text
+   SITE_ADDRESS=amarschool.oceanedgetech.com
+   DJANGO_ALLOWED_HOSTS=amarschool.oceanedgetech.com,160.25.5.66
+   DJANGO_CSRF_TRUSTED_ORIGINS=https://amarschool.oceanedgetech.com
+   PUBLIC_BASE_URL=https://amarschool.oceanedgetech.com
+   APP_BASE_URL=https://amarschool.oceanedgetech.com
+   ```
+3. Rebuild the frontend (its API URL is baked at build time) and restart:
+   ```bash
+   docker compose -f docker-compose.prod.yml build frontend backend
+   docker compose -f docker-compose.prod.yml up -d
+   ```
+4. Watch certificate issuance:
+   ```bash
+   docker compose -f docker-compose.prod.yml logs -f caddy
+   ```
+5. Update the systemd health probe:
+   ```bash
+   sed -i 's#BASE_URL=.*#BASE_URL=https://amarschool.oceanedgetech.com#' \
+     /etc/systemd/system/amar-school-health.service
+   systemctl daemon-reload && systemctl restart amar-school-health.timer
+   ```
+6. Remove the old `sslip.io` host from `Caddyfile`, `.env`, and the health
+   service after the new domain is verified. The old domain then stops being
+   served; no DNS deletion is possible because `sslip.io` is a wildcard service.
+7. To change to a different subdomain later, update `SITE_ADDRESS` and
+   `PUBLIC_BASE_URL` in `deploy/.env`, then rebuild/restart. No Caddyfile edit is
+   required.
