@@ -8,6 +8,7 @@ import { academicService } from '@/lib/api/academic-service';
 import { teacherService } from '@/lib/api/teacher-service';
 import { classSubjectService } from '@/lib/api/class-subject-service';
 import { timetableService } from '@/lib/api/timetable-service';
+import { attendanceService } from '@/lib/api/attendance-service';
 import { subscriptionService } from '@/lib/api/subscription-service';
 import {
   StudentsWorkflow,
@@ -267,6 +268,7 @@ vi.mock('@/lib/api/attendance-service', () => ({
     bulkRecord: vi.fn().mockResolvedValue({ created: 2, updated: 0, unchanged: 0, rejected: 0 }),
     getSummary: vi.fn().mockResolvedValue({ count: 0, from: null, to: null, results: [] }),
     createPeriod: vi.fn(),
+    updatePeriod: vi.fn(),
   },
 }));
 
@@ -964,6 +966,160 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getByText('রুটিন এন্ট্রি তৈরি')).toBeInTheDocument();
       expect(screen.getByLabelText('বার')).toHaveValue('6');
       expect(screen.getByLabelText('বিষয়')).toHaveValue('subject-1');
+    });
+
+    const assignmentRow = {
+      id: 'tt-1',
+      academic_year_id: 'year-1',
+      academic_year_name: '2026',
+      class_id: 'class-1',
+      class_name: '১০ম শ্রেণি (ক শাখা)',
+      subject_id: 'subject-1',
+      subject_name: 'গণিত',
+      teacher_membership_id: 1,
+      teacher_name: 'মাওলানা রফিকুল ইসলাম',
+      period: 'period-1',
+      period_name: 'Period 1',
+      period_number: 1,
+      start_time: '08:00:00',
+      end_time: '08:45:00',
+      weekday: 0,
+      effective_from: null,
+      effective_to: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    };
+
+    const periodRow = {
+      id: 'period-1',
+      name: 'Period 1',
+      period_number: 1,
+      start_time: '08:00:00',
+      end_time: '08:45:00',
+      is_active: true,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    };
+
+    it('renders a period-by-day grid and creates an entry from an empty cell', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValue({ count: 1, results: links });
+      vi.mocked(timetableService.getAssignments).mockResolvedValue({
+        count: 1,
+        results: [assignmentRow],
+      });
+      vi.mocked(timetableService.createAssignment).mockResolvedValue(assignmentRow);
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      expect(await screen.findByRole('table')).toBeInTheDocument();
+      expect(screen.getByText('সোমবার')).toBeInTheDocument();
+      expect(screen.getAllByText('গণিত').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('মাওলানা রফিকুল ইসলাম').length).toBeGreaterThan(0);
+
+      fireEvent.click(screen.getByRole('button', { name: /মঙ্গলবার · Period 1/ }));
+
+      const weekdaySelect = screen.getByLabelText('বার') as HTMLSelectElement;
+      expect(weekdaySelect.value).toBe('1');
+      expect(weekdaySelect.disabled).toBe(true);
+      expect((screen.getByLabelText('পিরিয়ড') as HTMLSelectElement).value).toBe('period-1');
+
+      fireEvent.click(screen.getByText('সংরক্ষণ করুন'));
+      await waitFor(() =>
+        expect(timetableService.createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({
+            academic_year_id: 'year-1',
+            class_id: 'class-1',
+            subject_id: 'subject-1',
+            teacher_membership_id: 1,
+            period_id: 'period-1',
+            weekday: 1,
+          }),
+        ),
+      );
+    });
+
+    it('creates missing periods from the empty-routine box', async () => {
+      vi.mocked(timetableService.getAssignments).mockResolvedValue({ count: 0, results: [] });
+      vi.mocked(attendanceService.createPeriod).mockResolvedValue({
+        ...periodRow,
+        id: 'period-2',
+        name: 'Period 2',
+        period_number: 2,
+        start_time: '08:55:00',
+        end_time: '09:40:00',
+      });
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByText('রুটিন তৈরি করুন'));
+      fireEvent.change(screen.getByLabelText('পিরিয়ড সংখ্যা'), { target: { value: '2' } });
+      fireEvent.click(screen.getAllByRole('button', { name: 'রুটিন তৈরি করুন' }).at(-1)!);
+
+      await waitFor(() => expect(attendanceService.createPeriod).toHaveBeenCalledTimes(1));
+      expect(attendanceService.createPeriod).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Period 2', period_number: 2 }),
+      );
+    });
+
+    it('loads teacher-wise assignments when the toggle is used', async () => {
+      vi.mocked(timetableService.getAssignments).mockResolvedValue({
+        count: 1,
+        results: [assignmentRow],
+      });
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'শিক্ষকভিত্তিক' }));
+      await waitFor(() =>
+        expect(timetableService.getAssignments).toHaveBeenCalledWith(
+          expect.objectContaining({ teacher_membership_id: expect.any(Number) }),
+        ),
+      );
+    });
+
+    it('saves edited period times to the shared period', async () => {
+      vi.mocked(timetableService.getAssignments).mockResolvedValue({
+        count: 1,
+        results: [assignmentRow],
+      });
+      vi.mocked(attendanceService.updatePeriod).mockResolvedValue({
+        ...periodRow,
+        start_time: '07:30:00',
+      });
+      vi.mocked(attendanceService.getPeriods).mockResolvedValue([
+        { ...periodRow, start_time: '07:30:00' },
+      ]);
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      const startInput = await screen.findByLabelText('Period 1 শুরু');
+      expect(startInput).not.toBeDisabled();
+      fireEvent.input(startInput, { target: { value: '07:30' } });
+      expect(startInput).toHaveValue('07:30');
+      expect(screen.getByRole('button', { name: 'সময় সংরক্ষণ' })).not.toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'সময় সংরক্ষণ' }));
+
+      await waitFor(() =>
+        expect(attendanceService.updatePeriod).toHaveBeenCalledWith('period-1', {
+          start_time: '07:30',
+          end_time: '08:45',
+        }),
+      );
+    });
+
+    it('hides management controls and shared period editing from students', async () => {
+      vi.mocked(timetableService.getAssignments).mockResolvedValue({
+        count: 1,
+        results: [assignmentRow],
+      });
+
+      renderWithProviders(<TimetableWorkflow />, { initialRole: 'STUDENT' });
+
+      expect(await screen.findByRole('table')).toBeInTheDocument();
+      expect(screen.queryByText('রুটিন এন্ট্রি যোগ করুন')).not.toBeInTheDocument();
+      expect(screen.queryByText('শ্রেণিভিত্তিক')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Period 1 শুরু')).toBeDisabled();
+      expect(screen.getByRole('button', { name: /মঙ্গলবার · Period 1/ })).toBeDisabled();
     });
   });
 

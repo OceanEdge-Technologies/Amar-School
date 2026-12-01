@@ -545,6 +545,14 @@ export const API_ENDPOINTS = {
     linearDependency: 'OCE-40',
     description: 'Institution-configurable attendance periods',
   },
+  ATTENDANCE_PERIOD_DETAIL: {
+    path: '/attendance/periods/:id/',
+    method: 'PATCH',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-40',
+    description: 'Update an attendance period start/end time',
+  },
   ATTENDANCE_SUMMARY: {
     path: '/attendance/summary/',
     method: 'GET',
