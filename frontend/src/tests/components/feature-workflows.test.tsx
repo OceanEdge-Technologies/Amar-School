@@ -1559,6 +1559,50 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
       expect(await screen.findByText(/উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে/)).toBeInTheDocument();
     });
+
+    it('preselects class, period and date supplied by a dashboard schedule link', async () => {
+      renderWithProviders(
+        <AttendanceWorkflow
+          initialClassId="class-1"
+          initialPeriodId="period-1"
+          initialDate="2026-11-20"
+        />,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('উপস্থিতির তারিখ')).toHaveValue('2026-11-20');
+        expect(screen.getByLabelText('শ্রেণি নির্বাচন')).toHaveValue('class-1');
+        expect(screen.getByLabelText('পিরিয়ড নির্বাচন')).toHaveValue('period-1');
+      });
+    });
+
+    it('shows saved attendance history for staff roles', async () => {
+      vi.mocked(attendanceService.getRecords).mockResolvedValue({
+        count: 1,
+        results: [
+          {
+            id: 'rec-1',
+            enrollment_id: 'enr-1',
+            student_id: 11,
+            student_name: 'আব্দুর রহমান',
+            class_id: 'class-1',
+            class_name: '১০ম শ্রেণি',
+            attendance_date: '2026-11-20',
+            period: 'period-1',
+            period_name: 'Period 1',
+            status: 'PRESENT',
+            recorded_at: '2026-11-20T08:00:00Z',
+            updated_at: '2026-11-20T08:00:00Z',
+            correction_reason: '',
+          },
+        ],
+      });
+
+      renderWithProviders(<AttendanceWorkflow />);
+
+      expect(await screen.findByText('সাম্প্রতিক উপস্থিতি ইতিহাস')).toBeInTheDocument();
+      expect(screen.getByText(/2026-11-20 · ১০ম শ্রেণি · Period 1/)).toBeInTheDocument();
+    });
   });
 
   describe('LeavesWorkflow', () => {

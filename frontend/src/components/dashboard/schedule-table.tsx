@@ -2,10 +2,11 @@
 
 import React from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
+import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { SchedulePeriodItem } from '@/types/dashboard';
 import { useI18n } from '@/lib/i18n/context';
-import { Clock } from 'lucide-react';
+import { Clock, ClipboardCheck } from 'lucide-react';
 
 export interface ScheduleTableProps {
   periods: SchedulePeriodItem[];
@@ -29,6 +30,7 @@ export function ScheduleTable({
   const descText = description ?? dict.dashboard.myScheduleDesc;
 
   const HeadingTag = headingLevel;
+  const hasAttendanceLinks = periods.some((item) => !!item.attendanceHref);
 
   const getStatusBadge = (status: SchedulePeriodItem['status']) => {
     switch (status) {
@@ -69,6 +71,11 @@ export function ScheduleTable({
                 <th scope="col" className="px-4 py-3">
                   {isBn ? 'অবস্থা' : 'Status'}
                 </th>
+                {hasAttendanceLinks && (
+                  <th scope="col" className="px-4 py-3">
+                    {isBn ? 'হাজিরা' : 'Attendance'}
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -94,6 +101,18 @@ export function ScheduleTable({
                       <div className="text-slate-400">{item.room}</div>
                     </td>
                     <td className="px-4 py-3">{getStatusBadge(item.status)}</td>
+                    {item.attendanceHref && (
+                      <td className="px-4 py-3">
+                        <Link
+                          href={item.attendanceHref}
+                          aria-label={`${isBn ? 'হাজিরা নিন' : 'Take attendance'}: ${targetStr} · ${periodStr}`}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-300 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                        >
+                          <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                          {isBn ? 'হাজিরা নিন' : 'Take attendance'}
+                        </Link>
+                      </td>
+                    )}
                   </tr>
                 );
               })}

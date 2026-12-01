@@ -73,6 +73,7 @@ export function TodayTimetableTable({
   }
 
   const now = new Date();
+  const today = now.toISOString().slice(0, 10);
   const periods: SchedulePeriodItem[] = assignments.map((assignment) => ({
     id: assignment.id,
     periodBn: assignment.period_name,
@@ -84,6 +85,7 @@ export function TodayTimetableTable({
     targetEn: `${assignment.class_name} • ${assignment.teacher_name}`,
     room: '',
     status: statusFor(assignment, now),
+    attendanceHref: `/attendance?class_id=${encodeURIComponent(assignment.class_id)}&period_id=${encodeURIComponent(assignment.period)}&date=${today}`,
   }));
 
   return (
