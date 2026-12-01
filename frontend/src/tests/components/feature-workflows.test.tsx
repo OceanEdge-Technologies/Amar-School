@@ -1001,12 +1001,18 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       updated_at: '2026-01-01T00:00:00Z',
     };
 
+    const mockGrid = (results: (typeof assignmentRow)[]) =>
+      vi
+        .mocked(timetableService.getAssignments)
+        .mockImplementation((params) =>
+          Promise.resolve(
+            params?.period_id ? { count: 0, results: [] } : { count: results.length, results },
+          ),
+        );
+
     it('renders a period-by-day grid and creates an entry from an empty cell', async () => {
       vi.mocked(classSubjectService.list).mockResolvedValue({ count: 1, results: links });
-      vi.mocked(timetableService.getAssignments).mockResolvedValue({
-        count: 1,
-        results: [assignmentRow],
-      });
+      mockGrid([assignmentRow]);
       vi.mocked(timetableService.createAssignment).mockResolvedValue(assignmentRow);
 
       renderWithProviders(<TimetableWorkflow />);
@@ -1038,6 +1044,100 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       );
     });
 
+    it('disables teachers already teaching another class in the same period', async () => {
+      const linksWithTwoTeachers = [
+        {
+          ...links[0],
+          teachers: [
+            ...links[0].teachers,
+            {
+              id: 'cst-extra',
+              teacher_membership_id: 2,
+              teacher_name: 'আহমেদ জিয়া',
+              teacher_phone: '+8801711100004',
+              role: 'TEACHER',
+              is_active: true,
+              deactivated_at: null,
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+        },
+      ];
+      vi.mocked(classSubjectService.list).mockResolvedValue({
+        count: 1,
+        results: linksWithTwoTeachers,
+      });
+      vi.mocked(timetableService.getAssignments).mockImplementation((params) =>
+        Promise.resolve(
+          params?.period_id
+            ? {
+                count: 1,
+                results: [
+                  {
+                    ...assignmentRow,
+                    id: 'tt-busy',
+                    class_id: 'class-2',
+                    class_name: '৯ম শ্রেণি',
+                    weekday: 1,
+                    period: 'period-1',
+                    teacher_membership_id: 1,
+                    teacher_name: 'মাওলানা রফিকুল ইসলাম',
+                  },
+                ],
+              }
+            : { count: 1, results: [assignmentRow] },
+        ),
+      );
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /মঙ্গলবার · Period 1/ }));
+
+      const teacherSelect = await waitFor(() => {
+        const select = screen.getByLabelText('শিক্ষক') as HTMLSelectElement;
+        expect(select.value).toBe('2');
+        return select;
+      });
+      expect(
+        within(teacherSelect)
+          .getByText(/মাওলানা রফিকুল ইসলাম —/)
+          .closest('option'),
+      ).toBeDisabled();
+      expect(within(teacherSelect).getByText('আহমেদ জিয়া').closest('option')).not.toBeDisabled();
+      expect((await screen.findAllByText(/অন্য ক্লাসে ব্যস্ত/)).length).toBeGreaterThan(0);
+    });
+
+    it('assigns a new teacher while creating a routine when the subject has none', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValue({
+        count: 1,
+        results: [{ ...links[0], teachers: [] }],
+      });
+      mockGrid([assignmentRow]);
+      vi.mocked(classSubjectService.assignTeacher).mockResolvedValue({
+        id: 'cst-new',
+        teacher_membership_id: 2,
+        teacher_name: 'আহমেদ জিয়া',
+        teacher_phone: '+8801711100004',
+        role: 'TEACHER',
+        is_active: true,
+        deactivated_at: null,
+        created_at: '2026-01-01T00:00:00Z',
+      });
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /মঙ্গলবার · Period 1/ }));
+      fireEvent.click(await screen.findByText('নতুন শিক্ষক যোগ করুন'));
+
+      fireEvent.change(screen.getByLabelText('নতুন শিক্ষক'), { target: { value: '2' } });
+      fireEvent.click(screen.getByRole('button', { name: 'যোগ করুন' }));
+
+      await waitFor(() =>
+        expect(classSubjectService.assignTeacher).toHaveBeenCalledWith('cs-1', 2),
+      );
+      expect(await screen.findByText(/শিক্ষক বিষয়ে যোগ করা হয়েছে/)).toBeInTheDocument();
+    });
+
     it('creates missing periods from the empty-routine box', async () => {
       vi.mocked(timetableService.getAssignments).mockResolvedValue({ count: 0, results: [] });
       vi.mocked(attendanceService.createPeriod).mockResolvedValue({
@@ -1062,10 +1162,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
     });
 
     it('loads teacher-wise assignments when the toggle is used', async () => {
-      vi.mocked(timetableService.getAssignments).mockResolvedValue({
-        count: 1,
-        results: [assignmentRow],
-      });
+      mockGrid([assignmentRow]);
 
       renderWithProviders(<TimetableWorkflow />);
 
@@ -1078,10 +1175,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
     });
 
     it('saves edited period times to the shared period', async () => {
-      vi.mocked(timetableService.getAssignments).mockResolvedValue({
-        count: 1,
-        results: [assignmentRow],
-      });
+      mockGrid([assignmentRow]);
       vi.mocked(attendanceService.updatePeriod).mockResolvedValue({
         ...periodRow,
         start_time: '07:30:00',

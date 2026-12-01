@@ -39,6 +39,7 @@ import {
   Loader2,
   Plus,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
 
 type ViewMode = 'class' | 'teacher';
@@ -105,6 +106,12 @@ export function TimetableWorkflow() {
   });
   const [cellError, setCellError] = useState<string | null>(null);
   const [isSavingCell, setIsSavingCell] = useState(false);
+  const [conflicts, setConflicts] = useState<TimetableAssignmentRecord[]>([]);
+  const [isCheckingConflicts, setIsCheckingConflicts] = useState(false);
+  const [isAssignTeacherOpen, setIsAssignTeacherOpen] = useState(false);
+  const [newTeacherId, setNewTeacherId] = useState('');
+  const [assignTeacherError, setAssignTeacherError] = useState<string | null>(null);
+  const [isAssigningTeacher, setIsAssigningTeacher] = useState(false);
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [periodCount, setPeriodCount] = useState('8');
   const [setupError, setSetupError] = useState<string | null>(null);
@@ -214,6 +221,52 @@ export function TimetableWorkflow() {
     void loadGrid();
   }, [workspaceReady, isLeadership, viewMode, selectedClassId, selectedTeacherId, loadGrid]);
 
+  const isDialogOpen = cellForm.periodId !== '';
+
+  useEffect(() => {
+    if (!isDialogOpen || !canManage) return;
+    let ignore = false;
+
+    async function checkConflicts() {
+      setIsCheckingConflicts(true);
+      try {
+        const response = await timetableService.getAssignments({
+          weekday: Number(cellForm.weekday),
+          period_id: cellForm.periodId,
+          limit: 100,
+        });
+        if (ignore) return;
+        const rows = response.results.filter(
+          (item) => item.weekday === Number(cellForm.weekday) && item.period === cellForm.periodId,
+        );
+        setConflicts(rows);
+        const busy = new Set(rows.map((item) => item.teacher_membership_id));
+        setCellForm((prev) => {
+          if (!busy.has(Number(prev.teacherMembershipId))) return prev;
+          const link = classSubjects.find(
+            (item) => item.class_id === prev.classId && item.subject_id === prev.subjectId,
+          );
+          const available = (link?.teachers ?? []).find(
+            (teacher) => teacher.is_active && !busy.has(teacher.teacher_membership_id),
+          );
+          return {
+            ...prev,
+            teacherMembershipId: available ? String(available.teacher_membership_id) : '',
+          };
+        });
+      } catch {
+        if (!ignore) setConflicts([]);
+      } finally {
+        if (!ignore) setIsCheckingConflicts(false);
+      }
+    }
+
+    void checkConflicts();
+    return () => {
+      ignore = true;
+    };
+  }, [isDialogOpen, canManage, cellForm.weekday, cellForm.periodId, classSubjects]);
+
   const visiblePeriods = periods.slice(0, gridPeriodCount);
   const assignedPeriodIds = new Set(assignments.map((item) => item.period));
   const assignmentAt = (weekday: number, periodId: string) =>
@@ -225,6 +278,62 @@ export function TimetableWorkflow() {
   const teachersForLink = (classId: string, subjectId: string) => {
     const link = linksForClass(classId).find((item) => item.subject_id === subjectId);
     return (link?.teachers ?? []).filter((teacher) => teacher.is_active);
+  };
+
+  const busyTeacherIds = new Set(
+    conflicts
+      .filter(
+        (item) => item.weekday === Number(cellForm.weekday) && item.period === cellForm.periodId,
+      )
+      .map((item) => item.teacher_membership_id),
+  );
+  const eligibleTeachers = teachersForLink(cellForm.classId, cellForm.subjectId).filter(
+    (teacher) => !busyTeacherIds.has(teacher.teacher_membership_id),
+  );
+  const selectedLink = linksForClass(cellForm.classId).find(
+    (link) => link.subject_id === cellForm.subjectId,
+  );
+  const assignableTeachers = teachers.filter(
+    (teacher) =>
+      !!(teacher.role === 'TEACHER' || teacher.role === 'HEAD_TEACHER') &&
+      !(selectedLink?.teachers ?? []).some(
+        (item) => item.is_active && item.teacher_membership_id === teacher.membership_id,
+      ),
+  );
+
+  const openAssignTeacher = () => {
+    setNewTeacherId(assignableTeachers[0] ? String(assignableTeachers[0].membership_id) : '');
+    setAssignTeacherError(null);
+    setIsAssignTeacherOpen(true);
+  };
+
+  const handleAssignTeacher = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedLink) {
+      setAssignTeacherError(isBn ? 'বিষয় নির্বাচন করুন।' : 'Select a subject first.');
+      return;
+    }
+    if (!newTeacherId) {
+      setAssignTeacherError(isBn ? 'শিক্ষক নির্বাচন করুন।' : 'Select a teacher.');
+      return;
+    }
+    setIsAssigningTeacher(true);
+    setAssignTeacherError(null);
+    try {
+      await classSubjectService.assignTeacher(selectedLink.id, Number(newTeacherId));
+      const refreshed = await classSubjectService.list({ is_active: true, limit: 100 });
+      setClassSubjects(refreshed.results);
+      setCellForm((prev) => ({ ...prev, teacherMembershipId: newTeacherId }));
+      setIsAssignTeacherOpen(false);
+      showSuccess(isBn ? 'শিক্ষক বিষয়ে যোগ করা হয়েছে।' : 'Teacher assigned to the subject.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Unknown error');
+      setAssignTeacherError(
+        isBn ? `শিক্ষক যোগ করা যায়নি: ${message}` : `Could not assign the teacher: ${message}`,
+      );
+    } finally {
+      setIsAssigningTeacher(false);
+    }
   };
 
   const timeValue = (period: AttendancePeriodRecord) =>
@@ -409,6 +518,14 @@ export function TimetableWorkflow() {
         isBn
           ? 'এই শ্রেণি-বিষয়ে শিক্ষক যুক্ত করা নেই। Subjects পেজ থেকে শিক্ষক যোগ করুন।'
           : 'No teacher is assigned to this class subject. Add one from the Subjects page.',
+      );
+      return;
+    }
+    if (busyTeacherIds.has(Number(cellForm.teacherMembershipId))) {
+      setCellError(
+        isBn
+          ? 'এই শিক্ষক ওই পিরিয়ডে অন্য ক্লাসে ব্যস্ত। অন্য শিক্ষক নির্বাচন করুন।'
+          : 'This teacher is busy in another class during this period. Select another teacher.',
       );
       return;
     }
@@ -906,20 +1023,48 @@ export function TimetableWorkflow() {
                 onChange={(event) =>
                   setCellForm((prev) => ({ ...prev, teacherMembershipId: event.target.value }))
                 }
-                options={teachersForLink(cellForm.classId, cellForm.subjectId).map((teacher) => ({
-                  value: String(teacher.teacher_membership_id),
-                  label: teacher.teacher_name,
-                }))}
+                options={teachersForLink(cellForm.classId, cellForm.subjectId).map((teacher) => {
+                  const isBusy = busyTeacherIds.has(teacher.teacher_membership_id);
+                  return {
+                    value: String(teacher.teacher_membership_id),
+                    label: isBusy
+                      ? `${teacher.teacher_name} — ${
+                          isBn ? 'এই পিরিয়ডে অন্য ক্লাসে ব্যস্ত' : 'Busy in another class this period'
+                        }`
+                      : teacher.teacher_name,
+                    disabled: isBusy,
+                  };
+                })}
                 placeholder={
-                  teachersForLink(cellForm.classId, cellForm.subjectId).length === 0
+                  eligibleTeachers.length === 0
                     ? isBn
-                      ? 'এই বিষয়ে শিক্ষক নেই'
-                      : 'No teacher assigned to this subject'
+                      ? 'এই পিরিয়ডে কোনো শিক্ষক পাওয়া যায়নি'
+                      : 'No teacher available in this period'
                     : isBn
                       ? 'শিক্ষক নির্বাচন করুন'
                       : 'Select a teacher'
                 }
               />
+              {!isCheckingConflicts && selectedLink && eligibleTeachers.length === 0 && (
+                <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-2 dark:border-amber-900/60 dark:bg-amber-950/30">
+                  <p className="mb-2 text-[11px] text-amber-800 dark:text-amber-200">
+                    {isBn
+                      ? 'এই বিষয়ে কোনো শিক্ষক নেই বা সব শিক্ষক ব্যস্ত। এখনই একজন শিক্ষক যোগ করুন।'
+                      : 'No teacher is assigned to this subject, or all are busy. Assign one now.'}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={openAssignTeacher}
+                    disabled={assignableTeachers.length === 0}
+                    className="gap-1"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {isBn ? 'নতুন শিক্ষক যোগ করুন' : 'Assign a new teacher'}
+                  </Button>
+                </div>
+              )}
               <Select
                 aria-label={isBn ? 'পিরিয়ড' : 'Period'}
                 value={cellForm.periodId}
@@ -961,6 +1106,18 @@ export function TimetableWorkflow() {
                 }
               />
             </div>
+            {isCheckingConflicts && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {isBn ? 'শিক্ষকের ব্যস্ততা যাচাই করা হচ্ছে...' : 'Checking teacher availability...'}
+              </p>
+            )}
+            {!isCheckingConflicts && busyTeacherIds.size > 0 && (
+              <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                {isBn
+                  ? `${busyTeacherIds.size} জন শিক্ষক এই পিরিয়ডে অন্য ক্লাসে ব্যস্ত—তাদের নির্বাচন করা যাবে না।`
+                  : `${busyTeacherIds.size} teacher(s) are busy in another class this period and cannot be selected.`}
+              </p>
+            )}
             {cellError && (
               <div
                 role="alert"
@@ -986,6 +1143,64 @@ export function TimetableWorkflow() {
                   : isBn
                     ? 'সংরক্ষণ করুন'
                     : 'Save entry'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isAssignTeacherOpen} onOpenChange={setIsAssignTeacherOpen}>
+        <DialogContent onClose={() => setIsAssignTeacherOpen(false)}>
+          <DialogHeader>
+            <DialogTitle>
+              {isBn ? 'এই বিষয়ে শিক্ষক যোগ করুন' : 'Assign teacher to this subject'}
+            </DialogTitle>
+            <DialogDescription>
+              {isBn
+                ? 'নির্বাচিত শিক্ষক এই শ্রেণির বিষয়ে যোগ হবে এবং পরে রুটিনে ব্যবহার করা যাবে।'
+                : 'The selected teacher will be added to this class subject and can then be scheduled.'}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAssignTeacher} className="space-y-3">
+            <Select
+              id="new-subject-teacher"
+              aria-label={isBn ? 'নতুন শিক্ষক' : 'New teacher'}
+              value={newTeacherId}
+              onChange={(event) => setNewTeacherId(event.target.value)}
+              options={assignableTeachers.map((teacher) => ({
+                value: String(teacher.membership_id),
+                label: isBn
+                  ? teacher.name_bn || teacher.name_en || teacher.phone_number
+                  : teacher.name_en || teacher.name_bn || teacher.phone_number,
+              }))}
+              placeholder={
+                assignableTeachers.length === 0
+                  ? isBn
+                    ? 'যোগ করার মতো শিক্ষক নেই'
+                    : 'No assignable teachers left'
+                  : isBn
+                    ? 'শিক্ষক নির্বাচন করুন'
+                    : 'Select a teacher'
+              }
+              disabled={isAssigningTeacher}
+            />
+            {assignTeacherError && (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {assignTeacherError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={() => setIsAssignTeacherOpen(false)}>
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
+              <Button type="submit" variant="primary" disabled={isAssigningTeacher}>
+                {isAssigningTeacher
+                  ? isBn
+                    ? 'যোগ হচ্ছে...'
+                    : 'Assigning...'
+                  : isBn
+                    ? 'যোগ করুন'
+                    : 'Assign'}
               </Button>
             </div>
           </form>
