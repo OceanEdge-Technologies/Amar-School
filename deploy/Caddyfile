@@ -2,9 +2,10 @@
 	admin off
 }
 
-# Staging hostname for the VPS. Replace with the real domain when DNS is ready;
+# Public site address. Set SITE_ADDRESS in deploy/.env, for example:
+#   SITE_ADDRESS=amarschool.xyz
 # Caddy obtains and renews the certificate automatically over HTTP-01.
-160-25-5-66.sslip.io {
+{$SITE_ADDRESS} {
 	encode zstd gzip
 
 	# Django static (admin, DRF) served straight from the shared volume
