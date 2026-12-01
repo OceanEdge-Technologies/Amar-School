@@ -839,7 +839,6 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
     });
   });
 
-
   describe('TimetableWorkflow (D78 cascade)', () => {
     const links = [
       {
@@ -959,8 +958,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
       expect((await screen.findAllByText(/রুটিন সংরক্ষণ ব্যর্থ/)).length).toBeGreaterThan(0);
       expect(
-        (await screen.findAllByText(/Teacher মাওলানা রফিকুল ইসলাম already teaches ৯ম শ্রেণি/))
-          .length,
+        (await screen.findAllByText(/Teacher মাওলানা রফিকুল ইসলাম already teaches ৯ম শ্রেণি/)).length,
       ).toBeGreaterThan(0);
       expect(screen.queryByText(/Request failed with status 400/)).not.toBeInTheDocument();
       expect(screen.getByText('রুটিন এন্ট্রি তৈরি')).toBeInTheDocument();
@@ -1146,9 +1144,73 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
       expect(await screen.findByText('রুটিন এন্ট্রি আগে সমাধান করুন')).toBeInTheDocument();
       expect(screen.getByText(/Sunday · Period 1/)).toBeInTheDocument();
-      expect(
-        screen.getByText(/কোনো এন্ট্রি স্বয়ংক্রিয়ভাবে মুছে ফেলা হয়নি/),
-      ).toBeInTheDocument();
+      expect(screen.getByText(/কোনো এন্ট্রি স্বয়ংক্রিয়ভাবে মুছে ফেলা হয়নি/)).toBeInTheDocument();
+    });
+
+    it('assigns multiple selected teachers to the same class subject', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValue({ count: 1, results: [linkRow] });
+      vi.mocked(teacherService.getTeachers).mockResolvedValueOnce({
+        count: 3,
+        results: [
+          {
+            membership_id: 1,
+            profile_id: 'teacher-profile-1',
+            user_id: 11,
+            name_bn: 'মাওলানা রফিকুল ইসলাম',
+            name_en: 'Maulana Rafiqul Islam',
+            phone_number: '+8801711100001',
+            role: 'HEAD_TEACHER',
+            designation: 'Assistant Head Teacher',
+            employee_code: 'EMP-000',
+            status: 'ACTIVE',
+            joined_at: '2018-01-01T00:00:00Z',
+            subjects: [],
+          },
+          {
+            membership_id: 2,
+            profile_id: 'teacher-profile-2',
+            user_id: 12,
+            name_bn: 'আহমেদ জিয়া',
+            name_en: 'Ahmed Zia',
+            phone_number: '+8801711100004',
+            role: 'TEACHER',
+            designation: 'Assistant Teacher (Physics)',
+            employee_code: 'EMP-003',
+            status: 'ACTIVE',
+            joined_at: '2020-02-01T00:00:00Z',
+            subjects: [],
+          },
+          {
+            membership_id: 4,
+            profile_id: 'teacher-profile-4',
+            user_id: 14,
+            name_bn: 'তাহমিনা আক্তার',
+            name_en: 'Tahmina Akter',
+            phone_number: '+8801711100007',
+            role: 'TEACHER',
+            designation: 'Assistant Teacher (Chemistry)',
+            employee_code: 'EMP-005',
+            status: 'ACTIVE',
+            joined_at: '2021-03-01T00:00:00Z',
+            subjects: [],
+          },
+        ],
+      });
+      vi.mocked(classSubjectService.assignTeacher).mockResolvedValue(linkRow.teachers[0]);
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      fireEvent.click(await screen.findByText('শিক্ষক যোগ করুন'));
+
+      fireEvent.click(await screen.findByRole('checkbox', { name: /আহমেদ জিয়া/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /তাহমিনা আক্তার/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'যুক্ত করুন (2)' }));
+
+      await waitFor(() => {
+        expect(classSubjectService.assignTeacher).toHaveBeenCalledWith('cs-1', 2);
+        expect(classSubjectService.assignTeacher).toHaveBeenCalledWith('cs-1', 4);
+      });
+      expect(await screen.findByText('2 জন শিক্ষক যুক্ত হয়েছে।')).toBeInTheDocument();
     });
 
     it('hides management controls from teachers', async () => {
