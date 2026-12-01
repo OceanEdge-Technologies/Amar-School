@@ -6,7 +6,7 @@ Test in the browser only; no API calls are needed.
 > **Self-serve onboarding is now live:** a new user can create a school/coaching center
 > from `/register` and become its Head Teacher/Director immediately; teachers, staff and
 > students send join requests. See [`SELF_SERVE_ONBOARDING.md`](SELF_SERVE_ONBOARDING.md).
-> The staging app is <https://160-25-5-66.sslip.io>; the localhost URLs below are for the
+> The staging app is <https://amarschool.oceanedgetech.com>; the localhost URLs below are for the
 > local demo stack.
 
 ---
