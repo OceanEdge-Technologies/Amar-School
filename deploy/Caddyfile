@@ -3,7 +3,7 @@
 }
 
 # Public site address. Set SITE_ADDRESS in deploy/.env, for example:
-#   SITE_ADDRESS=amarschool.oceanedgetech.com
+#   SITE_ADDRESS=amarschool.xyz
 # Caddy obtains and renews the certificate automatically over HTTP-01.
 {$SITE_ADDRESS} {
 	encode zstd gzip
