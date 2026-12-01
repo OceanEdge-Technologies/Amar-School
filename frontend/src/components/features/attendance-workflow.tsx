@@ -5,7 +5,12 @@ import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { attendanceService } from '@/lib/api/attendance-service';
 import { academicService } from '@/lib/api/academic-service';
-import { AcademicClassRecord, AttendancePeriodRecord, EnrollmentRecord } from '@/lib/api/types';
+import {
+  AcademicClassRecord,
+  AttendancePeriodRecord,
+  AttendanceRecordItem,
+  EnrollmentRecord,
+} from '@/lib/api/types';
 import { formatNumber } from '@/lib/i18n/formatters';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -30,6 +35,7 @@ import {
   AlertCircle,
   Loader2,
   Settings2,
+  RefreshCw,
 } from 'lucide-react';
 
 type RosterStatus = 'PRESENT' | 'ABSENT' | 'APPROVED_LEAVE';
@@ -55,7 +61,17 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function AttendanceWorkflow() {
+export interface AttendanceWorkflowProps {
+  initialClassId?: string;
+  initialPeriodId?: string;
+  initialDate?: string;
+}
+
+export function AttendanceWorkflow({
+  initialClassId,
+  initialPeriodId,
+  initialDate,
+}: AttendanceWorkflowProps) {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
   const { currentRole } = useSession();
@@ -64,11 +80,11 @@ export function AttendanceWorkflow() {
   const canRecord = RECORD_ROLES.includes(currentRole);
   const canManagePeriods = PERIOD_MANAGE_ROLES.includes(currentRole);
 
-  const [date, setDate] = useState('');
+  const [date, setDate] = useState(initialDate ?? '');
   const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
   const [periods, setPeriods] = useState<AttendancePeriodRecord[]>([]);
-  const [selectedClass, setSelectedClass] = useState('');
-  const [selectedPeriod, setSelectedPeriod] = useState('');
+  const [selectedClass, setSelectedClass] = useState(initialClassId ?? '');
+  const [selectedPeriod, setSelectedPeriod] = useState(initialPeriodId ?? '');
   const [roster, setRoster] = useState<RosterRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -91,6 +107,8 @@ export function AttendanceWorkflow() {
     endTime: '08:45',
   });
   const [isSavingPeriod, setIsSavingPeriod] = useState(false);
+  const [history, setHistory] = useState<AttendanceRecordItem[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
 
   const showFeedback = useCallback((success: string | null, error: string | null) => {
     setToastMessage(success);
@@ -107,7 +125,7 @@ export function AttendanceWorkflow() {
   // server prerendering and the browser cannot disagree on "today".
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDate(todayIso());
+    setDate((prev) => prev || todayIso());
   }, []);
 
   useEffect(() => {
@@ -120,11 +138,19 @@ export function AttendanceWorkflow() {
       if (ignore) return;
       if (classesResult.status === 'fulfilled') {
         setClasses(classesResult.value);
-        if (classesResult.value[0]) setSelectedClass((prev) => prev || classesResult.value[0].id);
+        setSelectedClass((prev) =>
+          classesResult.value.some((item) => item.id === prev)
+            ? prev
+            : (classesResult.value[0]?.id ?? ''),
+        );
       }
       if (periodsResult.status === 'fulfilled') {
         setPeriods(periodsResult.value);
-        if (periodsResult.value[0]) setSelectedPeriod((prev) => prev || periodsResult.value[0].id);
+        setSelectedPeriod((prev) =>
+          periodsResult.value.some((item) => item.id === prev)
+            ? prev
+            : (periodsResult.value[0]?.id ?? ''),
+        );
       }
       setIsLoading(false);
     }
@@ -185,6 +211,24 @@ export function AttendanceWorkflow() {
     void loadRoster();
   }, [loadRoster]);
 
+  const loadHistory = useCallback(async () => {
+    if (isStudent) return;
+    setIsLoadingHistory(true);
+    try {
+      const response = await attendanceService.getRecords({ limit: 100 });
+      setHistory(response.results);
+    } catch {
+      setHistory([]);
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, [isStudent]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadHistory();
+  }, [loadHistory]);
+
   // Student read-only history and summary.
   useEffect(() => {
     if (!isStudent) return;
@@ -201,7 +245,7 @@ export function AttendanceWorkflow() {
           recordsResult.value.results.map((record) => ({
             enrollmentId: record.enrollment_id,
             studentName: record.student_name,
-            rollNumber: record.period_name,
+            rollNumber: `${record.attendance_date} · ${record.period_name}`,
             recordId: record.id,
             status: record.status,
           })),
@@ -258,6 +302,7 @@ export function AttendanceWorkflow() {
         correction_reason: correctionReason,
       });
       await loadRoster();
+      await loadHistory();
       showFeedback(
         isBn
           ? `উপস্থিতি সফলভাবে সংরক্ষণ ও জমা হয়েছে! নতুন: ${result.created}, সংশোধিত: ${result.updated}, অপরিবর্তিত: ${result.unchanged}`
@@ -559,6 +604,58 @@ export function AttendanceWorkflow() {
                 )}
               </Button>
             </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <CardTitle>{isBn ? 'সাম্প্রতিক উপস্থিতি ইতিহাস' : 'Recent Attendance History'}</CardTitle>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1.5 text-xs"
+            onClick={() => void loadHistory()}
+            disabled={isLoadingHistory}
+            aria-label={isBn ? 'ইতিহাস রিফ্রেশ করুন' : 'Refresh history'}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoadingHistory ? 'animate-spin' : ''}`} />
+            {isBn ? 'রিফ্রেশ' : 'Refresh'}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {isLoadingHistory ? (
+            <LoadingRow label={isBn ? 'ইতিহাস লোড হচ্ছে...' : 'Loading history...'} />
+          ) : history.length === 0 ? (
+            <EmptyState
+              title={isBn ? 'কোনো ইতিহাস নেই' : 'No history yet'}
+              description={
+                isBn
+                  ? 'এখনো কোনো উপস্থিতি রেকর্ড সংরক্ষিত হয়নি।'
+                  : 'No attendance records have been saved yet.'
+              }
+              icon={<Calendar className="h-6 w-6" />}
+            />
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {history.slice(0, 30).map((record) => (
+                <li
+                  key={record.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                >
+                  <span className="font-medium text-slate-800 dark:text-slate-200">
+                    {record.attendance_date} · {record.class_name} · {record.period_name}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {record.student_name}
+                    </span>
+                    <StatusBadge status={record.status as RosterStatus} isBn={isBn} />
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </CardContent>
       </Card>

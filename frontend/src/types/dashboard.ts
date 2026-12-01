@@ -56,6 +56,7 @@ export interface SchedulePeriodItem {
   targetEn: string;
   room: string;
   status: 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED';
+  attendanceHref?: string;
 }
 
 export interface PendingApprovalItem {

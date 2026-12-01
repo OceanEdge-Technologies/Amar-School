@@ -90,7 +90,7 @@ export function SubjectsWorkflow() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [teacherTarget, setTeacherTarget] = useState<ClassSubjectRecord | null>(null);
-  const [teacherSelection, setTeacherSelection] = useState('');
+  const [teacherSelection, setTeacherSelection] = useState<string[]>([]);
   const [teacherError, setTeacherError] = useState<string | null>(null);
 
   const [blocked, setBlocked] = useState<BlockedState>(null);
@@ -237,9 +237,7 @@ export function SubjectsWorkflow() {
       );
       setIsCreateOpen(false);
       await loadData();
-      showSuccess(
-        isBn ? 'শ্রেণির সাথে বিষয়টি সংযুক্ত হয়েছে।' : 'Subject linked to the class.',
-      );
+      showSuccess(isBn ? 'শ্রেণির সাথে বিষয়টি সংযুক্ত হয়েছে।' : 'Subject linked to the class.');
     } catch (err) {
       setCreateError(
         isBn
@@ -299,29 +297,57 @@ export function SubjectsWorkflow() {
       return;
     }
     setTeacherTarget(link);
-    setTeacherSelection('');
+    setTeacherSelection([]);
     setTeacherError(null);
   };
 
   const handleAssignTeacher = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!teacherTarget) return;
-    if (!teacherSelection) {
-      setTeacherError(isBn ? 'শিক্ষক নির্বাচন করুন।' : 'Select a teacher.');
+    if (teacherSelection.length === 0) {
+      setTeacherError(isBn ? 'কমপক্ষে একজন শিক্ষক নির্বাচন করুন।' : 'Select at least one teacher.');
       return;
     }
     setBusyId(teacherTarget.id);
     setTeacherError(null);
     try {
-      await classSubjectService.assignTeacher(teacherTarget.id, Number(teacherSelection));
-      setTeacherTarget(null);
+      const failedIds: string[] = [];
+      for (const membershipId of teacherSelection) {
+        try {
+          await classSubjectService.assignTeacher(teacherTarget.id, Number(membershipId));
+        } catch {
+          failedIds.push(membershipId);
+        }
+      }
       await loadData();
-      showSuccess(isBn ? 'শিক্ষক যুক্ত হয়েছে।' : 'Teacher assigned.');
+      if (failedIds.length === 0) {
+        const count = teacherSelection.length;
+        setTeacherTarget(null);
+        showSuccess(
+          isBn
+            ? `${count} জন শিক্ষক যুক্ত হয়েছে।`
+            : `${count} ${count === 1 ? 'teacher' : 'teachers'} assigned.`,
+        );
+      } else {
+        const failedNames = failedIds.map((membershipId) => {
+          const teacher = availableTeachers.find(
+            (item) => String(item.membership_id) === membershipId,
+          );
+          return teacher ? teacherName(teacher) : `#${membershipId}`;
+        });
+        const assignedCount = teacherSelection.length - failedIds.length;
+        setTeacherSelection(failedIds);
+        setTeacherError(
+          isBn
+            ? `${assignedCount} জন যুক্ত হয়েছে। ব্যর্থ: ${failedNames.join(', ')}`
+            : `${assignedCount} assigned. Failed: ${failedNames.join(', ')}`,
+        );
+      }
     } catch (err) {
       setTeacherError(
         isBn
           ? `শিক্ষক যুক্ত করা যায়নি: ${getApiErrorMessage(err, 'bn', 'অজানা ত্রুটি')}`
-          : `Could not assign the teacher: ${getApiErrorMessage(err, 'en', 'Unknown error')}`,
+          : `Could not assign the teachers: ${getApiErrorMessage(err, 'en', 'Unknown error')}`,
       );
     } finally {
       setBusyId(null);
@@ -351,13 +377,14 @@ export function SubjectsWorkflow() {
     }
   };
 
-  const availableTeachers = useMemo(() => {
-    if (!teacherTarget) return [];
-    const assigned = new Set(
-      teacherTarget.teachers.filter((teacher) => teacher.is_active).map((t) => t.teacher_membership_id),
-    );
-    return teachers.filter((teacher) => !assigned.has(teacher.membership_id));
-  }, [teacherTarget, teachers]);
+  const availableTeachers = teacherTarget
+    ? teachers.filter(
+        (teacher) =>
+          !teacherTarget.teachers.some(
+            (item) => item.is_active && item.teacher_membership_id === teacher.membership_id,
+          ),
+      )
+    : [];
 
   return (
     <div className="space-y-6">
@@ -541,10 +568,7 @@ export function SubjectsWorkflow() {
                                   className="text-emerald-700 hover:text-rose-600 dark:text-emerald-300"
                                   disabled={busyId === link.id}
                                   onClick={() =>
-                                    void handleUnassignTeacher(
-                                      link,
-                                      teacher.teacher_membership_id,
-                                    )
+                                    void handleUnassignTeacher(link, teacher.teacher_membership_id)
                                   }
                                 >
                                   <X className="h-3 w-3" />
@@ -718,34 +742,78 @@ export function SubjectsWorkflow() {
       >
         <DialogContent onClose={() => setTeacherTarget(null)}>
           <DialogHeader>
-            <DialogTitle>{isBn ? 'শিক্ষক যোগ করুন' : 'Assign a teacher'}</DialogTitle>
+            <DialogTitle>{isBn ? 'শিক্ষক যোগ করুন' : 'Assign teachers'}</DialogTitle>
             <DialogDescription>
-              {teacherTarget
-                ? `${teacherTarget.class_name} · ${teacherTarget.subject_name}`
-                : ''}
+              {teacherTarget ? `${teacherTarget.class_name} · ${teacherTarget.subject_name}` : ''}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAssignTeacher} className="space-y-3">
-            <Select
-              id="class-subject-teacher"
-              label={isBn ? 'শিক্ষক *' : 'Teacher *'}
-              value={teacherSelection}
-              onChange={(event) => setTeacherSelection(event.target.value)}
-              options={availableTeachers.map((teacher) => ({
-                value: String(teacher.membership_id),
-                label: teacherName(teacher),
-              }))}
-              placeholder={
-                availableTeachers.length === 0
-                  ? isBn
-                    ? 'সব শিক্ষক ইতিমধ্যে যুক্ত'
-                    : 'All teachers are already assigned'
-                  : isBn
-                    ? 'শিক্ষক নির্বাচন করুন'
-                    : 'Select a teacher'
-              }
-              required
-            />
+            <div>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {isBn ? 'শিক্ষক নির্বাচন করুন' : 'Select teachers'}
+                </span>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
+                    disabled={busyId !== null || availableTeachers.length === 0}
+                    onClick={() =>
+                      setTeacherSelection(
+                        availableTeachers.map((teacher) => String(teacher.membership_id)),
+                      )
+                    }
+                  >
+                    {isBn ? 'সব নির্বাচন' : 'Select all'}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-slate-500 hover:underline disabled:opacity-50 dark:text-slate-400"
+                    disabled={busyId !== null || teacherSelection.length === 0}
+                    onClick={() => setTeacherSelection([])}
+                  >
+                    {isBn ? 'বাছাই বাতিল' : 'Clear'}
+                  </button>
+                </div>
+              </div>
+              <div
+                role="group"
+                aria-label={isBn ? 'শিক্ষক নির্বাচন' : 'Teacher selection'}
+                className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700"
+              >
+                {availableTeachers.length === 0 ? (
+                  <p className="px-1 py-2 text-xs text-slate-500 dark:text-slate-400">
+                    {isBn ? 'সব শিক্ষক ইতিমধ্যে যুক্ত' : 'All teachers are already assigned'}
+                  </p>
+                ) : (
+                  availableTeachers.map((teacher) => {
+                    const value = String(teacher.membership_id);
+                    return (
+                      <Checkbox
+                        key={value}
+                        id={`assign-teacher-${value}`}
+                        label={teacherName(teacher)}
+                        description={teacher.phone_number}
+                        checked={teacherSelection.includes(value)}
+                        disabled={busyId !== null}
+                        onChange={(event) =>
+                          setTeacherSelection((prev) =>
+                            event.target.checked
+                              ? [...prev, value]
+                              : prev.filter((item) => item !== value),
+                          )
+                        }
+                      />
+                    );
+                  })
+                )}
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                {isBn
+                  ? `${teacherSelection.length} জন নির্বাচিত`
+                  : `${teacherSelection.length} selected`}
+              </p>
+            </div>
             {teacherError && (
               <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
                 {teacherError}
@@ -756,7 +824,9 @@ export function SubjectsWorkflow() {
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
               <Button type="submit" variant="primary" disabled={busyId !== null}>
-                {isBn ? 'যুক্ত করুন' : 'Assign'}
+                {isBn
+                  ? `যুক্ত করুন (${teacherSelection.length})`
+                  : `Assign${teacherSelection.length ? ` (${teacherSelection.length})` : ''}`}
               </Button>
             </div>
           </form>
@@ -787,8 +857,7 @@ export function SubjectsWorkflow() {
                   {entry.class_name} · {entry.weekday_label} · {entry.period_name}
                 </p>
                 <p>
-                  {entry.start_time.slice(0, 5)}–{entry.end_time.slice(0, 5)} ·{' '}
-                  {entry.teacher_name}
+                  {entry.start_time.slice(0, 5)}–{entry.end_time.slice(0, 5)} · {entry.teacher_name}
                 </p>
               </div>
             ))}

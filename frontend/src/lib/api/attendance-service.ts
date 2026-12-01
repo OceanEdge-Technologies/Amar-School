@@ -58,6 +58,20 @@ export const attendanceService = {
     );
   },
 
+  async updatePeriod(
+    id: string,
+    payload: {
+      start_time?: string;
+      end_time?: string;
+      period_number?: number | null;
+      is_active?: boolean;
+    },
+    options?: RequestOptions,
+  ): Promise<AttendancePeriodRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.ATTENDANCE_PERIOD_DETAIL.path, { id });
+    return apiClient.patch<AttendancePeriodRecord>(path, payload, options);
+  },
+
   async getRecords(
     params?: AttendanceListParams,
     options?: RequestOptions,

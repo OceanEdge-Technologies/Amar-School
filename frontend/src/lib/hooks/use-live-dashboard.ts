@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { reportService } from '@/lib/api/report-service';
 import { studentService } from '@/lib/api/student-service';
 import { teacherService } from '@/lib/api/teacher-service';
+import { timetableService } from '@/lib/api/timetable-service';
 import type { AttendanceBreakdownItem, DashboardMetric } from '@/types/dashboard';
 
 export interface LiveDashboardData {
@@ -23,6 +24,8 @@ export interface LiveDashboardData {
   absent: number | null;
   approvedLeave: number | null;
   publishedMarks: number | null;
+  assignedClasses: number | null;
+  todayClasses: number | null;
   breakdown: AttendanceBreakdownItem[];
 }
 
@@ -35,6 +38,8 @@ const EMPTY: LiveDashboardData = {
   absent: null,
   approvedLeave: null,
   publishedMarks: null,
+  assignedClasses: null,
+  todayClasses: null,
   breakdown: [],
 };
 
@@ -45,10 +50,11 @@ export function useLiveDashboardData(): LiveDashboardData {
     let cancelled = false;
 
     async function load() {
-      const [summary, students, teachers] = await Promise.allSettled([
+      const [summary, students, teachers, timetable] = await Promise.allSettled([
         reportService.getSummary(),
         studentService.getStudents({ page_size: 1 }),
         teacherService.getTeachers({ page_size: 1 }),
+        timetableService.getAssignments({ limit: 100 }),
       ]);
 
       if (cancelled) return;
@@ -77,6 +83,16 @@ export function useLiveDashboardData(): LiveDashboardData {
         absent: s ? s.attendance.absent : null,
         approvedLeave: s ? s.attendance.approved_leave : null,
         publishedMarks: s ? s.results.published_marks_entries : null,
+        assignedClasses:
+          timetable.status === 'fulfilled'
+            ? new Set(timetable.value.results.map((item) => item.class_id)).size
+            : null,
+        todayClasses:
+          timetable.status === 'fulfilled'
+            ? timetable.value.results.filter(
+                (item) => item.weekday === (new Date().getDay() + 6) % 7,
+              ).length
+            : null,
         breakdown,
       });
     }
@@ -100,6 +116,12 @@ export function withLiveValue(metric: DashboardMetric, data: LiveDashboardData):
       break;
     case 'teacher':
       value = data.teachers ?? '—';
+      break;
+    case 'class':
+      value = data.assignedClasses ?? '—';
+      break;
+    case 'clock':
+      value = data.todayClasses ?? '—';
       break;
     case 'attendance':
       value = data.attendancePercent === null ? '—' : `${data.attendancePercent}%`;

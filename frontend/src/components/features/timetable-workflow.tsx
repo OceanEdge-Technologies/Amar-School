@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { getApiErrorMessage } from '@/lib/api/errors';
 import { useSession } from '@/lib/session/session-context';
@@ -8,11 +8,13 @@ import { timetableService } from '@/lib/api/timetable-service';
 import { academicService } from '@/lib/api/academic-service';
 import { classSubjectService } from '@/lib/api/class-subject-service';
 import { attendanceService } from '@/lib/api/attendance-service';
+import { teacherService } from '@/lib/api/teacher-service';
 import {
   AcademicClassRecord,
   AcademicYearRecord,
   AttendancePeriodRecord,
   ClassSubjectRecord,
+  TeacherDirectoryRecord,
   TimetableAssignmentRecord,
 } from '@/lib/api/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,9 +31,25 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/feedback/empty-state';
 import { formatNumber } from '@/lib/i18n/formatters';
-import { CalendarDays, Loader2, Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  AlertCircle,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  Loader2,
+  Plus,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
 
-const MANAGE_ROLES = ['HEAD_TEACHER', 'ASSISTANT_HEAD_TEACHER', 'COACHING_DIRECTOR'];
+type ViewMode = 'class' | 'teacher';
+
+type CellTarget = {
+  weekday: number;
+  periodId: string;
+};
+
+const MANAGE_ROLES = ['HEAD_TEACHER', 'COACHING_DIRECTOR'];
 const WEEKDAYS = [
   { value: 0, bn: 'সোমবার', en: 'Monday' },
   { value: 1, bn: 'মঙ্গলবার', en: 'Tuesday' },
@@ -42,25 +60,42 @@ const WEEKDAYS = [
   { value: 6, bn: 'রবিবার', en: 'Sunday' },
 ];
 
+function sortPeriods(a: AttendancePeriodRecord, b: AttendancePeriodRecord): number {
+  return (
+    (a.period_number ?? 99) - (b.period_number ?? 99) || a.start_time.localeCompare(b.start_time)
+  );
+}
+
+function formatTime(minutes: number): string {
+  const hours = Math.floor(minutes / 60) % 24;
+  const mins = minutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
 export function TimetableWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
   const { currentRole } = useSession();
   const canManage = MANAGE_ROLES.includes(currentRole);
+  const isLeadership = canManage;
 
+  const [viewMode, setViewMode] = useState<ViewMode>('class');
   const [assignments, setAssignments] = useState<TimetableAssignmentRecord[]>([]);
   const [classes, setClasses] = useState<AcademicClassRecord[]>([]);
   const [classSubjects, setClassSubjects] = useState<ClassSubjectRecord[]>([]);
   const [periods, setPeriods] = useState<AttendancePeriodRecord[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYearRecord[]>([]);
+  const [teachers, setTeachers] = useState<TeacherDirectoryRecord[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [selectedTeacherId, setSelectedTeacherId] = useState('');
+  const [gridPeriodCount, setGridPeriodCount] = useState(0);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingGrid, setIsLoadingGrid] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    academicYearId: '',
+  const [cellTarget, setCellTarget] = useState<CellTarget | null>(null);
+  const [cellForm, setCellForm] = useState({
     classId: '',
     subjectId: '',
     teacherMembershipId: '',
@@ -69,6 +104,22 @@ export function TimetableWorkflow() {
     effectiveFrom: '',
     effectiveTo: '',
   });
+  const [cellError, setCellError] = useState<string | null>(null);
+  const [isSavingCell, setIsSavingCell] = useState(false);
+  const [conflicts, setConflicts] = useState<TimetableAssignmentRecord[]>([]);
+  const [isCheckingConflicts, setIsCheckingConflicts] = useState(false);
+  const [isAssignTeacherOpen, setIsAssignTeacherOpen] = useState(false);
+  const [newTeacherId, setNewTeacherId] = useState('');
+  const [assignTeacherError, setAssignTeacherError] = useState<string | null>(null);
+  const [isAssigningTeacher, setIsAssigningTeacher] = useState(false);
+  const [isSetupOpen, setIsSetupOpen] = useState(false);
+  const [periodCount, setPeriodCount] = useState('8');
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [isSettingUp, setIsSettingUp] = useState(false);
+  const [timeDrafts, setTimeDrafts] = useState<
+    Record<string, { start_time: string; end_time: string }>
+  >({});
+  const [isSavingTimes, setIsSavingTimes] = useState(false);
 
   const showFeedback = useCallback((success: string | null, error: string | null) => {
     setToastMessage(success);
@@ -81,10 +132,63 @@ export function TimetableWorkflow() {
     }
   }, []);
 
-  const loadAssignments = useCallback(async () => {
-    setIsLoading(true);
+  useEffect(() => {
+    let ignore = false;
+
+    async function loadWorkspace() {
+      const emptyTeachers = Promise.resolve({ count: 0, results: [] as TeacherDirectoryRecord[] });
+      const results = await Promise.allSettled([
+        academicService.getClasses({ is_active: true }),
+        classSubjectService.list({ is_active: true, limit: 100 }),
+        attendanceService.getPeriods({ is_active: true }),
+        academicService.getAcademicYears(),
+        isLeadership ? teacherService.getTeachers({ limit: 200 }) : emptyTeachers,
+      ]);
+      if (ignore) return;
+
+      const [classResult, subjectResult, periodResult, yearResult, teacherResult] = results;
+      if (classResult.status === 'fulfilled') {
+        setClasses(classResult.value);
+        setSelectedClassId((prev) => prev || classResult.value[0]?.id || '');
+      }
+      if (subjectResult.status === 'fulfilled') setClassSubjects(subjectResult.value.results);
+      if (periodResult.status === 'fulfilled') {
+        const sorted = [...periodResult.value].sort(sortPeriods);
+        setPeriods(sorted);
+        setGridPeriodCount(sorted.length);
+      }
+      if (yearResult.status === 'fulfilled') setAcademicYears(yearResult.value);
+      if (teacherResult.status === 'fulfilled') {
+        const teaching = teacherResult.value.results.filter(
+          (teacher) => teacher.role === 'TEACHER' || teacher.role === 'HEAD_TEACHER',
+        );
+        setTeachers(teaching);
+        setSelectedTeacherId((prev) => prev || String(teaching[0]?.membership_id ?? ''));
+      }
+      setWorkspaceReady(true);
+      setIsLoading(false);
+    }
+
+    void loadWorkspace();
+    return () => {
+      ignore = true;
+    };
+  }, [isLeadership]);
+
+  const activeYearId =
+    academicYears.find((year) => year.is_active)?.id ?? academicYears[0]?.id ?? '';
+
+  const loadGrid = useCallback(async () => {
+    setIsLoadingGrid(true);
     try {
-      const response = await timetableService.getAssignments({ limit: 100 });
+      const scope = isLeadership
+        ? viewMode === 'class'
+          ? { class_id: selectedClassId }
+          : { teacher_membership_id: Number(selectedTeacherId) }
+        : {};
+      const params =
+        isLeadership && activeYearId ? { ...scope, academic_year_id: activeYearId } : scope;
+      const response = await timetableService.getAssignments({ ...params, limit: 100 });
       setAssignments(response.results);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Load failed';
@@ -93,189 +197,380 @@ export function TimetableWorkflow() {
         isBn ? `রুটিন লোড করা যায়নি: ${message}` : `Failed to load timetable: ${message}`,
       );
     } finally {
-      setIsLoading(false);
+      setIsLoadingGrid(false);
     }
-  }, [isBn, showFeedback]);
+  }, [
+    isLeadership,
+    viewMode,
+    selectedClassId,
+    selectedTeacherId,
+    activeYearId,
+    isBn,
+    showFeedback,
+  ]);
 
   useEffect(() => {
-    let ignore = false;
-    async function loadWorkspace() {
-      const results = await Promise.allSettled([
-        timetableService.getAssignments({ limit: 100 }),
-        academicService.getClasses({ is_active: true }),
-        classSubjectService.list({ is_active: true, limit: 100 }),
-        attendanceService.getPeriods({ is_active: true }),
-        academicService.getAcademicYears(),
-      ]);
-      if (ignore) return;
-      const [assignmentResult, classResult, subjectResult, periodResult, yearResult] = results;
-      if (assignmentResult.status === 'fulfilled') setAssignments(assignmentResult.value.results);
-      else {
-        const message =
-          assignmentResult.reason instanceof Error
-            ? assignmentResult.reason.message
-            : 'Load failed';
-        showFeedback(
-          null,
-          isBn ? `রুটিন লোড করা যায়নি: ${message}` : `Failed to load timetable: ${message}`,
-        );
-      }
-      if (classResult.status === 'fulfilled') setClasses(classResult.value);
-      if (subjectResult.status === 'fulfilled') setClassSubjects(subjectResult.value.results);
-      if (periodResult.status === 'fulfilled') setPeriods(periodResult.value);
-      if (yearResult.status === 'fulfilled') setAcademicYears(yearResult.value);
-      setIsLoading(false);
+    if (!workspaceReady) return;
+    if (
+      isLeadership &&
+      ((viewMode === 'class' && !selectedClassId) || (viewMode === 'teacher' && !selectedTeacherId))
+    ) {
+      return;
     }
-    void loadWorkspace();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadGrid();
+  }, [workspaceReady, isLeadership, viewMode, selectedClassId, selectedTeacherId, loadGrid]);
+
+  const isDialogOpen = cellForm.periodId !== '';
+
+  useEffect(() => {
+    if (!isDialogOpen || !canManage) return;
+    let ignore = false;
+
+    async function checkConflicts() {
+      setIsCheckingConflicts(true);
+      try {
+        const response = await timetableService.getAssignments({
+          weekday: Number(cellForm.weekday),
+          period_id: cellForm.periodId,
+          limit: 100,
+        });
+        if (ignore) return;
+        const rows = response.results.filter(
+          (item) => item.weekday === Number(cellForm.weekday) && item.period === cellForm.periodId,
+        );
+        setConflicts(rows);
+        const busy = new Set(rows.map((item) => item.teacher_membership_id));
+        setCellForm((prev) => {
+          if (!busy.has(Number(prev.teacherMembershipId))) return prev;
+          const link = classSubjects.find(
+            (item) => item.class_id === prev.classId && item.subject_id === prev.subjectId,
+          );
+          const available = (link?.teachers ?? []).find(
+            (teacher) => teacher.is_active && !busy.has(teacher.teacher_membership_id),
+          );
+          return {
+            ...prev,
+            teacherMembershipId: available ? String(available.teacher_membership_id) : '',
+          };
+        });
+      } catch {
+        if (!ignore) setConflicts([]);
+      } finally {
+        if (!ignore) setIsCheckingConflicts(false);
+      }
+    }
+
+    void checkConflicts();
     return () => {
       ignore = true;
     };
-  }, [isBn, showFeedback]);
+  }, [isDialogOpen, canManage, cellForm.weekday, cellForm.periodId, classSubjects]);
 
-  const grouped = useMemo(() => {
-    const map = new Map<number, TimetableAssignmentRecord[]>();
-    for (const day of WEEKDAYS) map.set(day.value, []);
-    for (const assignment of assignments) {
-      map.get(assignment.weekday)?.push(assignment);
+  const visiblePeriods = periods.slice(0, gridPeriodCount);
+  const assignedPeriodIds = new Set(assignments.map((item) => item.period));
+  const assignmentAt = (weekday: number, periodId: string) =>
+    assignments.find((item) => item.weekday === weekday && item.period === periodId) ?? null;
+
+  const linksForClass = (classId: string) =>
+    classSubjects.filter((link) => link.class_id === classId && link.is_active);
+
+  const teachersForLink = (classId: string, subjectId: string) => {
+    const link = linksForClass(classId).find((item) => item.subject_id === subjectId);
+    return (link?.teachers ?? []).filter((teacher) => teacher.is_active);
+  };
+
+  const busyTeacherIds = new Set(
+    conflicts
+      .filter(
+        (item) => item.weekday === Number(cellForm.weekday) && item.period === cellForm.periodId,
+      )
+      .map((item) => item.teacher_membership_id),
+  );
+  const eligibleTeachers = teachersForLink(cellForm.classId, cellForm.subjectId).filter(
+    (teacher) => !busyTeacherIds.has(teacher.teacher_membership_id),
+  );
+  const selectedLink = linksForClass(cellForm.classId).find(
+    (link) => link.subject_id === cellForm.subjectId,
+  );
+  const assignableTeachers = teachers.filter(
+    (teacher) =>
+      !!(teacher.role === 'TEACHER' || teacher.role === 'HEAD_TEACHER') &&
+      !(selectedLink?.teachers ?? []).some(
+        (item) => item.is_active && item.teacher_membership_id === teacher.membership_id,
+      ),
+  );
+
+  const openAssignTeacher = () => {
+    setNewTeacherId(assignableTeachers[0] ? String(assignableTeachers[0].membership_id) : '');
+    setAssignTeacherError(null);
+    setIsAssignTeacherOpen(true);
+  };
+
+  const handleAssignTeacher = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedLink) {
+      setAssignTeacherError(isBn ? 'বিষয় নির্বাচন করুন।' : 'Select a subject first.');
+      return;
     }
-    for (const rows of map.values()) {
-      rows.sort((a, b) => (a.period_number ?? 0) - (b.period_number ?? 0));
+    if (!newTeacherId) {
+      setAssignTeacherError(isBn ? 'শিক্ষক নির্বাচন করুন।' : 'Select a teacher.');
+      return;
     }
-    return map;
-  }, [assignments]);
+    setIsAssigningTeacher(true);
+    setAssignTeacherError(null);
+    try {
+      await classSubjectService.assignTeacher(selectedLink.id, Number(newTeacherId));
+      const refreshed = await classSubjectService.list({ is_active: true, limit: 100 });
+      setClassSubjects(refreshed.results);
+      setCellForm((prev) => ({ ...prev, teacherMembershipId: newTeacherId }));
+      setIsAssignTeacherOpen(false);
+      showSuccess(isBn ? 'শিক্ষক বিষয়ে যোগ করা হয়েছে।' : 'Teacher assigned to the subject.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Unknown error');
+      setAssignTeacherError(
+        isBn ? `শিক্ষক যোগ করা যায়নি: ${message}` : `Could not assign the teacher: ${message}`,
+      );
+    } finally {
+      setIsAssigningTeacher(false);
+    }
+  };
 
-  const linksForClass = useMemo(
-    () => classSubjects.filter((link) => link.class_id === form.classId && link.is_active),
-    [classSubjects, form.classId],
-  );
+  const timeValue = (period: AttendancePeriodRecord) =>
+    timeDrafts[period.id] ?? {
+      start_time: period.start_time.slice(0, 5),
+      end_time: period.end_time.slice(0, 5),
+    };
 
-  const selectedLink = useMemo(
-    () => linksForClass.find((link) => link.subject_id === form.subjectId) ?? null,
-    [linksForClass, form.subjectId],
-  );
+  const handleTimeChange = (
+    period: AttendancePeriodRecord,
+    field: 'start_time' | 'end_time',
+    value: string,
+  ) => {
+    setTimeDrafts((prev) => ({
+      ...prev,
+      [period.id]: { ...timeValue(period), [field]: value },
+    }));
+  };
 
-  const teacherOptions = useMemo(
-    () =>
-      (selectedLink?.teachers ?? [])
-        .filter((teacher) => teacher.is_active)
-        .map((teacher) => ({
-          value: String(teacher.teacher_membership_id),
-          label: teacher.teacher_name,
-        })),
-    [selectedLink],
-  );
+  const handleSaveTimes = async () => {
+    setIsSavingTimes(true);
+    try {
+      for (const period of visiblePeriods) {
+        const draft = timeDrafts[period.id];
+        if (!draft) continue;
+        await attendanceService.updatePeriod(period.id, draft);
+      }
+      const refreshed = await attendanceService.getPeriods({ is_active: true });
+      setPeriods([...refreshed].sort(sortPeriods));
+      setTimeDrafts({});
+      showSuccess(isBn ? 'পিরিয়ডের সময় সংরক্ষিত হয়েছে।' : 'Period times saved.');
+      await loadGrid();
+    } catch (err) {
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Save failed');
+      showFeedback(null, isBn ? `সময় সংরক্ষণ ব্যর্থ: ${message}` : `Failed to save times: ${message}`);
+    } finally {
+      setIsSavingTimes(false);
+    }
+  };
+
+  function showSuccess(message: string) {
+    showFeedback(message, null);
+  }
+
+  const openSetup = () => {
+    setPeriodCount(String(gridPeriodCount || periods.length || 8));
+    setSetupError(null);
+    setIsSetupOpen(true);
+  };
+
+  const handleSetup = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const count = Number(periodCount);
+    if (!Number.isInteger(count) || count < 1 || count > 12) {
+      setSetupError(isBn ? '১–১২ এর মধ্যে পিরিয়ড সংখ্যা দিন।' : 'Enter a period count from 1 to 12.');
+      return;
+    }
+    setIsSettingUp(true);
+    setSetupError(null);
+    try {
+      let current = [...periods].sort(sortPeriods);
+      const usedNumbers = new Set(
+        current
+          .map((item) => item.period_number)
+          .filter((value): value is number => value !== null),
+      );
+      while (current.length < count) {
+        const index = current.length + 1;
+        let periodNumber = 1;
+        while (usedNumbers.has(periodNumber)) periodNumber += 1;
+        usedNumbers.add(periodNumber);
+        const startMinutes = 8 * 60 + (index - 1) * 55;
+        const created = await attendanceService.createPeriod({
+          name: `Period ${periodNumber}`,
+          start_time: formatTime(startMinutes),
+          end_time: formatTime(startMinutes + 45),
+          period_number: periodNumber,
+          is_active: true,
+        });
+        current = [...current, created];
+      }
+      setPeriods(current);
+      setGridPeriodCount(count);
+      setIsSetupOpen(false);
+      showSuccess(isBn ? `${count} টি পিরিয়ড প্রস্তুত।` : `${count} periods ready.`);
+    } catch (err) {
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Save failed');
+      setSetupError(isBn ? `পিরিয়ড তৈরি ব্যর্থ: ${message}` : `Failed to create periods: ${message}`);
+    } finally {
+      setIsSettingUp(false);
+    }
+  };
 
   const openCreate = () => {
-    const firstClassId = classes[0]?.id ?? '';
-    const firstLink = classSubjects.find(
-      (link) => link.class_id === firstClassId && link.is_active,
-    );
+    const classId = selectedClassId || classes[0]?.id || '';
+    const firstLink = linksForClass(classId)[0];
     const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
-    setFormError(null);
-    setForm({
-      academicYearId:
-        academicYears.find((year) => year.is_active)?.id ?? academicYears[0]?.id ?? '',
-      classId: firstClassId,
+    setCellTarget(null);
+    setCellForm({
+      classId,
       subjectId: firstLink?.subject_id ?? '',
       teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
-      periodId: periods[0]?.id ?? '',
+      periodId: visiblePeriods[0]?.id ?? '',
       weekday: '0',
       effectiveFrom: '',
       effectiveTo: '',
     });
-    setIsDialogOpen(true);
+    setCellError(null);
   };
 
-  const handleClassChange = (classId: string) => {
-    const firstLink = classSubjects.find(
-      (link) => link.class_id === classId && link.is_active,
-    );
+  const openCell = (weekday: number, periodId: string) => {
+    const classId =
+      viewMode === 'teacher'
+        ? (assignments.find((item) => item.teacher_membership_id === Number(selectedTeacherId))
+            ?.class_id ??
+          classes[0]?.id ??
+          '')
+        : selectedClassId || classes[0]?.id || '';
+    const firstLink = linksForClass(classId)[0];
+    const eligibleTeacher =
+      viewMode === 'teacher' && selectedTeacherId
+        ? teachersForLink(classId, firstLink?.subject_id ?? '').find(
+            (teacher) => String(teacher.teacher_membership_id) === selectedTeacherId,
+          )
+        : undefined;
     const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
-    setForm((prev) => ({
+    setCellTarget({ weekday, periodId });
+    setCellForm({
+      classId,
+      subjectId: firstLink?.subject_id ?? '',
+      teacherMembershipId: eligibleTeacher
+        ? String(eligibleTeacher.teacher_membership_id)
+        : firstTeacher
+          ? String(firstTeacher.teacher_membership_id)
+          : '',
+      periodId,
+      weekday: String(weekday),
+      effectiveFrom: '',
+      effectiveTo: '',
+    });
+    setCellError(null);
+  };
+
+  const handleCellClassChange = (classId: string) => {
+    const firstLink = linksForClass(classId)[0];
+    const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
+    setCellForm((prev) => ({
       ...prev,
       classId,
       subjectId: firstLink?.subject_id ?? '',
       teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
     }));
-    setFormError(null);
+    setCellError(null);
   };
 
-  const handleSubjectChange = (subjectId: string) => {
-    const link = classSubjects.find(
-      (item) =>
-        item.class_id === form.classId &&
-        item.subject_id === subjectId &&
-        item.is_active,
-    );
-    const firstTeacher = link?.teachers.find((teacher) => teacher.is_active);
-    setForm((prev) => ({
+  const handleCellSubjectChange = (subjectId: string) => {
+    const firstTeacher = teachersForLink(cellForm.classId, subjectId)[0];
+    setCellForm((prev) => ({
       ...prev,
       subjectId,
       teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
     }));
-    setFormError(null);
+    setCellError(null);
   };
 
-  const handleCreate = async (event: React.FormEvent) => {
+  const handleSaveCell = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!form.classId) {
-      setFormError(isBn ? 'শ্রেণি নির্বাচন করুন।' : 'Select a class.');
+    if (!cellForm.classId) {
+      setCellError(isBn ? 'শ্রেণি নির্বাচন করুন।' : 'Select a class.');
       return;
     }
-    if (!form.subjectId) {
-      setFormError(
+    if (!cellForm.subjectId) {
+      setCellError(
         isBn
           ? 'এই শ্রেণিতে কোনো বিষয় যুক্ত নেই। আগে Subjects পেজ থেকে বিষয় যোগ করুন।'
           : 'This class has no linked subjects. Add one from the Subjects page first.',
       );
       return;
     }
-    if (!form.teacherMembershipId) {
-      setFormError(
+    if (!cellForm.teacherMembershipId) {
+      setCellError(
         isBn
           ? 'এই শ্রেণি-বিষয়ে শিক্ষক যুক্ত করা নেই। Subjects পেজ থেকে শিক্ষক যোগ করুন।'
           : 'No teacher is assigned to this class subject. Add one from the Subjects page.',
       );
       return;
     }
-    setIsSaving(true);
-    setFormError(null);
+    if (busyTeacherIds.has(Number(cellForm.teacherMembershipId))) {
+      setCellError(
+        isBn
+          ? 'এই শিক্ষক ওই পিরিয়ডে অন্য ক্লাসে ব্যস্ত। অন্য শিক্ষক নির্বাচন করুন।'
+          : 'This teacher is busy in another class during this period. Select another teacher.',
+      );
+      return;
+    }
+    setIsSavingCell(true);
+    setCellError(null);
     try {
-      const created = await timetableService.createAssignment({
-        academic_year_id: form.academicYearId,
-        class_id: form.classId,
-        subject_id: form.subjectId,
-        teacher_membership_id: Number(form.teacherMembershipId),
-        period_id: form.periodId,
-        weekday: Number(form.weekday),
-        effective_from: form.effectiveFrom || null,
-        effective_to: form.effectiveTo || null,
+      await timetableService.createAssignment({
+        academic_year_id: activeYearId,
+        class_id: cellForm.classId,
+        subject_id: cellForm.subjectId,
+        teacher_membership_id: Number(cellForm.teacherMembershipId),
+        period_id: cellForm.periodId,
+        weekday: Number(cellForm.weekday),
+        effective_from: cellForm.effectiveFrom || null,
+        effective_to: cellForm.effectiveTo || null,
       });
-      setAssignments((prev) => [...prev, created]);
-      setIsDialogOpen(false);
-      showFeedback(isBn ? 'রুটিন এন্ট্রি সফলভাবে তৈরি হয়েছে।' : 'Timetable entry created.', null);
+      setCellTarget(null);
+      await loadGrid();
+      showSuccess(isBn ? 'রুটিন এন্ট্রি সফলভাবে তৈরি হয়েছে।' : 'Timetable entry created.');
     } catch (err) {
       const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Save failed');
       const localized = isBn
         ? `রুটিন সংরক্ষণ ব্যর্থ: ${message}`
         : `Failed to save timetable entry: ${message}`;
-      setFormError(localized);
+      setCellError(localized);
       showFeedback(null, localized);
     } finally {
-      setIsSaving(false);
+      setIsSavingCell(false);
     }
   };
 
   const handleDelete = async (id: string) => {
     try {
       await timetableService.deleteAssignment(id);
-      setAssignments((prev) => prev.filter((item) => item.id !== id));
-      showFeedback(isBn ? 'রুটিন এন্ট্রি মুছে ফেলা হয়েছে।' : 'Timetable entry removed.', null);
+      await loadGrid();
+      showSuccess(isBn ? 'রুটিন এন্ট্রি মুছে ফেলা হয়েছে।' : 'Timetable entry removed.');
     } catch (err) {
       const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Delete failed');
       showFeedback(null, isBn ? `মুছে ফেলা ব্যর্থ: ${message}` : `Delete failed: ${message}`);
     }
   };
+
+  const teachingTeachers = teachers.filter(
+    (teacher) => teacher.role === 'TEACHER' || teacher.role === 'HEAD_TEACHER',
+  );
 
   return (
     <div className="space-y-6">
@@ -284,7 +579,7 @@ export function TimetableWorkflow() {
           role="status"
           className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
         >
-          <CheckCircle2 className="h-5 w-5" />
+          <CheckCircle2 className="h-5 w-5 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -293,7 +588,7 @@ export function TimetableWorkflow() {
           role="alert"
           className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
         >
-          <AlertCircle className="h-5 w-5" />
+          <AlertCircle className="h-5 w-5 shrink-0" />
           <span>{errorMessage}</span>
         </div>
       )}
@@ -311,7 +606,7 @@ export function TimetableWorkflow() {
           <CardContent className="p-4">
             <p className="text-xs text-slate-500">{isBn ? 'সক্রিয় পিরিয়ড' : 'Active periods'}</p>
             <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              {formatNumber(periods.length, isBn ? 'bn' : 'en')}
+              {formatNumber(visiblePeriods.length, isBn ? 'bn' : 'en')}
             </p>
           </CardContent>
         </Card>
@@ -328,8 +623,38 @@ export function TimetableWorkflow() {
         </Card>
       </div>
 
-      {canManage && (
-        <div className="flex justify-end">
+      {isLeadership && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="group"
+            aria-label={isBn ? 'রুটিন প্রকার' : 'Timetable view'}
+            className="inline-flex rounded-lg border border-slate-200 p-1 dark:border-slate-700"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === 'class'}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                viewMode === 'class'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+              onClick={() => setViewMode('class')}
+            >
+              {isBn ? 'শ্রেণিভিত্তিক' : 'Class-wise'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'teacher'}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                viewMode === 'teacher'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+              onClick={() => setViewMode('teacher')}
+            >
+              {isBn ? 'শিক্ষকভিত্তিক' : 'Teacher-wise'}
+            </button>
+          </div>
           <Button variant="primary" className="h-10 gap-1.5" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             <span>{isBn ? 'রুটিন এন্ট্রি যোগ করুন' : 'Add timetable entry'}</span>
@@ -337,80 +662,318 @@ export function TimetableWorkflow() {
         </div>
       )}
 
-      {isLoading ? (
+      {isLeadership && viewMode === 'class' && (
+        <div className="flex flex-wrap gap-2">
+          {classes.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={selectedClassId === item.id}
+              onClick={() => setSelectedClassId(item.id)}
+              className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                selectedClassId === item.id
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+              }`}
+            >
+              {item.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {isLeadership && viewMode === 'teacher' && (
+        <div className="w-full sm:w-72">
+          <Select
+            id="timetable-teacher-filter"
+            label={isBn ? 'শিক্ষক নির্বাচন করুন' : 'Select teacher'}
+            value={selectedTeacherId}
+            onChange={(event) => setSelectedTeacherId(event.target.value)}
+            options={teachingTeachers.map((teacher) => ({
+              value: String(teacher.membership_id),
+              label: isBn
+                ? teacher.name_bn || teacher.name_en || teacher.phone_number
+                : teacher.name_en || teacher.name_bn || teacher.phone_number,
+            }))}
+            placeholder={
+              teachingTeachers.length === 0
+                ? isBn
+                  ? 'কোনো শিক্ষক পাওয়া যায়নি'
+                  : 'No teachers found'
+                : isBn
+                  ? 'শিক্ষক নির্বাচন করুন'
+                  : 'Select a teacher'
+            }
+          />
+        </div>
+      )}
+
+      {!isLeadership && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {isBn ? 'আপনার নিজস্ব রুটিন নিচে দেখানো হচ্ছে।' : 'Only your own routine is shown below.'}
+        </p>
+      )}
+
+      {isLoading || isLoadingGrid ? (
         <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
           <Loader2 className="h-5 w-5 animate-spin" />
           <span>{isBn ? 'রুটিন লোড হচ্ছে...' : 'Loading timetable...'}</span>
         </div>
       ) : assignments.length === 0 ? (
         <EmptyState
-          title={isBn ? 'কোনো রুটিন নেই' : 'No timetable entries'}
+          title={isBn ? 'এই রুটিনে কোনো ক্লাস নেই' : 'No classes in this routine'}
           description={
-            isBn
-              ? 'পিরিয়ড ও শিক্ষক নির্ধারণ করে সাপ্তাহিক রুটিন তৈরি করুন।'
-              : 'Configure periods and teachers to build the weekly schedule.'
+            canManage
+              ? isBn
+                ? 'পিরিয়ড সংখ্যা নির্বাচন করে সাপ্তাহিক রুটিন তৈরি করুন।'
+                : 'Choose the period count to build the weekly routine.'
+              : isBn
+                ? 'এখনো কোনো রুটিন এন্ট্রি যোগ করা হয়নি।'
+                : 'No timetable entries have been added yet.'
           }
           icon={<CalendarDays className="h-6 w-6" />}
+          actionLabel={canManage ? (isBn ? 'রুটিন তৈরি করুন' : 'Create routine') : undefined}
+          onAction={canManage ? openSetup : undefined}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-          {WEEKDAYS.map((day) => {
-            const rows = grouped.get(day.value) ?? [];
-            return (
-              <Card
-                key={day.value}
-                className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
-              >
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-bold">{isBn ? day.bn : day.en}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {rows.length === 0 ? (
-                    <p className="py-3 text-xs text-slate-400">
-                      {isBn ? 'কোনো ক্লাস নেই' : 'No classes'}
-                    </p>
-                  ) : (
-                    rows.map((row) => (
-                      <div
-                        key={row.id}
-                        className="rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-700"
+        <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 pb-2">
+            <CardTitle className="text-sm font-bold">
+              {isLeadership && viewMode === 'class'
+                ? classes.find((item) => item.id === selectedClassId)?.name
+                : isLeadership && viewMode === 'teacher'
+                  ? teachingTeachers.find(
+                      (teacher) => String(teacher.membership_id) === selectedTeacherId,
+                    )?.name_bn ||
+                    teachingTeachers.find(
+                      (teacher) => String(teacher.membership_id) === selectedTeacherId,
+                    )?.name_en
+                  : isBn
+                    ? 'আমার রুটিন'
+                    : 'My routine'}
+            </CardTitle>
+            {canManage && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="default">
+                  <Clock3 className="mr-1 h-3 w-3" />
+                  {isBn ? 'সময় ক্লিক করে সম্পাদনা করুন' : 'Times are editable'}
+                </Badge>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={openSetup}
+                  disabled={isSavingTimes}
+                >
+                  {isBn ? 'পিরিয়ড সংখ্যা' : 'Period count'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  onClick={() => void handleSaveTimes()}
+                  disabled={Object.keys(timeDrafts).length === 0 || isSavingTimes}
+                >
+                  {isSavingTimes
+                    ? isBn
+                      ? 'সংরক্ষণ হচ্ছে...'
+                      : 'Saving...'
+                    : isBn
+                      ? 'সময় সংরক্ষণ'
+                      : 'Save times'}
+                </Button>
+              </div>
+            )}
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    <th
+                      scope="col"
+                      className="border border-slate-200 px-2 py-2 text-left dark:border-slate-700"
+                    >
+                      {isBn ? 'পিরিয়ড' : 'Period'}
+                    </th>
+                    <th
+                      scope="col"
+                      className="border border-slate-200 px-2 py-2 text-left dark:border-slate-700"
+                    >
+                      {isBn ? 'শুরু' : 'Start'}
+                    </th>
+                    <th
+                      scope="col"
+                      className="border border-slate-200 px-2 py-2 text-left dark:border-slate-700"
+                    >
+                      {isBn ? 'শেষ' : 'End'}
+                    </th>
+                    {WEEKDAYS.map((day) => (
+                      <th
+                        key={day.value}
+                        scope="col"
+                        className="border border-slate-200 px-2 py-2 text-left dark:border-slate-700"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {row.period_name}
-                          </span>
-                          <span className="text-slate-400">
-                            {row.start_time.slice(0, 5)}–{row.end_time.slice(0, 5)}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-emerald-700 dark:text-emerald-400">
-                          {row.subject_name} • {row.class_name}
-                        </p>
-                        <div className="mt-1 flex items-center justify-between">
-                          <span className="text-slate-500">{row.teacher_name}</span>
-                          {canManage && (
-                            <button
-                              type="button"
-                              aria-label={isBn ? 'রুটিন এন্ট্রি মুছুন' : 'Delete timetable entry'}
-                              className="text-rose-600 hover:text-rose-700"
-                              onClick={() => handleDelete(row.id)}
+                        {isBn ? day.bn : day.en}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visiblePeriods.map((period) => {
+                    const draft = timeValue(period);
+                    return (
+                      <tr key={period.id}>
+                        <th
+                          scope="row"
+                          className="border border-slate-200 px-2 py-2 text-left font-medium dark:border-slate-700"
+                        >
+                          {period.name}
+                        </th>
+                        <td className="border border-slate-200 p-1 dark:border-slate-700">
+                          <Input
+                            type="time"
+                            aria-label={`${period.name} ${isBn ? 'শুরু' : 'start'}`}
+                            value={draft.start_time}
+                            disabled={!canManage || isSavingTimes}
+                            onInput={(event) =>
+                              handleTimeChange(period, 'start_time', event.currentTarget.value)
+                            }
+                            className="h-8 min-h-8 px-1 text-xs"
+                          />
+                        </td>
+                        <td className="border border-slate-200 p-1 dark:border-slate-700">
+                          <Input
+                            type="time"
+                            aria-label={`${period.name} ${isBn ? 'শেষ' : 'end'}`}
+                            value={draft.end_time}
+                            disabled={!canManage || isSavingTimes}
+                            onInput={(event) =>
+                              handleTimeChange(period, 'end_time', event.currentTarget.value)
+                            }
+                            className="h-8 min-h-8 px-1 text-xs"
+                          />
+                        </td>
+                        {WEEKDAYS.map((day) => {
+                          const row = assignmentAt(day.value, period.id);
+                          if (!row) {
+                            return (
+                              <td
+                                key={day.value}
+                                className="border border-slate-200 p-1 dark:border-slate-700"
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`${isBn ? day.bn : day.en} · ${period.name} · ${
+                                    isBn ? 'রুটিন যোগ করুন' : 'Add timetable entry'
+                                  }`}
+                                  disabled={!canManage}
+                                  onClick={() => openCell(day.value, period.id)}
+                                  className="flex min-h-[44px] w-full items-center justify-center rounded text-lg text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-emerald-950/30"
+                                >
+                                  +
+                                </button>
+                              </td>
+                            );
+                          }
+                          return (
+                            <td
+                              key={day.value}
+                              className="border border-slate-200 p-1 align-top dark:border-slate-700"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+                              <div className="rounded bg-emerald-50 p-1.5 dark:bg-emerald-950/30">
+                                <p className="font-semibold text-emerald-800 dark:text-emerald-200">
+                                  {row.subject_name}
+                                </p>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                  {viewMode === 'teacher' ? row.class_name : row.teacher_name}
+                                </p>
+                                {canManage && (
+                                  <button
+                                    type="button"
+                                    aria-label={isBn ? 'রুটিন এন্ট্রি মুছুন' : 'Delete timetable entry'}
+                                    onClick={() => void handleDelete(row.id)}
+                                    className="mt-1 text-rose-600 hover:text-rose-700"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {assignedPeriodIds.size !== visiblePeriods.length && canManage && (
+              <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                {isBn
+                  ? '+ চিহ্নিত ঘরে ক্লিক করে বিষয় ও শিক্ষক নির্বাচন করুন।'
+                  : 'Click a + cell to choose a subject and teacher.'}
+              </p>
+            )}
+          </CardContent>
+        </Card>
       )}
 
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent onClose={() => setIsDialogOpen(false)}>
+      <Dialog open={isSetupOpen} onOpenChange={setIsSetupOpen}>
+        <DialogContent onClose={() => setIsSetupOpen(false)}>
+          <DialogHeader>
+            <DialogTitle>{isBn ? 'পিরিয়ড সংখ্যা নির্বাচন' : 'Select period count'}</DialogTitle>
+            <DialogDescription>
+              {isBn
+                ? 'এই সংখ্যা অনুযায়ী সাপ্তাহিক রুটিনের সারি তৈরি হবে। সময় পরে সম্পাদনা করা যাবে।'
+                : 'Rows will be generated for this many periods. Times can be edited afterwards.'}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSetup} className="space-y-3">
+            <Input
+              type="number"
+              min={1}
+              max={12}
+              aria-label={isBn ? 'পিরিয়ড সংখ্যা' : 'Period count'}
+              value={periodCount}
+              onChange={(event) => setPeriodCount(event.target.value)}
+              required
+            />
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+              {isBn
+                ? 'পিরিয়ডের সময় সারা প্রতিষ্ঠানের উপস্থিতিতেও ব্যবহৃত হয়। সময় পরিবর্তন সব শ্রেণিকে প্রভাবিত করবে।'
+                : 'Period times are shared with attendance across the institution; changes affect every class.'}
+            </p>
+            {setupError && (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {setupError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={() => setIsSetupOpen(false)}>
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
+              <Button type="submit" variant="primary" disabled={isSettingUp}>
+                {isSettingUp
+                  ? isBn
+                    ? 'তৈরি হচ্ছে...'
+                    : 'Creating...'
+                  : isBn
+                    ? 'রুটিন তৈরি করুন'
+                    : 'Create routine'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={cellForm.periodId !== ''}
+        onOpenChange={(open) => {
+          if (!open) setCellForm((prev) => ({ ...prev, periodId: '' }));
+        }}
+      >
+        <DialogContent onClose={() => setCellForm((prev) => ({ ...prev, periodId: '' }))}>
           <DialogHeader>
             <DialogTitle>{isBn ? 'রুটিন এন্ট্রি তৈরি' : 'Create Timetable Entry'}</DialogTitle>
             <DialogDescription>
@@ -419,34 +982,33 @@ export function TimetableWorkflow() {
                 : 'Select class, subject, teacher, period and weekday.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-3">
+          <form onSubmit={handleSaveCell} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <Select
                 aria-label={isBn ? 'শিক্ষাবর্ষ' : 'Academic year'}
-                value={form.academicYearId}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, academicYearId: event.target.value }))
-                }
+                value={activeYearId}
+                onChange={() => undefined}
                 options={academicYears.map((year) => ({ value: year.id, label: year.name }))}
+                disabled
               />
               <Select
                 aria-label={isBn ? 'শ্রেণি' : 'Class'}
-                value={form.classId}
-                onChange={(event) => handleClassChange(event.target.value)}
+                value={cellForm.classId}
+                onChange={(event) => handleCellClassChange(event.target.value)}
                 options={classes.map((item) => ({ value: item.id, label: item.name }))}
               />
               <Select
                 aria-label={isBn ? 'বিষয়' : 'Subject'}
-                value={form.subjectId}
-                onChange={(event) => handleSubjectChange(event.target.value)}
-                options={linksForClass.map((link) => ({
+                value={cellForm.subjectId}
+                onChange={(event) => handleCellSubjectChange(event.target.value)}
+                options={linksForClass(cellForm.classId).map((link) => ({
                   value: link.subject_id,
                   label: link.subject_code
                     ? `${link.subject_name} (${link.subject_code})`
                     : link.subject_name,
                 }))}
                 placeholder={
-                  linksForClass.length === 0
+                  linksForClass(cellForm.classId).length === 0
                     ? isBn
                       ? 'এই শ্রেণিতে বিষয় যুক্ত নেই'
                       : 'No subjects linked to this class'
@@ -457,77 +1019,188 @@ export function TimetableWorkflow() {
               />
               <Select
                 aria-label={isBn ? 'শিক্ষক' : 'Teacher'}
-                value={form.teacherMembershipId}
+                value={cellForm.teacherMembershipId}
                 onChange={(event) =>
-                  setForm((prev) => ({ ...prev, teacherMembershipId: event.target.value }))
+                  setCellForm((prev) => ({ ...prev, teacherMembershipId: event.target.value }))
                 }
-                options={teacherOptions}
+                options={teachersForLink(cellForm.classId, cellForm.subjectId).map((teacher) => {
+                  const isBusy = busyTeacherIds.has(teacher.teacher_membership_id);
+                  return {
+                    value: String(teacher.teacher_membership_id),
+                    label: isBusy
+                      ? `${teacher.teacher_name} — ${
+                          isBn ? 'এই পিরিয়ডে অন্য ক্লাসে ব্যস্ত' : 'Busy in another class this period'
+                        }`
+                      : teacher.teacher_name,
+                    disabled: isBusy,
+                  };
+                })}
                 placeholder={
-                  teacherOptions.length === 0
+                  eligibleTeachers.length === 0
                     ? isBn
-                      ? 'এই বিষয়ে শিক্ষক নেই'
-                      : 'No teacher assigned to this subject'
+                      ? 'এই পিরিয়ডে কোনো শিক্ষক পাওয়া যায়নি'
+                      : 'No teacher available in this period'
                     : isBn
                       ? 'শিক্ষক নির্বাচন করুন'
                       : 'Select a teacher'
                 }
               />
+              {!isCheckingConflicts && selectedLink && eligibleTeachers.length === 0 && (
+                <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-2 dark:border-amber-900/60 dark:bg-amber-950/30">
+                  <p className="mb-2 text-[11px] text-amber-800 dark:text-amber-200">
+                    {isBn
+                      ? 'এই বিষয়ে কোনো শিক্ষক নেই বা সব শিক্ষক ব্যস্ত। এখনই একজন শিক্ষক যোগ করুন।'
+                      : 'No teacher is assigned to this subject, or all are busy. Assign one now.'}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={openAssignTeacher}
+                    disabled={assignableTeachers.length === 0}
+                    className="gap-1"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {isBn ? 'নতুন শিক্ষক যোগ করুন' : 'Assign a new teacher'}
+                  </Button>
+                </div>
+              )}
               <Select
                 aria-label={isBn ? 'পিরিয়ড' : 'Period'}
-                value={form.periodId}
-                onChange={(event) => setForm((prev) => ({ ...prev, periodId: event.target.value }))}
+                value={cellForm.periodId}
+                onChange={(event) =>
+                  setCellForm((prev) => ({ ...prev, periodId: event.target.value }))
+                }
                 options={periods.map((period) => ({
                   value: period.id,
                   label: `${period.name} (${period.start_time.slice(0, 5)}–${period.end_time.slice(0, 5)})`,
                 }))}
+                disabled={cellTarget !== null}
               />
               <Select
                 aria-label={isBn ? 'বার' : 'Weekday'}
-                value={form.weekday}
-                onChange={(event) => setForm((prev) => ({ ...prev, weekday: event.target.value }))}
+                value={cellForm.weekday}
+                onChange={(event) =>
+                  setCellForm((prev) => ({ ...prev, weekday: event.target.value }))
+                }
                 options={WEEKDAYS.map((day) => ({
                   value: String(day.value),
                   label: isBn ? day.bn : day.en,
                 }))}
+                disabled={cellTarget !== null}
               />
               <Input
                 type="date"
                 aria-label={isBn ? 'কার্যকর শুরু' : 'Effective from'}
-                value={form.effectiveFrom}
+                value={cellForm.effectiveFrom}
                 onChange={(event) =>
-                  setForm((prev) => ({ ...prev, effectiveFrom: event.target.value }))
+                  setCellForm((prev) => ({ ...prev, effectiveFrom: event.target.value }))
                 }
               />
               <Input
                 type="date"
                 aria-label={isBn ? 'কার্যকর শেষ' : 'Effective to'}
-                value={form.effectiveTo}
+                value={cellForm.effectiveTo}
                 onChange={(event) =>
-                  setForm((prev) => ({ ...prev, effectiveTo: event.target.value }))
+                  setCellForm((prev) => ({ ...prev, effectiveTo: event.target.value }))
                 }
               />
             </div>
-            {formError && (
+            {isCheckingConflicts && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {isBn ? 'শিক্ষকের ব্যস্ততা যাচাই করা হচ্ছে...' : 'Checking teacher availability...'}
+              </p>
+            )}
+            {!isCheckingConflicts && busyTeacherIds.size > 0 && (
+              <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                {isBn
+                  ? `${busyTeacherIds.size} জন শিক্ষক এই পিরিয়ডে অন্য ক্লাসে ব্যস্ত—তাদের নির্বাচন করা যাবে না।`
+                  : `${busyTeacherIds.size} teacher(s) are busy in another class this period and cannot be selected.`}
+              </p>
+            )}
+            {cellError && (
               <div
                 role="alert"
                 className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{formError}</span>
+                <span>{cellError}</span>
               </div>
             )}
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-              <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCellForm((prev) => ({ ...prev, periodId: '' }))}
+              >
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
-              <Button type="submit" variant="primary" disabled={isSaving}>
-                {isSaving
+              <Button type="submit" variant="primary" disabled={isSavingCell}>
+                {isSavingCell
                   ? isBn
                     ? 'সংরক্ষণ হচ্ছে...'
                     : 'Saving...'
                   : isBn
                     ? 'সংরক্ষণ করুন'
                     : 'Save entry'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isAssignTeacherOpen} onOpenChange={setIsAssignTeacherOpen}>
+        <DialogContent onClose={() => setIsAssignTeacherOpen(false)}>
+          <DialogHeader>
+            <DialogTitle>
+              {isBn ? 'এই বিষয়ে শিক্ষক যোগ করুন' : 'Assign teacher to this subject'}
+            </DialogTitle>
+            <DialogDescription>
+              {isBn
+                ? 'নির্বাচিত শিক্ষক এই শ্রেণির বিষয়ে যোগ হবে এবং পরে রুটিনে ব্যবহার করা যাবে।'
+                : 'The selected teacher will be added to this class subject and can then be scheduled.'}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAssignTeacher} className="space-y-3">
+            <Select
+              id="new-subject-teacher"
+              aria-label={isBn ? 'নতুন শিক্ষক' : 'New teacher'}
+              value={newTeacherId}
+              onChange={(event) => setNewTeacherId(event.target.value)}
+              options={assignableTeachers.map((teacher) => ({
+                value: String(teacher.membership_id),
+                label: isBn
+                  ? teacher.name_bn || teacher.name_en || teacher.phone_number
+                  : teacher.name_en || teacher.name_bn || teacher.phone_number,
+              }))}
+              placeholder={
+                assignableTeachers.length === 0
+                  ? isBn
+                    ? 'যোগ করার মতো শিক্ষক নেই'
+                    : 'No assignable teachers left'
+                  : isBn
+                    ? 'শিক্ষক নির্বাচন করুন'
+                    : 'Select a teacher'
+              }
+              disabled={isAssigningTeacher}
+            />
+            {assignTeacherError && (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {assignTeacherError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Button type="button" variant="outline" onClick={() => setIsAssignTeacherOpen(false)}>
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
+              <Button type="submit" variant="primary" disabled={isAssigningTeacher}>
+                {isAssigningTeacher
+                  ? isBn
+                    ? 'যোগ হচ্ছে...'
+                    : 'Assigning...'
+                  : isBn
+                    ? 'যোগ করুন'
+                    : 'Assign'}
               </Button>
             </div>
           </form>

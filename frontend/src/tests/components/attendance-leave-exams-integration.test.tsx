@@ -322,8 +322,7 @@ describe('OCE-81: Attendance, Leave, Exams, and Results Workflow Integration', (
     it('renders the live roster with metric cards and approved-leave control', async () => {
       renderWithProviders(<AttendanceWorkflow />);
 
-      expect(await screen.findByText('আব্দুর রহমান')).toBeInTheDocument();
-      expect(screen.getByText('ফাতেমা আক্তার')).toBeInTheDocument();
+      expect(await screen.findByText('ফাতেমা আক্তার')).toBeInTheDocument();
       expect(screen.getByText('দৈনিক উপস্থিতি স্ট্যাটাস')).toBeInTheDocument();
       expect(screen.getAllByRole('radio', { name: 'অনুমোদিত ছুটি' }).length).toBeGreaterThan(0);
     });
@@ -339,7 +338,7 @@ describe('OCE-81: Attendance, Leave, Exams, and Results Workflow Integration', (
     it('marks all present, confirms, and submits through the bulk API', async () => {
       renderWithProviders(<AttendanceWorkflow />);
 
-      await screen.findByText('আব্দুর রহমান');
+      await screen.findByText('ফাতেমা আক্তার');
       fireEvent.click(screen.getByText('সকলকে উপস্থিত চিহ্নিত করুন'));
       fireEvent.click(screen.getByText('উপস্থিতি জমা দিন'));
 
