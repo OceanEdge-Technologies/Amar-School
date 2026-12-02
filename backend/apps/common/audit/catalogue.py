@@ -133,6 +133,7 @@ AUDIT_EVENT_CATALOGUE: tuple[AuditEventDefinition, ...] = (
             ("attendance.corrected", "attendance_record", "Attendance corrected"),
             ("attendance.period.created", "attendance_period", "Attendance period created"),
             ("attendance.period.updated", "attendance_period", "Attendance period updated"),
+            ("attendance.period.deleted", "attendance_period", "Attendance period deleted"),
         ),
     ),
     *_events(

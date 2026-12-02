@@ -19,9 +19,11 @@ import {
 } from '@/lib/api/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { ConfirmationDialog } from '@/components/feedback/confirmation-dialog';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +39,7 @@ import {
   CheckCircle2,
   Clock3,
   Loader2,
+  Pencil,
   Plus,
   Trash2,
   UserPlus,
@@ -72,6 +75,11 @@ function formatTime(minutes: number): string {
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
 }
 
+function toMinutes(value: string): number {
+  const [hours, minutes] = value.split(':').map(Number);
+  return (hours || 0) * 60 + (minutes || 0);
+}
+
 export function TimetableWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
@@ -88,7 +96,6 @@ export function TimetableWorkflow() {
   const [teachers, setTeachers] = useState<TeacherDirectoryRecord[]>([]);
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
-  const [gridPeriodCount, setGridPeriodCount] = useState(0);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingGrid, setIsLoadingGrid] = useState(false);
@@ -120,6 +127,23 @@ export function TimetableWorkflow() {
     Record<string, { start_time: string; end_time: string }>
   >({});
   const [isSavingTimes, setIsSavingTimes] = useState(false);
+  const [showInactivePeriods, setShowInactivePeriods] = useState(false);
+  const [periodDialogOpen, setPeriodDialogOpen] = useState(false);
+  const [periodDialogMode, setPeriodDialogMode] = useState<'create' | 'edit'>('create');
+  const [periodForm, setPeriodForm] = useState({
+    id: '',
+    name: '',
+    periodNumber: '',
+    start_time: '',
+    end_time: '',
+    isActive: true,
+  });
+  const [periodFormError, setPeriodFormError] = useState<string | null>(null);
+  const [isSavingPeriod, setIsSavingPeriod] = useState(false);
+  const [deleteConfirmPeriod, setDeleteConfirmPeriod] = useState<AttendancePeriodRecord | null>(
+    null,
+  );
+  const [isDeletingPeriod, setIsDeletingPeriod] = useState(false);
 
   const showFeedback = useCallback((success: string | null, error: string | null) => {
     setToastMessage(success);
@@ -140,7 +164,7 @@ export function TimetableWorkflow() {
       const results = await Promise.allSettled([
         academicService.getClasses({ is_active: true }),
         classSubjectService.list({ is_active: true, limit: 100 }),
-        attendanceService.getPeriods({ is_active: true }),
+        attendanceService.getPeriods(),
         academicService.getAcademicYears(),
         isLeadership ? teacherService.getTeachers({ limit: 200 }) : emptyTeachers,
       ]);
@@ -155,7 +179,6 @@ export function TimetableWorkflow() {
       if (periodResult.status === 'fulfilled') {
         const sorted = [...periodResult.value].sort(sortPeriods);
         setPeriods(sorted);
-        setGridPeriodCount(sorted.length);
       }
       if (yearResult.status === 'fulfilled') setAcademicYears(yearResult.value);
       if (teacherResult.status === 'fulfilled') {
@@ -267,7 +290,7 @@ export function TimetableWorkflow() {
     };
   }, [isDialogOpen, canManage, cellForm.weekday, cellForm.periodId, classSubjects]);
 
-  const visiblePeriods = periods.slice(0, gridPeriodCount);
+  const visiblePeriods = showInactivePeriods ? periods : periods.filter((p) => p.is_active);
   const assignedPeriodIds = new Set(assignments.map((item) => item.period));
   const assignmentAt = (weekday: number, periodId: string) =>
     assignments.find((item) => item.weekday === weekday && item.period === periodId) ?? null;
@@ -353,6 +376,13 @@ export function TimetableWorkflow() {
     }));
   };
 
+  const refreshPeriods = useCallback(async () => {
+    const refreshed = await attendanceService.getPeriods();
+    const sorted = [...refreshed].sort(sortPeriods);
+    setPeriods(sorted);
+    return sorted;
+  }, []);
+
   const handleSaveTimes = async () => {
     setIsSavingTimes(true);
     try {
@@ -361,8 +391,7 @@ export function TimetableWorkflow() {
         if (!draft) continue;
         await attendanceService.updatePeriod(period.id, draft);
       }
-      const refreshed = await attendanceService.getPeriods({ is_active: true });
-      setPeriods([...refreshed].sort(sortPeriods));
+      await refreshPeriods();
       setTimeDrafts({});
       showSuccess(isBn ? 'পিরিয়ডের সময় সংরক্ষিত হয়েছে।' : 'Period times saved.');
       await loadGrid();
@@ -379,7 +408,7 @@ export function TimetableWorkflow() {
   }
 
   const openSetup = () => {
-    setPeriodCount(String(gridPeriodCount || periods.length || 8));
+    setPeriodCount(String(periods.filter((item) => item.is_active).length || 8));
     setSetupError(null);
     setIsSetupOpen(true);
   };
@@ -394,29 +423,33 @@ export function TimetableWorkflow() {
     setIsSettingUp(true);
     setSetupError(null);
     try {
-      let current = [...periods].sort(sortPeriods);
+      const current = periods.filter((item) => item.is_active).sort(sortPeriods);
       const usedNumbers = new Set(
         current
           .map((item) => item.period_number)
           .filter((value): value is number => value !== null),
       );
-      while (current.length < count) {
-        const index = current.length + 1;
+      const created: AttendancePeriodRecord[] = [];
+      let activeCount = current.length;
+      while (activeCount < count) {
+        const index = activeCount + 1;
         let periodNumber = 1;
         while (usedNumbers.has(periodNumber)) periodNumber += 1;
         usedNumbers.add(periodNumber);
         const startMinutes = 8 * 60 + (index - 1) * 55;
-        const created = await attendanceService.createPeriod({
+        const item = await attendanceService.createPeriod({
           name: `Period ${periodNumber}`,
           start_time: formatTime(startMinutes),
           end_time: formatTime(startMinutes + 45),
           period_number: periodNumber,
           is_active: true,
         });
-        current = [...current, created];
+        created.push(item);
+        activeCount += 1;
       }
-      setPeriods(current);
-      setGridPeriodCount(count);
+      if (created.length > 0) {
+        setPeriods([...periods, ...created].sort(sortPeriods));
+      }
       setIsSetupOpen(false);
       showSuccess(isBn ? `${count} টি পিরিয়ড প্রস্তুত।` : `${count} periods ready.`);
     } catch (err) {
@@ -424,6 +457,129 @@ export function TimetableWorkflow() {
       setSetupError(isBn ? `পিরিয়ড তৈরি ব্যর্থ: ${message}` : `Failed to create periods: ${message}`);
     } finally {
       setIsSettingUp(false);
+    }
+  };
+
+  const openPeriodCreate = () => {
+    const active = periods.filter((item) => item.is_active).sort(sortPeriods);
+    const usedNumbers = new Set(
+      active.map((item) => item.period_number).filter((value): value is number => value !== null),
+    );
+    let periodNumber = 1;
+    while (usedNumbers.has(periodNumber)) periodNumber += 1;
+    const last = active[active.length - 1];
+    const startMinutes = last ? toMinutes(last.end_time.slice(0, 5)) + 10 : 8 * 60;
+    setPeriodDialogMode('create');
+    setPeriodForm({
+      id: '',
+      name: isBn ? `পিরিয়ড ${periodNumber}` : `Period ${periodNumber}`,
+      periodNumber: String(periodNumber),
+      start_time: formatTime(Math.min(startMinutes, 23 * 60 + 14)),
+      end_time: formatTime(Math.min(startMinutes + 45, 23 * 60 + 59)),
+      isActive: true,
+    });
+    setPeriodFormError(null);
+    setPeriodDialogOpen(true);
+  };
+
+  const openPeriodEdit = (period: AttendancePeriodRecord) => {
+    setPeriodDialogMode('edit');
+    setPeriodForm({
+      id: period.id,
+      name: period.name,
+      periodNumber: period.period_number != null ? String(period.period_number) : '',
+      start_time: period.start_time.slice(0, 5),
+      end_time: period.end_time.slice(0, 5),
+      isActive: period.is_active,
+    });
+    setPeriodFormError(null);
+    setPeriodDialogOpen(true);
+  };
+
+  const handlePeriodSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!periodForm.name.trim()) {
+      setPeriodFormError(isBn ? 'পিরিয়ডের নাম দিন।' : 'Enter a period name.');
+      return;
+    }
+    if (!periodForm.start_time || !periodForm.end_time) {
+      setPeriodFormError(isBn ? 'শুরু ও শেষ সময় দিন।' : 'Enter start and end times.');
+      return;
+    }
+    if (toMinutes(periodForm.end_time) <= toMinutes(periodForm.start_time)) {
+      setPeriodFormError(
+        isBn ? 'শেষ সময় শুরুর সময়ের পরে হতে হবে।' : 'End time must be after the start time.',
+      );
+      return;
+    }
+    const periodNumber = periodForm.periodNumber ? Number(periodForm.periodNumber) : null;
+    if (periodNumber !== null && (!Number.isInteger(periodNumber) || periodNumber < 1)) {
+      setPeriodFormError(
+        isBn ? 'পিরিয়ড নম্বর ১ বা তার বেশি হতে হবে।' : 'Period number must be 1 or more.',
+      );
+      return;
+    }
+
+    setIsSavingPeriod(true);
+    setPeriodFormError(null);
+    try {
+      if (periodDialogMode === 'create') {
+        await attendanceService.createPeriod({
+          name: periodForm.name.trim(),
+          start_time: periodForm.start_time,
+          end_time: periodForm.end_time,
+          period_number: periodNumber ?? undefined,
+          is_active: periodForm.isActive,
+        });
+      } else {
+        await attendanceService.updatePeriod(periodForm.id, {
+          name: periodForm.name.trim(),
+          start_time: periodForm.start_time,
+          end_time: periodForm.end_time,
+          period_number: periodNumber,
+          is_active: periodForm.isActive,
+        });
+      }
+      setPeriodDialogOpen(false);
+      await refreshPeriods();
+      await loadGrid();
+      showSuccess(
+        periodDialogMode === 'create'
+          ? isBn
+            ? 'নতুন পিরিয়ড তৈরি হয়েছে।'
+            : 'New period created.'
+          : isBn
+            ? 'পিরিয়ড আপডেট হয়েছে।'
+            : 'Period updated.',
+      );
+    } catch (err) {
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Save failed');
+      setPeriodFormError(
+        isBn ? `পিরিয়ড সংরক্ষণ ব্যর্থ: ${message}` : `Failed to save the period: ${message}`,
+      );
+    } finally {
+      setIsSavingPeriod(false);
+    }
+  };
+
+  const handleDeletePeriod = async () => {
+    if (!deleteConfirmPeriod) return;
+    setIsDeletingPeriod(true);
+    try {
+      await attendanceService.deletePeriod(deleteConfirmPeriod.id);
+      setDeleteConfirmPeriod(null);
+      setPeriodDialogOpen(false);
+      await refreshPeriods();
+      await loadGrid();
+      showSuccess(isBn ? 'পিরিয়ড মুছে ফেলা হয়েছে।' : 'Period deleted.');
+    } catch (err) {
+      const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Delete failed');
+      showFeedback(
+        null,
+        isBn ? `পিরিয়ড মুছে ফেলা যায়নি: ${message}` : `Could not delete the period: ${message}`,
+      );
+    } finally {
+      setIsDeletingPeriod(false);
     }
   };
 
@@ -606,7 +762,7 @@ export function TimetableWorkflow() {
           <CardContent className="p-4">
             <p className="text-xs text-slate-500">{isBn ? 'সক্রিয় পিরিয়ড' : 'Active periods'}</p>
             <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              {formatNumber(visiblePeriods.length, isBn ? 'bn' : 'en')}
+              {formatNumber(periods.filter((item) => item.is_active).length, isBn ? 'bn' : 'en')}
             </p>
           </CardContent>
         </Card>
@@ -719,7 +875,7 @@ export function TimetableWorkflow() {
           <Loader2 className="h-5 w-5 animate-spin" />
           <span>{isBn ? 'রুটিন লোড হচ্ছে...' : 'Loading timetable...'}</span>
         </div>
-      ) : assignments.length === 0 ? (
+      ) : visiblePeriods.length === 0 && assignments.length === 0 ? (
         <EmptyState
           title={isBn ? 'এই রুটিনে কোনো ক্লাস নেই' : 'No classes in this routine'}
           description={
@@ -756,8 +912,27 @@ export function TimetableWorkflow() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="default">
                   <Clock3 className="mr-1 h-3 w-3" />
-                  {isBn ? 'সময় ক্লিক করে সম্পাদনা করুন' : 'Times are editable'}
+                  {isBn ? 'পিরিয়ড হেডারে ক্লিক করে সম্পাদনা' : 'Click a period header to edit'}
                 </Badge>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-pressed={showInactivePeriods}
+                  onClick={() => setShowInactivePeriods((prev) => !prev)}
+                >
+                  {isBn ? 'নিষ্ক্রিয় পিরিয়ড' : 'Inactive periods'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={openPeriodCreate}
+                  disabled={isSavingTimes || isSavingPeriod}
+                >
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  {isBn ? 'পিরিয়ড যোগ' : 'Add period'}
+                </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -826,9 +1001,31 @@ export function TimetableWorkflow() {
                       <tr key={period.id}>
                         <th
                           scope="row"
-                          className="border border-slate-200 px-2 py-2 text-left font-medium dark:border-slate-700"
+                          className="border border-slate-200 p-1 text-left font-medium dark:border-slate-700"
                         >
-                          {period.name}
+                          <button
+                            type="button"
+                            aria-label={`${isBn ? 'পিরিয়ড সম্পাদনা' : 'Edit period'}: ${period.name}`}
+                            disabled={!canManage}
+                            onClick={() => openPeriodEdit(period)}
+                            className="group flex min-h-[44px] w-full flex-col items-start justify-center gap-0.5 rounded px-2 py-1 text-left transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:hover:bg-transparent dark:hover:bg-slate-800/60 dark:disabled:hover:bg-transparent"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <span>{period.name}</span>
+                              <Pencil
+                                className="h-3 w-3 text-slate-400 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                                aria-hidden="true"
+                              />
+                            </span>
+                            <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                              {draft.start_time}–{draft.end_time}
+                            </span>
+                          </button>
+                          {!period.is_active && (
+                            <Badge variant="warning" size="sm" className="ml-2">
+                              {isBn ? 'নিষ্ক্রিয়' : 'Inactive'}
+                            </Badge>
+                          )}
                         </th>
                         <td className="border border-slate-200 p-1 dark:border-slate-700">
                           <Input
@@ -966,6 +1163,144 @@ export function TimetableWorkflow() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={periodDialogOpen} onOpenChange={setPeriodDialogOpen}>
+        <DialogContent onClose={() => setPeriodDialogOpen(false)}>
+          <DialogHeader>
+            <DialogTitle>
+              {periodDialogMode === 'create'
+                ? isBn
+                  ? 'নতুন পিরিয়ড'
+                  : 'New period'
+                : isBn
+                  ? 'পিরিয়ড সম্পাদনা'
+                  : 'Edit period'}
+            </DialogTitle>
+            <DialogDescription>
+              {isBn
+                ? 'পিরিয়ডের নাম, সময় ও অবস্থা পরিবর্তন করুন। সময় পরিবর্তন সারা প্রতিষ্ঠানের উপস্থিতিতে প্রভাবিত করবে।'
+                : 'Change the period name, times and status. Time changes affect attendance across the institution.'}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handlePeriodSubmit} className="space-y-3">
+            <Input
+              id="period-name"
+              label={isBn ? 'পিরিয়ডের নাম' : 'Period name'}
+              value={periodForm.name}
+              onChange={(event) => {
+                setPeriodForm((prev) => ({ ...prev, name: event.target.value }));
+                setPeriodFormError(null);
+              }}
+              disabled={isSavingPeriod}
+              required
+            />
+            <Input
+              id="period-number"
+              type="number"
+              min={1}
+              label={isBn ? 'পিরিয়ড নম্বর' : 'Period number'}
+              value={periodForm.periodNumber}
+              onChange={(event) => {
+                setPeriodForm((prev) => ({ ...prev, periodNumber: event.target.value }));
+                setPeriodFormError(null);
+              }}
+              disabled={isSavingPeriod}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                id="period-start"
+                type="time"
+                label={isBn ? 'শুরু' : 'Start time'}
+                value={periodForm.start_time}
+                onChange={(event) => {
+                  setPeriodForm((prev) => ({ ...prev, start_time: event.target.value }));
+                  setPeriodFormError(null);
+                }}
+                disabled={isSavingPeriod}
+                required
+              />
+              <Input
+                id="period-end"
+                type="time"
+                label={isBn ? 'শেষ' : 'End time'}
+                value={periodForm.end_time}
+                onChange={(event) => {
+                  setPeriodForm((prev) => ({ ...prev, end_time: event.target.value }));
+                  setPeriodFormError(null);
+                }}
+                disabled={isSavingPeriod}
+                required
+              />
+            </div>
+            <Checkbox
+              id="period-active"
+              checked={periodForm.isActive}
+              onChange={(event) =>
+                setPeriodForm((prev) => ({ ...prev, isActive: event.target.checked }))
+              }
+              label={isBn ? 'সক্রিয় পিরিয়ড' : 'Active period'}
+              description={
+                isBn
+                  ? 'নিষ্ক্রিয় করলে পিরিয়ডটি রুটিন ও উপস্থিতিতে দেখাবে না, তবে তথ্য থেকে যাবে।'
+                  : 'Deactivated periods are hidden from the routine and attendance, but their data is kept.'
+              }
+              disabled={isSavingPeriod}
+            />
+            {periodFormError && (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {periodFormError}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              {periodDialogMode === 'edit' && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="mr-auto"
+                  disabled={isSavingPeriod}
+                  onClick={() =>
+                    setDeleteConfirmPeriod(
+                      periods.find((item) => item.id === periodForm.id) ?? null,
+                    )
+                  }
+                >
+                  <Trash2 className="mr-1 h-4 w-4" />
+                  {isBn ? 'মুছুন' : 'Delete'}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPeriodDialogOpen(false)}
+                disabled={isSavingPeriod}
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
+              <Button type="submit" variant="primary" isLoading={isSavingPeriod}>
+                {isBn ? 'সংরক্ষণ' : 'Save'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmationDialog
+        open={deleteConfirmPeriod !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteConfirmPeriod(null);
+        }}
+        title={isBn ? 'পিরিয়ড মুছবেন?' : 'Delete this period?'}
+        description={
+          isBn
+            ? `${deleteConfirmPeriod?.name ?? ''} স্থায়ীভাবে মুছে ফেলা হবে। রুটিন বা উপস্থিতিতে ব্যবহৃত পিরিয়ড মুছা যায় না — সেক্ষেত্রে পিরিয়ডটি নিষ্ক্রিয় করুন।`
+            : `${deleteConfirmPeriod?.name ?? ''} will be permanently deleted. Periods used in the timetable or attendance cannot be deleted — deactivate them instead.`
+        }
+        confirmLabel={isBn ? 'মুছে ফেলুন' : 'Delete'}
+        cancelLabel={isBn ? 'বাতিল' : 'Cancel'}
+        variant="danger"
+        isLoading={isDeletingPeriod}
+        onConfirm={handleDeletePeriod}
+      />
 
       <Dialog
         open={cellForm.periodId !== ''}

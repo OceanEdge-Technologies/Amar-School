@@ -24,6 +24,10 @@ from .models import AttendanceEvent, AttendancePeriod, AttendanceRecord
 RECORD_ROLES = (UserRole.TEACHER, UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR)
 LEADERSHIP_ROLES = (UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR)
 
+# Sentinel so callers can clear period_number by sending null while omitting the
+# field entirely leaves it unchanged.
+_PERIOD_NUMBER_UNSET = object()
+
 
 def _record_payload(record: AttendanceRecord) -> dict[str, Any]:
     return {
@@ -95,7 +99,7 @@ class AttendanceService:
         name: str | None = None,
         start_time=None,
         end_time=None,
-        period_number: int | None = None,
+        period_number: Any = _PERIOD_NUMBER_UNSET,
         is_active: bool | None = None,
         request_id: str = "",
         ip_address: str | None = None,
@@ -109,7 +113,7 @@ class AttendanceService:
             period.start_time = start_time
         if end_time is not None:
             period.end_time = end_time
-        if period_number is not None:
+        if period_number is not _PERIOD_NUMBER_UNSET:
             period.period_number = period_number
         if is_active is not None:
             period.is_active = is_active
@@ -128,6 +132,65 @@ class AttendanceService:
             after_data={"name": period.name, "is_active": period.is_active},
         )
         return period
+
+    @classmethod
+    @transaction.atomic
+    def delete_period(
+        cls,
+        period: AttendancePeriod,
+        *,
+        actor_user: User,
+        actor_membership: InstitutionMembership,
+        request_id: str = "",
+        ip_address: str | None = None,
+    ) -> None:
+        """Delete an unused attendance period.
+
+        Periods are shared by timetable and attendance, so deletion is only
+        allowed when nothing references them. Referenced periods must be
+        deactivated instead of deleted so history stays intact.
+        """
+        if actor_membership.role not in LEADERSHIP_ROLES:
+            raise PermissionDenied("Only leadership can configure attendance periods.")
+
+        if period.timetable_assignments.exists():
+            raise ValidationError(
+                {
+                    "period": _(
+                        "This period is used in timetable entries. Remove those entries "
+                        "or deactivate the period instead of deleting it."
+                    )
+                }
+            )
+        if period.attendance_records.exists():
+            raise ValidationError(
+                {
+                    "period": _(
+                        "This period has attendance records. Deactivate it instead "
+                        "of deleting it."
+                    )
+                }
+            )
+
+        before = {
+            "name": period.name,
+            "period_number": period.period_number,
+            "start_time": period.start_time.isoformat(),
+            "end_time": period.end_time.isoformat(),
+            "is_active": period.is_active,
+        }
+        period.delete()
+        record_audit_event(
+            action_code="attendance.period.deleted",
+            entity_type="attendance_period",
+            entity_id=str(period.id),
+            institution_id=period.institution_id,
+            actor_user=actor_user,
+            actor_membership=actor_membership,
+            request_id=request_id,
+            ip_address=ip_address,
+            before_data=before,
+        )
 
     # ------------------------------------------------------------------
     # Recording
