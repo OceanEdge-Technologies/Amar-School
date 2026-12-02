@@ -97,6 +97,7 @@ export function TimetableWorkflow() {
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
   const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [gridLoaded, setGridLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingGrid, setIsLoadingGrid] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -221,6 +222,7 @@ export function TimetableWorkflow() {
       );
     } finally {
       setIsLoadingGrid(false);
+      setGridLoaded(true);
     }
   }, [
     isLeadership,
@@ -291,6 +293,13 @@ export function TimetableWorkflow() {
   }, [isDialogOpen, canManage, cellForm.weekday, cellForm.periodId, classSubjects]);
 
   const visiblePeriods = showInactivePeriods ? periods : periods.filter((p) => p.is_active);
+  const awaitingGrid =
+    !gridLoaded &&
+    (isLeadership
+      ? viewMode === 'class'
+        ? Boolean(selectedClassId)
+        : Boolean(selectedTeacherId)
+      : true);
   const assignedPeriodIds = new Set(assignments.map((item) => item.period));
   const assignmentAt = (weekday: number, periodId: string) =>
     assignments.find((item) => item.weekday === weekday && item.period === periodId) ?? null;
@@ -870,7 +879,7 @@ export function TimetableWorkflow() {
         </p>
       )}
 
-      {isLoading || isLoadingGrid ? (
+      {isLoading || isLoadingGrid || awaitingGrid ? (
         <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
           <Loader2 className="h-5 w-5 animate-spin" />
           <span>{isBn ? 'রুটিন লোড হচ্ছে...' : 'Loading timetable...'}</span>
