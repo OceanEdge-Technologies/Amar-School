@@ -6,6 +6,7 @@ import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -15,7 +16,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { School, Plus, CheckCircle2, Archive, RefreshCw } from 'lucide-react';
+import { School, Plus, CheckCircle2, Archive, RefreshCw, Pencil } from 'lucide-react';
 
 interface ClassItem {
   id: string;
@@ -34,7 +35,8 @@ export function ClassesWorkflow() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [academicYearId, setAcademicYearId] = useState<string>('');
 
@@ -43,6 +45,7 @@ export function ClassesWorkflow() {
     nameEn: '',
     gradeLevel: '10',
     capacity: '80',
+    isActive: true,
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -77,7 +80,7 @@ export function ClassesWorkflow() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isBn]);
 
   useEffect(() => {
     let isMounted = true;
@@ -114,9 +117,39 @@ export function ClassesWorkflow() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isBn]);
 
-  const handleAddClass = async (e: React.FormEvent) => {
+  const resetClassForm = () => {
+    setFormData({
+      nameBn: '',
+      nameEn: '',
+      gradeLevel: '10',
+      capacity: '80',
+      isActive: true,
+    });
+    setFormErrors({});
+  };
+
+  const openAddClass = () => {
+    setEditingClassId(null);
+    resetClassForm();
+    setIsFormModalOpen(true);
+  };
+
+  const openEditClass = (cls: ClassItem) => {
+    setEditingClassId(cls.id);
+    setFormData({
+      nameBn: cls.nameBn,
+      nameEn: cls.nameEn,
+      gradeLevel: String(cls.gradeLevel),
+      capacity: cls.capacity != null ? String(cls.capacity) : '',
+      isActive: cls.isActive,
+    });
+    setFormErrors({});
+    setIsFormModalOpen(true);
+  };
+
+  const handleSaveClass = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: Record<string, string> = {};
 
@@ -129,16 +162,12 @@ export function ClassesWorkflow() {
       return;
     }
 
-    const newClass: ClassItem = {
-      id: `cls-${Date.now()}`,
-      nameBn: formData.nameBn.trim(),
-      nameEn: formData.nameEn.trim() || formData.nameBn.trim(),
-      gradeLevel: Number(formData.gradeLevel),
-      capacity: Number(formData.capacity) || undefined,
-      isActive: true,
-    };
+    const name = formData.nameBn.trim();
+    const nameEn = formData.nameEn.trim() || name;
+    const gradeLevel = Number(formData.gradeLevel);
+    const capacity = Number(formData.capacity) || undefined;
 
-    if (!academicYearId) {
+    if (!editingClassId && !academicYearId) {
       setFormErrors({
         nameBn: isBn
           ? 'সক্রিয় শিক্ষাবর্ষ পাওয়া যায়নি। আগে একাডেমিক পেজ থেকে শিক্ষাবর্ষ তৈরি করুন।'
@@ -148,44 +177,64 @@ export function ClassesWorkflow() {
     }
 
     try {
-      const created = await academicService.createClass({
-        name: newClass.nameBn,
-        code: `c${newClass.gradeLevel}-${Date.now().toString(36)}`,
-        class_type: 'CLASS_GRADE',
-        academic_year: academicYearId,
-        sort_order: newClass.gradeLevel,
-        capacity: newClass.capacity,
-        is_active: true,
-      });
-      setClasses((prev) => [
-        {
-          ...newClass,
-          id: created.id,
-          nameEn: created.name,
-          gradeLevel: created.sort_order ?? newClass.gradeLevel,
-          capacity: created.capacity ?? newClass.capacity,
-        },
-        ...prev,
-      ]);
-      setIsAddModalOpen(false);
-      setSuccessMessage(
-        isBn
-          ? `${newClass.nameBn} সফলভাবে যুক্ত করা হয়েছে।`
-          : `${newClass.nameEn} added successfully.`,
-      );
-      setFormData({
-        nameBn: '',
-        nameEn: '',
-        gradeLevel: '10',
-        capacity: '80',
-      });
-      setFormErrors({});
+      if (editingClassId) {
+        const updated = await academicService.updateClass(editingClassId, {
+          name,
+          sort_order: gradeLevel,
+          capacity,
+          is_active: formData.isActive,
+        });
+        setClasses((prev) =>
+          prev.map((item) =>
+            item.id === editingClassId
+              ? {
+                  ...item,
+                  nameBn: updated.name,
+                  nameEn: updated.name,
+                  gradeLevel: updated.sort_order ?? gradeLevel,
+                  capacity: updated.capacity ?? capacity,
+                  isActive: updated.is_active,
+                }
+              : item,
+          ),
+        );
+        setSuccessMessage(
+          isBn ? `${name} সফলভাবে আপডেট হয়েছে।` : `${nameEn} updated successfully.`,
+        );
+      } else {
+        const created = await academicService.createClass({
+          name,
+          code: `c${gradeLevel}-${Date.now().toString(36)}`,
+          class_type: 'CLASS_GRADE',
+          academic_year: academicYearId,
+          sort_order: gradeLevel,
+          capacity,
+          is_active: true,
+        });
+        setClasses((prev) => [
+          {
+            id: created.id,
+            nameBn: created.name,
+            nameEn: created.name,
+            gradeLevel: created.sort_order ?? gradeLevel,
+            capacity: created.capacity ?? capacity,
+            isActive: created.is_active,
+          },
+          ...prev,
+        ]);
+        setSuccessMessage(
+          isBn ? `${name} সফলভাবে যুক্ত করা হয়েছে।` : `${nameEn} added successfully.`,
+        );
+      }
+      setIsFormModalOpen(false);
+      setEditingClassId(null);
+      resetClassForm();
       setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err) {
       setFormErrors({
         nameBn: isBn
-          ? `শ্রেণি তৈরি ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Class creation failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          ? `শ্রেণি সংরক্ষণ ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
+          : `Class save failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
       });
     }
   };
@@ -256,7 +305,7 @@ export function ClassesWorkflow() {
               <Button
                 variant="primary"
                 className="gap-1.5 self-start sm:self-auto"
-                onClick={() => setIsAddModalOpen(true)}
+                onClick={openAddClass}
               >
                 <Plus className="h-4 w-4" />
                 <span>{isBn ? 'নতুন শ্রেণি তৈরি' : 'Add Class'}</span>
@@ -281,7 +330,10 @@ export function ClassesWorkflow() {
           {classes.map((cls) => (
             <Card
               key={cls.id}
-              className="border-slate-200 bg-white shadow-xs transition-colors hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900"
+              onClick={canManage ? () => openEditClass(cls) : undefined}
+              className={`border-slate-200 bg-white shadow-xs transition-colors hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900 ${
+                canManage ? 'cursor-pointer' : ''
+              }`}
             >
               <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
                 <div className="flex items-start justify-between">
@@ -308,18 +360,36 @@ export function ClassesWorkflow() {
                   </div>
                 )}
 
-                {canManage && cls.isActive && (
-                  <div className="flex justify-end pt-1">
+                {canManage && (
+                  <div className="flex justify-end gap-1 pt-1">
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 gap-1 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                      onClick={() => handleArchiveClass(cls.id)}
-                      aria-label={isBn ? `${cls.nameBn} আর্কাইভ করুন` : `Archive ${cls.nameEn}`}
+                      className="h-7 gap-1 text-xs text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openEditClass(cls);
+                      }}
+                      aria-label={isBn ? `${cls.nameBn} সম্পাদনা করুন` : `Edit ${cls.nameEn}`}
                     >
-                      <Archive className="h-3.5 w-3.5" />
-                      <span>{isBn ? 'আর্কাইভ' : 'Archive'}</span>
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>{isBn ? 'সম্পাদনা' : 'Edit'}</span>
                     </Button>
+                    {cls.isActive && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleArchiveClass(cls.id);
+                        }}
+                        aria-label={isBn ? `${cls.nameBn} আর্কাইভ করুন` : `Archive ${cls.nameEn}`}
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        <span>{isBn ? 'আর্কাইভ' : 'Archive'}</span>
+                      </Button>
+                    )}
                   </div>
                 )}
               </CardContent>
@@ -344,17 +414,30 @@ export function ClassesWorkflow() {
         </Card>
       )}
 
-      {/* Add Class Modal (DEC-05: No section inputs) */}
-      <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
-        <DialogContent onClose={() => setIsAddModalOpen(false)}>
+      {/* Add / Edit Class Modal (DEC-05: No section inputs) */}
+      <Dialog open={isFormModalOpen} onOpenChange={setIsFormModalOpen}>
+        <DialogContent
+          onClose={() => {
+            setIsFormModalOpen(false);
+            setEditingClassId(null);
+          }}
+        >
           <DialogHeader>
-            <DialogTitle>{isBn ? 'নতুন শ্রেণি যুক্ত করুন' : 'Add New Class'}</DialogTitle>
+            <DialogTitle>
+              {editingClassId
+                ? isBn
+                  ? 'শ্রেণি সম্পাদনা করুন'
+                  : 'Edit Class'
+                : isBn
+                  ? 'নতুন শ্রেণি যুক্ত করুন'
+                  : 'Add New Class'}
+            </DialogTitle>
             <DialogDescription>
               {isBn ? 'শিক্ষাবর্ষের জন্য শ্রেণি কাঠামো নির্ধারণ করুন।' : 'Configure class grade details.'}
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleAddClass} className="space-y-4 pt-2">
+          <form onSubmit={handleSaveClass} className="space-y-4 pt-2">
             <div>
               <label
                 htmlFor="class-name-bn"
@@ -411,12 +494,39 @@ export function ClassesWorkflow() {
               />
             </div>
 
+            {editingClassId && (
+              <Checkbox
+                id="class-active"
+                checked={formData.isActive}
+                onChange={(e) => setFormData((prev) => ({ ...prev, isActive: e.target.checked }))}
+                label={isBn ? 'সক্রিয় শ্রেণি' : 'Active class'}
+                description={
+                  isBn
+                    ? 'নিষ্ক্রিয় করলে শ্রেণিটি তালিকায় আর্কাইভড হিসেবে দেখাবে।'
+                    : 'Deactivating archives the class in the list.'
+                }
+              />
+            )}
+
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Button type="button" variant="outline" onClick={() => setIsAddModalOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsFormModalOpen(false);
+                  setEditingClassId(null);
+                }}
+              >
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
               <Button type="submit" variant="primary">
-                {isBn ? 'শ্রেণি তৈরি করুন' : 'Create Class'}
+                {editingClassId
+                  ? isBn
+                    ? 'পরিবর্তন সংরক্ষণ করুন'
+                    : 'Save Changes'
+                  : isBn
+                    ? 'শ্রেণি তৈরি করুন'
+                    : 'Create Class'}
               </Button>
             </div>
           </form>

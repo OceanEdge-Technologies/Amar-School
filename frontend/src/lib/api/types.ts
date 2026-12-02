@@ -439,6 +439,8 @@ export interface CreateClassPayload {
   description?: string;
 }
 
+export type UpdateClassPayload = Partial<CreateClassPayload>;
+
 export interface CreateHolidayPayload {
   name: string;
   start_date: string;

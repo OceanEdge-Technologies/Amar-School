@@ -21,6 +21,7 @@ import {
   HolidayRecord,
   InstitutionMembershipRecord,
   PromoteStudentPayload,
+  UpdateClassPayload,
 } from './types';
 
 export interface TenantInstitutionRecord {
@@ -132,6 +133,14 @@ export const academicService = {
   async archiveClass(id: string): Promise<AcademicClassRecord> {
     const path = resolveEndpointPath(API_ENDPOINTS.CLASS_ARCHIVE.path, { id });
     return apiClient.post<AcademicClassRecord>(path);
+  },
+
+  /**
+   * Update a class or coaching batch (PATCH /api/v1/classes/:id/)
+   */
+  async updateClass(id: string, payload: UpdateClassPayload): Promise<AcademicClassRecord> {
+    const path = resolveEndpointPath(API_ENDPOINTS.CLASS_DETAIL.path, { id });
+    return apiClient.patch<AcademicClassRecord>(path, payload);
   },
 
   // ============================================================================

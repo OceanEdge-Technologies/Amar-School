@@ -83,6 +83,16 @@ export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement>
 export function DialogContent({ className, children, onClose, ...props }: DialogContentProps) {
   const { isOpen, setIsOpen, titleId, descriptionId, triggerRef } = useDialog();
   const contentRef = React.useRef<HTMLDivElement | null>(null);
+  const onCloseRef = React.useRef(onClose);
+  const setIsOpenRef = React.useRef(setIsOpen);
+
+  React.useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  React.useEffect(() => {
+    setIsOpenRef.current = setIsOpen;
+  }, [setIsOpen]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -91,7 +101,9 @@ export function DialogContent({ className, children, onClose, ...props }: Dialog
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // Focus first focusable element
+    // Focus the first focusable element only when the dialog opens. This must
+    // not re-run on every parent render, otherwise typing in an input would
+    // move focus to the close button after each keystroke.
     const focusableElements = contentRef.current?.querySelectorAll<HTMLElement>(
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
     );
@@ -100,8 +112,8 @@ export function DialogContent({ className, children, onClose, ...props }: Dialog
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsOpen(false);
-        onClose?.();
+        setIsOpenRef.current(false);
+        onCloseRef.current?.();
         triggerRef.current?.focus();
       }
 
@@ -136,7 +148,7 @@ export function DialogContent({ className, children, onClose, ...props }: Dialog
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, setIsOpen, onClose, triggerRef]);
+  }, [isOpen, triggerRef]);
 
   if (!isOpen) return null;
 

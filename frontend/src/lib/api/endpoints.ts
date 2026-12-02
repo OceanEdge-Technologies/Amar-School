@@ -206,6 +206,13 @@ export const API_ENDPOINTS = {
     module: 'M5_ACADEMIC',
     description: 'Archive class or coaching batch',
   },
+  CLASS_DETAIL: {
+    path: '/classes/:id/',
+    method: 'PATCH',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    description: 'Retrieve or update a class or coaching batch',
+  },
   HOLIDAYS: {
     path: '/holidays/',
     method: 'GET',

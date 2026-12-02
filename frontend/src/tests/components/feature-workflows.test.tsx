@@ -543,6 +543,16 @@ vi.mock('@/lib/api/academic-service', () => {
         is_active: true,
       }),
       archiveClass: vi.fn().mockResolvedValue({ id: 'class-1', is_active: false }),
+      updateClass: vi.fn().mockImplementation((id: string, payload: Record<string, unknown>) =>
+        Promise.resolve({
+          id,
+          name: payload.name ?? '১০ম শ্রেণি (ক শাখা)',
+          academic_year: 'year-1',
+          capacity: payload.capacity ?? 50,
+          sort_order: payload.sort_order ?? 10,
+          is_active: payload.is_active ?? true,
+        }),
+      ),
       createHoliday: vi.fn().mockResolvedValue({
         id: 'hol-new',
         name: 'নতুন ছুটি',
@@ -839,6 +849,38 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       fireEvent.click(archiveButtons[0]);
 
       expect(await screen.findByText('শ্রেণি সফলভাবে আর্কাইভ করা হয়েছে।')).toBeInTheDocument();
+    });
+
+    it('opens the edit dialog when a class card is clicked and saves changes', async () => {
+      renderWithProviders(<ClassesWorkflow />);
+
+      fireEvent.click(await screen.findByText('১০ম শ্রেণি (ক শাখা)'));
+      expect(await screen.findByText('শ্রেণি সম্পাদনা করুন')).toBeInTheDocument();
+
+      const nameInput = screen.getByLabelText(/শ্রেণির নাম/);
+      expect(nameInput).toHaveValue('১০ম শ্রেণি (ক শাখা)');
+
+      // Regression: typing in a dialog must keep focus in the input, not jump
+      // to the close button after each render.
+      nameInput.focus();
+      fireEvent.change(nameInput, { target: { value: 'নবম শ্রেণি' } });
+      expect(document.activeElement).toBe(nameInput);
+      fireEvent.change(nameInput, { target: { value: 'নবম শ্রেণি (ক)' } });
+      expect(nameInput).toHaveValue('নবম শ্রেণি (ক)');
+
+      fireEvent.click(screen.getByRole('button', { name: 'পরিবর্তন সংরক্ষণ করুন' }));
+
+      await waitFor(() =>
+        expect(academicService.updateClass).toHaveBeenCalledWith(
+          'class-1',
+          expect.objectContaining({
+            name: 'নবম শ্রেণি (ক)',
+            sort_order: 10,
+            is_active: true,
+          }),
+        ),
+      );
+      expect(await screen.findByText(/সফলভাবে আপডেট হয়েছে/)).toBeInTheDocument();
     });
   });
 
