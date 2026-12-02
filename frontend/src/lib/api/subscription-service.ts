@@ -8,8 +8,6 @@ import { SubscriptionSnapshotRecord } from './types';
 
 export const subscriptionService = {
   async getSnapshot(): Promise<SubscriptionSnapshotRecord> {
-    return apiClient.get<SubscriptionSnapshotRecord>(
-      API_ENDPOINTS.SUBSCRIPTION_ENTITLEMENTS.path,
-    );
+    return apiClient.get<SubscriptionSnapshotRecord>(API_ENDPOINTS.SUBSCRIPTION_ENTITLEMENTS.path);
   },
 };

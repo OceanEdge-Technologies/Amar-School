@@ -81,7 +81,9 @@ export function RegistrationPending({
           {/* Reference ID (only when the backend supplied one) */}
           {referenceNumber && (
             <div className="flex min-w-0 items-center justify-between gap-2 border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
-              <span className="shrink-0 text-slate-500 dark:text-slate-400">{dict.auth.refNumber}:</span>
+              <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                {dict.auth.refNumber}:
+              </span>
               <div className="flex min-w-0 items-center gap-2">
                 <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
                   {referenceNumber}
@@ -114,7 +116,9 @@ export function RegistrationPending({
 
           {/* Mobile */}
           <div className="flex items-center justify-between gap-2 border-b border-amber-200/60 pb-2.5 dark:border-amber-900/40">
-            <span className="shrink-0 text-slate-500 dark:text-slate-400">{dict.auth.phoneLabel}:</span>
+            <span className="shrink-0 text-slate-500 dark:text-slate-400">
+              {dict.auth.phoneLabel}:
+            </span>
             <span className="font-mono text-slate-800 dark:text-slate-200">{maskedPhone}</span>
           </div>
 

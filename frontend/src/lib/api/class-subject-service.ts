@@ -61,10 +61,7 @@ export const classSubjectService = {
     });
   },
 
-  async assignTeacher(
-    id: string,
-    teacherMembershipId: number,
-  ): Promise<ClassSubjectTeacherRecord> {
+  async assignTeacher(id: string, teacherMembershipId: number): Promise<ClassSubjectTeacherRecord> {
     const path = resolveEndpointPath(API_ENDPOINTS.CLASS_SUBJECT_TEACHERS.path, { id });
     return apiClient.post<ClassSubjectTeacherRecord>(path, {
       teacher_membership_id: teacherMembershipId,
