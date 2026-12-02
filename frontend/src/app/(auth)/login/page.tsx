@@ -54,9 +54,7 @@ function LoginContent() {
       }
 
       if (!hasActiveMembership) {
-        router.push(
-          `/registration-pending?phone=${encodeURIComponent(data.phone)}&state=no-membership`,
-        );
+        router.push('/onboarding');
         return;
       }
       const primaryRole =

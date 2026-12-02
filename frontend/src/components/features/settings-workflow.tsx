@@ -48,6 +48,7 @@ import {
   BrainCircuit,
   ListFilter,
   Check,
+  Copy,
 } from 'lucide-react';
 
 function formatLogDate(dateString?: string | null, isBn = true): string {
@@ -86,6 +87,7 @@ export function SettingsWorkflow() {
   const [isStorageLoading, setIsStorageLoading] = useState(false);
   const [profile, setProfile] = useState<InstitutionProfile>({
     id: '',
+    code: '',
     nameBn: '',
     nameEn: '',
     type: 'SCHOOL',
@@ -99,6 +101,7 @@ export function SettingsWorkflow() {
     smsQuota: { total: 0, used: 0 },
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   // SMS State
   const [smsLogs, setSmsLogs] = useState<SmsRecord[]>([]);
@@ -210,6 +213,7 @@ export function SettingsWorkflow() {
         setProfile((prev) => ({
           ...prev,
           id: String(inst.id),
+          code: inst.code ?? '',
           nameBn: inst.name ?? '',
           nameEn: inst.name ?? '',
           type: inst.institution_type === 'COACHING_CENTER' ? 'COACHING_CENTER' : 'SCHOOL',
@@ -427,6 +431,45 @@ export function SettingsWorkflow() {
       {/* Tab 1: Profile */}
       {activeTab === 'PROFILE' && (
         <div className="space-y-6">
+          <Card className="border-emerald-200 bg-emerald-50 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+            <CardHeader className="border-b border-emerald-100 pb-3 dark:border-emerald-900/60">
+              <CardTitle className="text-base font-bold text-emerald-900 dark:text-emerald-200">
+                {isBn ? 'প্রতিষ্ঠানের জয়েন কোড' : 'School join code'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <p className="text-xs text-emerald-900/80 dark:text-emerald-200/80">
+                {isBn
+                  ? 'শিক্ষক ও শিক্ষার্থীদের এই কোডটি দিন — তারা নিবন্ধনের সময় এটি দিয়ে যোগ দিতে পারবে।'
+                  : 'Share this code with teachers and students so they can join during sign-up.'}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <code className="rounded-lg bg-white px-3 py-1.5 font-mono text-sm font-bold text-emerald-800 dark:bg-slate-900 dark:text-emerald-300">
+                  {profile.code || '—'}
+                </code>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1"
+                  disabled={!profile.code}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(profile.code);
+                      setCopiedCode(true);
+                      window.setTimeout(() => setCopiedCode(false), 2000);
+                    } catch {
+                      // Clipboard unavailable.
+                    }
+                  }}
+                >
+                  {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedCode ? (isBn ? 'কপি হয়েছে' : 'Copied') : isBn ? 'কপি' : 'Copy'}</span>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
               <CardTitle className="text-base font-bold text-slate-900 dark:text-slate-100">

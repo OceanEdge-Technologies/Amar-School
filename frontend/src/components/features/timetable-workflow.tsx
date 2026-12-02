@@ -109,11 +109,10 @@ export function TimetableWorkflow() {
     teacherMembershipId: '',
     periodId: '',
     weekday: '0',
-    effectiveFrom: '',
-    effectiveTo: '',
   });
   const [cellError, setCellError] = useState<string | null>(null);
   const [isSavingCell, setIsSavingCell] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<TimetableAssignmentRecord[]>([]);
   const [isCheckingConflicts, setIsCheckingConflicts] = useState(false);
   const [isAssignTeacherOpen, setIsAssignTeacherOpen] = useState(false);
@@ -247,6 +246,7 @@ export function TimetableWorkflow() {
   }, [workspaceReady, isLeadership, viewMode, selectedClassId, selectedTeacherId, loadGrid]);
 
   const isDialogOpen = cellForm.periodId !== '';
+  const cellMode = cellTarget !== null;
 
   useEffect(() => {
     if (!isDialogOpen || !canManage) return;
@@ -262,7 +262,10 @@ export function TimetableWorkflow() {
         });
         if (ignore) return;
         const rows = response.results.filter(
-          (item) => item.weekday === Number(cellForm.weekday) && item.period === cellForm.periodId,
+          (item) =>
+            item.weekday === Number(cellForm.weekday) &&
+            item.period === cellForm.periodId &&
+            item.id !== editingId,
         );
         setConflicts(rows);
         const busy = new Set(rows.map((item) => item.teacher_membership_id));
@@ -290,7 +293,7 @@ export function TimetableWorkflow() {
     return () => {
       ignore = true;
     };
-  }, [isDialogOpen, canManage, cellForm.weekday, cellForm.periodId, classSubjects]);
+  }, [isDialogOpen, canManage, cellForm.weekday, cellForm.periodId, classSubjects, editingId]);
 
   const visiblePeriods = showInactivePeriods ? periods : periods.filter((p) => p.is_active);
   const awaitingGrid =
@@ -597,14 +600,13 @@ export function TimetableWorkflow() {
     const firstLink = linksForClass(classId)[0];
     const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
     setCellTarget(null);
+    setEditingId(null);
     setCellForm({
       classId,
       subjectId: firstLink?.subject_id ?? '',
       teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
       periodId: visiblePeriods[0]?.id ?? '',
       weekday: '0',
-      effectiveFrom: '',
-      effectiveTo: '',
     });
     setCellError(null);
   };
@@ -626,6 +628,7 @@ export function TimetableWorkflow() {
         : undefined;
     const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
     setCellTarget({ weekday, periodId });
+    setEditingId(null);
     setCellForm({
       classId,
       subjectId: firstLink?.subject_id ?? '',
@@ -636,8 +639,19 @@ export function TimetableWorkflow() {
           : '',
       periodId,
       weekday: String(weekday),
-      effectiveFrom: '',
-      effectiveTo: '',
+    });
+    setCellError(null);
+  };
+
+  const openEditCell = (row: TimetableAssignmentRecord) => {
+    setEditingId(row.id);
+    setCellTarget({ weekday: row.weekday, periodId: row.period });
+    setCellForm({
+      classId: row.class_id,
+      subjectId: row.subject_id,
+      teacherMembershipId: String(row.teacher_membership_id),
+      periodId: row.period,
+      weekday: String(row.weekday),
     });
     setCellError(null);
   };
@@ -697,19 +711,30 @@ export function TimetableWorkflow() {
     setIsSavingCell(true);
     setCellError(null);
     try {
-      await timetableService.createAssignment({
-        academic_year_id: activeYearId,
-        class_id: cellForm.classId,
+      const payload = {
         subject_id: cellForm.subjectId,
         teacher_membership_id: Number(cellForm.teacherMembershipId),
         period_id: cellForm.periodId,
         weekday: Number(cellForm.weekday),
-        effective_from: cellForm.effectiveFrom || null,
-        effective_to: cellForm.effectiveTo || null,
-      });
-      setCellTarget(null);
-      await loadGrid();
-      showSuccess(isBn ? 'রুটিন এন্ট্রি সফলভাবে তৈরি হয়েছে।' : 'Timetable entry created.');
+      };
+      if (editingId) {
+        await timetableService.updateAssignment(editingId, payload);
+        setCellTarget(null);
+        setEditingId(null);
+        setCellForm((prev) => ({ ...prev, periodId: '' }));
+        await loadGrid();
+        showSuccess(isBn ? 'রুটিন এন্ট্রি সফলভাবে আপডেট হয়েছে।' : 'Timetable entry updated.');
+      } else {
+        await timetableService.createAssignment({
+          academic_year_id: activeYearId,
+          class_id: cellForm.classId,
+          ...payload,
+        });
+        setCellTarget(null);
+        setCellForm((prev) => ({ ...prev, periodId: '' }));
+        await loadGrid();
+        showSuccess(isBn ? 'রুটিন এন্ট্রি সফলভাবে তৈরি হয়েছে।' : 'Timetable entry created.');
+      }
     } catch (err) {
       const message = getApiErrorMessage(err, isBn ? 'bn' : 'en', 'Save failed');
       const localized = isBn
@@ -1087,7 +1112,12 @@ export function TimetableWorkflow() {
                               key={day.value}
                               className="border border-slate-200 p-1 align-top dark:border-slate-700"
                             >
-                              <div className="rounded bg-emerald-50 p-1.5 dark:bg-emerald-950/30">
+                              <div
+                                className={`rounded bg-emerald-50 p-1.5 dark:bg-emerald-950/30${
+                                  canManage ? ' cursor-pointer' : ''
+                                }`}
+                                onClick={canManage ? () => openEditCell(row) : undefined}
+                              >
                                 <p className="font-semibold text-emerald-800 dark:text-emerald-200">
                                   {row.subject_name}
                                 </p>
@@ -1098,7 +1128,10 @@ export function TimetableWorkflow() {
                                   <button
                                     type="button"
                                     aria-label={isBn ? 'রুটিন এন্ট্রি মুছুন' : 'Delete timetable entry'}
-                                    onClick={() => void handleDelete(row.id)}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      void handleDelete(row.id);
+                                    }}
                                     className="mt-1 text-rose-600 hover:text-rose-700"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -1314,33 +1347,57 @@ export function TimetableWorkflow() {
       <Dialog
         open={cellForm.periodId !== ''}
         onOpenChange={(open) => {
-          if (!open) setCellForm((prev) => ({ ...prev, periodId: '' }));
+          if (!open) {
+            setCellForm((prev) => ({ ...prev, periodId: '' }));
+            setEditingId(null);
+          }
         }}
       >
-        <DialogContent onClose={() => setCellForm((prev) => ({ ...prev, periodId: '' }))}>
+        <DialogContent
+          onClose={() => {
+            setCellForm((prev) => ({ ...prev, periodId: '' }));
+            setEditingId(null);
+          }}
+        >
           <DialogHeader>
-            <DialogTitle>{isBn ? 'রুটিন এন্ট্রি তৈরি' : 'Create Timetable Entry'}</DialogTitle>
+            <DialogTitle>
+              {editingId
+                ? isBn
+                  ? 'রুটিন এন্ট্রি সম্পাদনা'
+                  : 'Edit Timetable Entry'
+                : isBn
+                  ? 'রুটিন এন্ট্রি তৈরি'
+                  : 'Create Timetable Entry'}
+            </DialogTitle>
             <DialogDescription>
-              {isBn
-                ? 'শ্রেণি, বিষয়, শিক্ষক, পিরিয়ড ও বার নির্বাচন করুন।'
-                : 'Select class, subject, teacher, period and weekday.'}
+              {cellMode
+                ? isBn
+                  ? 'বিষয় ও শিক্ষক নির্বাচন করুন।'
+                  : 'Select subject and teacher.'
+                : isBn
+                  ? 'শ্রেণি, বিষয়, শিক্ষক, পিরিয়ড ও বার নির্বাচন করুন।'
+                  : 'Select class, subject, teacher, period and weekday.'}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveCell} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <Select
-                aria-label={isBn ? 'শিক্ষাবর্ষ' : 'Academic year'}
-                value={activeYearId}
-                onChange={() => undefined}
-                options={academicYears.map((year) => ({ value: year.id, label: year.name }))}
-                disabled
-              />
-              <Select
-                aria-label={isBn ? 'শ্রেণি' : 'Class'}
-                value={cellForm.classId}
-                onChange={(event) => handleCellClassChange(event.target.value)}
-                options={classes.map((item) => ({ value: item.id, label: item.name }))}
-              />
+              {!cellMode && (
+                <>
+                  <Select
+                    aria-label={isBn ? 'শিক্ষাবর্ষ' : 'Academic year'}
+                    value={activeYearId}
+                    onChange={() => undefined}
+                    options={academicYears.map((year) => ({ value: year.id, label: year.name }))}
+                    disabled
+                  />
+                  <Select
+                    aria-label={isBn ? 'শ্রেণি' : 'Class'}
+                    value={cellForm.classId}
+                    onChange={(event) => handleCellClassChange(event.target.value)}
+                    options={classes.map((item) => ({ value: item.id, label: item.name }))}
+                  />
+                </>
+              )}
               <Select
                 aria-label={isBn ? 'বিষয়' : 'Subject'}
                 value={cellForm.subjectId}
@@ -1409,53 +1466,39 @@ export function TimetableWorkflow() {
                   </Button>
                 </div>
               )}
-              <Select
-                aria-label={isBn ? 'পিরিয়ড' : 'Period'}
-                value={cellForm.periodId}
-                onChange={(event) =>
-                  setCellForm((prev) => ({ ...prev, periodId: event.target.value }))
-                }
-                options={periods.map((period) => ({
-                  value: period.id,
-                  label: `${period.name} (${period.start_time.slice(0, 5)}–${period.end_time.slice(0, 5)})`,
-                }))}
-                disabled={cellTarget !== null}
-              />
-              <Select
-                aria-label={isBn ? 'বার' : 'Weekday'}
-                value={cellForm.weekday}
-                onChange={(event) =>
-                  setCellForm((prev) => ({ ...prev, weekday: event.target.value }))
-                }
-                options={WEEKDAYS.map((day) => ({
-                  value: String(day.value),
-                  label: isBn ? day.bn : day.en,
-                }))}
-                disabled={cellTarget !== null}
-              />
-              <Input
-                type="date"
-                aria-label={isBn ? 'কার্যকর শুরু' : 'Effective from'}
-                value={cellForm.effectiveFrom}
-                onChange={(event) =>
-                  setCellForm((prev) => ({ ...prev, effectiveFrom: event.target.value }))
-                }
-              />
-              <Input
-                type="date"
-                aria-label={isBn ? 'কার্যকর শেষ' : 'Effective to'}
-                value={cellForm.effectiveTo}
-                onChange={(event) =>
-                  setCellForm((prev) => ({ ...prev, effectiveTo: event.target.value }))
-                }
-              />
+              {!cellMode && (
+                <>
+                  <Select
+                    aria-label={isBn ? 'পিরিয়ড' : 'Period'}
+                    value={cellForm.periodId}
+                    onChange={(event) =>
+                      setCellForm((prev) => ({ ...prev, periodId: event.target.value }))
+                    }
+                    options={periods.map((period) => ({
+                      value: period.id,
+                      label: `${period.name} (${period.start_time.slice(0, 5)}–${period.end_time.slice(0, 5)})`,
+                    }))}
+                  />
+                  <Select
+                    aria-label={isBn ? 'বার' : 'Weekday'}
+                    value={cellForm.weekday}
+                    onChange={(event) =>
+                      setCellForm((prev) => ({ ...prev, weekday: event.target.value }))
+                    }
+                    options={WEEKDAYS.map((day) => ({
+                      value: String(day.value),
+                      label: isBn ? day.bn : day.en,
+                    }))}
+                  />
+                </>
+              )}
             </div>
-            {isCheckingConflicts && (
+            {!cellMode && isCheckingConflicts && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isBn ? 'শিক্ষকের ব্যস্ততা যাচাই করা হচ্ছে...' : 'Checking teacher availability...'}
               </p>
             )}
-            {!isCheckingConflicts && busyTeacherIds.size > 0 && (
+            {!cellMode && !isCheckingConflicts && busyTeacherIds.size > 0 && (
               <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
                 {isBn
                   ? `${busyTeacherIds.size} জন শিক্ষক এই পিরিয়ডে অন্য ক্লাসে ব্যস্ত—তাদের নির্বাচন করা যাবে না।`
@@ -1475,7 +1518,10 @@ export function TimetableWorkflow() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setCellForm((prev) => ({ ...prev, periodId: '' }))}
+                onClick={() => {
+                  setCellForm((prev) => ({ ...prev, periodId: '' }));
+                  setEditingId(null);
+                }}
               >
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
@@ -1484,9 +1530,13 @@ export function TimetableWorkflow() {
                   ? isBn
                     ? 'সংরক্ষণ হচ্ছে...'
                     : 'Saving...'
-                  : isBn
-                    ? 'সংরক্ষণ করুন'
-                    : 'Save entry'}
+                  : editingId
+                    ? isBn
+                      ? 'পরিবর্তন সংরক্ষণ করুন'
+                      : 'Save changes'
+                    : isBn
+                      ? 'সংরক্ষণ করুন'
+                      : 'Save entry'}
               </Button>
             </div>
           </form>

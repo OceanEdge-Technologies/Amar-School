@@ -119,6 +119,7 @@ GitHub Actions runs automated quality checks on every push and pull request to `
 
 ## In-Depth Documentation
 
+* [docs/PROJECT_MAP_80_20.md](file:///home/samiul/Projects/Amar%20School/docs/PROJECT_MAP_80_20.md): **Start here after time away.** Codebase map: backend apps, frontend routes, API layer, feature ownership matrix, live-vs-demo status, and an 80/20 troubleshooting/change playbook.
 * [docs/UI_TEST_WALKTHROUGH.md](file:///home/samiul/Projects/Amar%20School/docs/UI_TEST_WALKTHROUGH.md): Copy-paste UI test workflow for registration, Head Teacher, Teacher, Authorized Staff, and Student roles with seeded demo accounts.
 * [docs/DEVELOPER_RUNBOOK.md](file:///home/samiul/Projects/Amar%20School/docs/DEVELOPER_RUNBOOK.md): Complete local and CI verification runbook, troubleshooting guide, and environment reference.
 * [backend/README.md](file:///home/samiul/Projects/Amar%20School/backend/README.md): Domain architecture, settings split, and configuration details.

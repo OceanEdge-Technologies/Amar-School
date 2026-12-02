@@ -1067,10 +1067,14 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /মঙ্গলবার · Period 1/ }));
 
-      const weekdaySelect = screen.getByLabelText('বার') as HTMLSelectElement;
-      expect(weekdaySelect.value).toBe('1');
-      expect(weekdaySelect.disabled).toBe(true);
-      expect((screen.getByLabelText('পিরিয়ড') as HTMLSelectElement).value).toBe('period-1');
+      // The cell dialog only exposes subject and teacher; class, period, weekday and
+      // effective dates are implied by the clicked cell.
+      expect(screen.queryByLabelText('বার')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('পিরিয়ড')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('শ্রেণি')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('শিক্ষাবর্ষ')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('বিষয়')).toHaveValue('subject-1');
+      expect(screen.getByLabelText('শিক্ষক')).toHaveValue('1');
 
       fireEvent.click(screen.getByText('সংরক্ষণ করুন'));
       await waitFor(() =>

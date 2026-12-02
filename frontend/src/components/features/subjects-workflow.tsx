@@ -407,29 +407,49 @@ export function SubjectsWorkflow() {
         </div>
       )}
 
+      <div
+        role="group"
+        aria-label={isBn ? 'শ্রেণি নির্বাচন' : 'Select class'}
+        className="flex flex-wrap gap-2"
+      >
+        <button
+          type="button"
+          aria-pressed={classFilter === ''}
+          onClick={() => setClassFilter('')}
+          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+            classFilter === ''
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
+              : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+          }`}
+        >
+          {isBn ? 'সব শ্রেণি' : 'All classes'}
+        </button>
+        {classes.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={classFilter === item.id}
+            onClick={() => setClassFilter(item.id)}
+            className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+              classFilter === item.id
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+            }`}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-1 flex-col gap-3 sm:flex-row">
-          <div className="w-full sm:w-56">
-            <Select
-              id="subject-class-filter"
-              label={isBn ? 'শ্রেণি অনুযায়ী' : 'Filter by class'}
-              value={classFilter}
-              onChange={(event) => setClassFilter(event.target.value)}
-              options={[
-                { value: '', label: isBn ? 'সব শ্রেণি' : 'All classes' },
-                ...classes.map((item) => ({ value: item.id, label: item.name })),
-              ]}
-            />
-          </div>
-          <div className="flex-1">
-            <Input
-              id="subject-search"
-              label={isBn ? 'খুঁজুন' : 'Search'}
-              placeholder={isBn ? 'বিষয় বা কোড…' : 'Subject or code…'}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
+        <div className="flex-1">
+          <Input
+            id="subject-search"
+            label={isBn ? 'খুঁজুন' : 'Search'}
+            placeholder={isBn ? 'বিষয় বা কোড…' : 'Subject or code…'}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
         </div>
         {canManage && (
           <Button

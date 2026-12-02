@@ -112,8 +112,20 @@ class RegistrationApprovalGateTests(TestCase):
     def tearDown(self):
         MockSMSProvider.clear()
 
-    def test_register_user_with_otp_and_institution_creates_pending_account(self):
-        """Self-registration with institution creates User and Membership in PENDING status (DEC-07)."""
+    def _pending_member(self, phone, institution, role, name="Pending Member"):
+        """Create an account with a PENDING membership (legacy approval flow)."""
+        user = User.objects.create_user(phone_number=phone, pin="1357", name=name)
+        membership = InstitutionMembership.all_objects.create(
+            institution=institution,
+            user=user,
+            role=role,
+            status=MembershipStatus.PENDING,
+            is_primary=True,
+        )
+        return user, membership
+
+    def test_register_user_with_otp_and_institution_joins_immediately(self):
+        """Self-registration with an institution code activates the membership immediately."""
         phone = "01799887766"
         challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
         _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
@@ -135,7 +147,7 @@ class RegistrationApprovalGateTests(TestCase):
         self.assertIsNotNone(membership)
         self.assertEqual(membership.institution_id, self.school.id)
         self.assertEqual(membership.role, UserRole.STUDENT)
-        self.assertEqual(membership.status, MembershipStatus.PENDING)
+        self.assertEqual(membership.status, MembershipStatus.ACTIVE)
 
     def test_register_user_with_otp_direct_code(self):
         """Registration can verify and consume raw OTP code in a single atomic step."""
@@ -152,21 +164,69 @@ class RegistrationApprovalGateTests(TestCase):
         )
 
         self.assertEqual(user.status, UserStatus.ACTIVE)
-        self.assertEqual(membership.status, MembershipStatus.PENDING)
+        self.assertEqual(membership.status, MembershipStatus.ACTIVE)
         self.assertEqual(membership.institution_id, self.coaching.id)
 
-    def test_head_teacher_approves_school_membership(self):
-        """Head Teacher can approve a pending membership, activating membership and user."""
-        phone = "01766554433"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
+    def test_join_with_institution_code_activates_membership(self):
+        """Joining with the school join code activates membership without approval."""
+        phone = "01788776656"
+        _, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
 
         user, membership = register_user_with_otp(
             phone_number=phone,
-            pin="1357",
-            name="Student Candidate",
-            verification_token=token,
-            institution_id=self.school.id,
+            pin="2468",
+            name="Code Joiner",
+            otp_code=code,
+            mode="join",
+            institution_code=self.school.code.upper(),
+            role=UserRole.TEACHER,
+        )
+
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertIsNotNone(membership)
+        self.assertEqual(membership.institution_id, self.school.id)
+        self.assertEqual(membership.status, MembershipStatus.ACTIVE)
+
+    def test_join_with_unknown_code_is_rejected(self):
+        """An invalid join code fails without creating an account."""
+        phone = "01788776657"
+        _, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
+
+        with self.assertRaises(ValidationError):
+            register_user_with_otp(
+                phone_number=phone,
+                pin="2468",
+                name="Bad Code",
+                otp_code=code,
+                mode="join",
+                institution_code="does-not-exist",
+                role=UserRole.TEACHER,
+            )
+
+        self.assertFalse(User.objects.filter(phone_number="+8801788776657").exists())
+
+    def test_leader_can_register_without_institution(self):
+        """A head teacher can create an account without a school, for later onboarding."""
+        phone = "01788776658"
+        _, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
+
+        user, membership = register_user_with_otp(
+            phone_number=phone,
+            pin="2468",
+            name="Solo Head",
+            otp_code=code,
+            mode="create",
+            role=UserRole.HEAD_TEACHER,
+        )
+
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertIsNone(membership)
+        self.assertFalse(InstitutionMembership.all_objects.filter(user=user).exists())
+
+    def test_head_teacher_approves_school_membership(self):
+        """Head Teacher can approve a pending membership, activating membership and user."""
+        user, membership = self._pending_member(
+            "01766554433", self.school, UserRole.STUDENT, "Student Candidate"
         )
 
         self.assertEqual(membership.status, MembershipStatus.PENDING)
@@ -181,16 +241,8 @@ class RegistrationApprovalGateTests(TestCase):
 
     def test_coaching_director_approves_coaching_membership(self):
         """Coaching Director can approve pending memberships in coaching center tenant."""
-        phone = "01811223344"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        user, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="2468",
-            name="Coaching Student",
-            verification_token=token,
-            institution_id=self.coaching.id,
+        user, membership = self._pending_member(
+            "01811223344", self.coaching, UserRole.STUDENT, "Coaching Student"
         )
 
         approved = approve_institution_membership(membership.id, actor=self.coaching_director)
@@ -201,16 +253,8 @@ class RegistrationApprovalGateTests(TestCase):
 
     def test_authorized_staff_can_approve_membership(self):
         """Authorized Staff in the institution can approve pending memberships."""
-        phone = "01944556677"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        user, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="3579",
-            name="Applicant",
-            verification_token=token,
-            institution_id=self.school.id,
+        _, membership = self._pending_member(
+            "01944556677", self.school, UserRole.STUDENT, "Applicant"
         )
 
         approved = approve_institution_membership(membership.id, actor=self.staff_user)
@@ -218,16 +262,8 @@ class RegistrationApprovalGateTests(TestCase):
 
     def test_regular_teacher_cannot_approve_membership(self):
         """Regular teachers are not permitted to approve memberships (raises PermissionDenied)."""
-        phone = "01533221100"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        _, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="4680",
-            name="Applicant",
-            verification_token=token,
-            institution_id=self.school.id,
+        _, membership = self._pending_member(
+            "01533221100", self.school, UserRole.STUDENT, "Applicant"
         )
 
         with self.assertRaises(PermissionDenied):
@@ -235,16 +271,8 @@ class RegistrationApprovalGateTests(TestCase):
 
     def test_student_cannot_approve_membership(self):
         """Students are not permitted to approve memberships."""
-        phone = "01599887766"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        _, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="5791",
-            name="Applicant",
-            verification_token=token,
-            institution_id=self.school.id,
+        _, membership = self._pending_member(
+            "01599887766", self.school, UserRole.STUDENT, "Applicant"
         )
 
         with self.assertRaises(PermissionDenied):
@@ -265,17 +293,9 @@ class RegistrationApprovalGateTests(TestCase):
             status=MembershipStatus.ACTIVE,
         )
 
-        phone = "01788881111"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        # Registered in self.school
-        _, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="1357",
-            name="Agrani Student",
-            verification_token=token,
-            institution_id=self.school.id,
+        # Pending membership in self.school
+        _, membership = self._pending_member(
+            "01788881111", self.school, UserRole.STUDENT, "Agrani Student"
         )
 
         # other_head_teacher tries to approve membership in self.school
@@ -284,15 +304,8 @@ class RegistrationApprovalGateTests(TestCase):
 
     def test_approving_already_active_membership_fails(self):
         """Attempting to approve a membership that is not PENDING raises ValidationError."""
-        phone = "01777772222"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        _, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="1357",
-            verification_token=token,
-            institution_id=self.school.id,
+        _, membership = self._pending_member(
+            "01777772222", self.school, UserRole.STUDENT, "Already Active"
         )
         approve_institution_membership(membership.id, actor=self.head_teacher)
 
@@ -303,16 +316,8 @@ class RegistrationApprovalGateTests(TestCase):
 
     def test_rejection_of_pending_membership(self):
         """Authorized administrator can reject a pending membership with a reason."""
-        phone = "01766663333"
-        challenge, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        user, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="1357",
-            name="Rejected Applicant",
-            verification_token=token,
-            institution_id=self.school.id,
+        _, membership = self._pending_member(
+            "01766663333", self.school, UserRole.STUDENT, "Rejected Applicant"
         )
 
         rejected = reject_institution_membership(
@@ -414,16 +419,8 @@ class RegistrationApprovalGateTests(TestCase):
         """Teacher approval provisions a TeacherProfile for the directory."""
         from apps.teachers.models import TeacherProfile
 
-        phone = "01740000104"
-        token = self._verified_token(phone)
-        user, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="1357",
-            name="New Teacher",
-            verification_token=token,
-            mode="join",
-            institution_id=self.school.id,
-            role=UserRole.TEACHER,
+        user, membership = self._pending_member(
+            "01740000104", self.school, UserRole.TEACHER, "New Teacher"
         )
 
         approve_institution_membership(membership.id, actor=self.head_teacher)
@@ -462,16 +459,7 @@ class RegistrationApprovalGateTests(TestCase):
             )
 
         phone = "01740000105"
-        token = self._verified_token(phone)
-        user, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="1357",
-            name="New Student",
-            verification_token=token,
-            mode="join",
-            institution_id=self.school.id,
-            role=UserRole.STUDENT,
-        )
+        user, membership = self._pending_member(phone, self.school, UserRole.STUDENT, "New Student")
 
         approve_institution_membership(
             membership.id,
@@ -492,16 +480,7 @@ class RegistrationApprovalGateTests(TestCase):
     def test_login_for_pending_membership_returns_limited_context(self):
         """Pending applicants can sign in and receive their pending membership."""
         phone = "01740000107"
-        token = self._verified_token(phone)
-        register_user_with_otp(
-            phone_number=phone,
-            pin="1357",
-            name="Pending Teacher",
-            verification_token=token,
-            mode="join",
-            institution_id=self.school.id,
-            role=UserRole.TEACHER,
-        )
+        self._pending_member(phone, self.school, UserRole.TEACHER, "Pending Teacher")
 
         response = self.client.post(
             "/api/v1/auth/login/",
@@ -567,16 +546,7 @@ class RegistrationApprovalGateTests(TestCase):
             )
 
         phone = "01740000109"
-        token = self._verified_token(phone)
-        user, membership = register_user_with_otp(
-            phone_number=phone,
-            pin="1357",
-            name="API Student",
-            verification_token=token,
-            mode="join",
-            institution_id=self.school.id,
-            role=UserRole.STUDENT,
-        )
+        user, membership = self._pending_member(phone, self.school, UserRole.STUDENT, "API Student")
 
         login_response = self.client.post(
             "/api/v1/auth/login/",
@@ -607,51 +577,21 @@ class RegistrationApprovalGateTests(TestCase):
             ).exists()
         )
 
-    def test_end_to_end_self_serve_onboarding_and_limited_access(self):
-        """Create a school, join as teacher, verify limited access, then approve."""
+    def test_end_to_end_leadership_onboarding_and_code_join(self):
+        """Lead signs up solo, onboards a school, then a teacher joins by code."""
         from apps.teachers.models import TeacherProfile
 
         phone = "01740000111"
         token = self._verified_token(phone)
-        head, _ = register_user_with_otp(
+        head, membership = register_user_with_otp(
             phone_number=phone,
             pin="1357",
             name="E2E Head",
             verification_token=token,
             mode="create",
-            institution_name="E2E Model School",
-            institution_type=InstitutionType.SCHOOL,
+            role=UserRole.HEAD_TEACHER,
         )
-        institution = Institution.objects.get(created_by=head)
-
-        teacher_phone = "01740000112"
-        teacher_token = self._verified_token(teacher_phone)
-        teacher, membership = register_user_with_otp(
-            phone_number=teacher_phone,
-            pin="2468",
-            name="E2E Teacher",
-            verification_token=teacher_token,
-            mode="join",
-            institution_id=institution.id,
-            role=UserRole.TEACHER,
-        )
-
-        pending_login = self.client.post(
-            "/api/v1/auth/login/",
-            {"phone_number": teacher_phone, "pin": "2468"},
-            content_type="application/json",
-        )
-        self.assertEqual(pending_login.status_code, 200)
-        pending_payload = pending_login.json()
-        self.assertEqual(pending_payload["memberships"], [])
-        self.assertEqual(len(pending_payload["pending_memberships"]), 1)
-
-        pending_access = self.client.get(
-            "/api/v1/students/",
-            HTTP_AUTHORIZATION=f"Bearer {pending_payload['access_token']}",
-            HTTP_X_INSTITUTION_ID=str(institution.id),
-        )
-        self.assertIn(pending_access.status_code, (401, 403, 404))
+        self.assertIsNone(membership)
 
         head_login = self.client.post(
             "/api/v1/auth/login/",
@@ -659,16 +599,34 @@ class RegistrationApprovalGateTests(TestCase):
             content_type="application/json",
         )
         head_access = head_login.json()["access_token"]
-        approval = self.client.post(
-            f"/api/v1/institutions/{institution.id}/memberships/{membership.id}/approve/",
-            {},
+
+        onboard = self.client.post(
+            "/api/v1/institutions/onboard/",
+            {"name": "E2E Model School", "institution_type": "SCHOOL"},
             content_type="application/json",
             HTTP_AUTHORIZATION=f"Bearer {head_access}",
         )
-        self.assertEqual(approval.status_code, 200)
+        self.assertEqual(onboard.status_code, 201)
+        institution_id = onboard.json()["institution"]["id"]
+        join_code = onboard.json()["institution"]["code"]
+        self.assertTrue(join_code)
+
+        teacher_phone = "01740000112"
+        teacher_token = self._verified_token(teacher_phone)
+        teacher, teacher_membership = register_user_with_otp(
+            phone_number=teacher_phone,
+            pin="2468",
+            name="E2E Teacher",
+            verification_token=teacher_token,
+            mode="join",
+            institution_code=join_code,
+            role=UserRole.TEACHER,
+        )
+        self.assertEqual(teacher.status, UserStatus.ACTIVE)
+        self.assertEqual(teacher_membership.status, MembershipStatus.ACTIVE)
         self.assertTrue(
             TeacherProfile.all_objects.filter(
-                institution=institution, membership_id=membership.id
+                institution_id=institution_id, membership=teacher_membership
             ).exists()
         )
 
@@ -682,4 +640,11 @@ class RegistrationApprovalGateTests(TestCase):
         self.assertEqual(len(active_payload["memberships"]), 1)
         self.assertEqual(active_payload["memberships"][0]["status"], MembershipStatus.ACTIVE)
         self.assertEqual(active_payload["memberships"][0]["institution_type"], "SCHOOL")
-        self.assertIsNotNone(teacher.id)
+        self.assertEqual(active_payload["memberships"][0]["institution_code"], join_code)
+
+        access = self.client.get(
+            "/api/v1/academic-years/",
+            HTTP_AUTHORIZATION=f"Bearer {active_payload['access_token']}",
+            HTTP_X_INSTITUTION_ID=str(institution_id),
+        )
+        self.assertEqual(access.status_code, 200)

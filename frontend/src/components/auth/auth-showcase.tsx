@@ -221,11 +221,7 @@ export function AuthShowcase() {
             {currentStep === 'pending' && (
               <RegistrationPending
                 phone={registeredData?.phone || activePhone}
-                institutionName={
-                  registeredData?.institutionId === 'inst-003'
-                    ? 'উচ্চতর গণিত ও বিজ্ঞান কোচিং'
-                    : 'আদর্শ উচ্চ বিদ্যালয়'
-                }
+                institutionName={registeredData?.schoolCode || ''}
                 onBackToLogin={() => setCurrentStep('login')}
               />
             )}

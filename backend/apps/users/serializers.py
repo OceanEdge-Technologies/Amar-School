@@ -93,6 +93,7 @@ class ResetPinSerializer(serializers.Serializer):
 
 class InstitutionMembershipSerializer(serializers.ModelSerializer):
     institution_name = serializers.CharField(source="institution.name", read_only=True)
+    institution_code = serializers.CharField(source="institution.code", read_only=True)
     institution_type = serializers.CharField(source="institution.institution_type", read_only=True)
     user_phone = serializers.CharField(source="user.phone_number", read_only=True)
     user_name = serializers.CharField(source="user.name", read_only=True)
@@ -105,6 +106,7 @@ class InstitutionMembershipSerializer(serializers.ModelSerializer):
             "id",
             "institution",
             "institution_name",
+            "institution_code",
             "institution_type",
             "user",
             "user_phone",
@@ -205,10 +207,21 @@ class RegisterWithOTPSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {"institution_id": "Do not select an institution when creating a new one."}
                 )
-            if len(attrs.get("institution_name", "").strip()) < 2:
-                raise serializers.ValidationError(
-                    {"institution_name": "Institution name is required."}
-                )
+            institution_name = attrs.get("institution_name", "").strip()
+            if not institution_name:
+                # Account-only leadership sign-up. The head teacher/director
+                # creates the institution in the onboarding step after login.
+                if role not in (UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR):
+                    raise serializers.ValidationError(
+                        {
+                            "role": (
+                                "Choose Head Teacher or Coaching Director to start "
+                                "a new institution."
+                            )
+                        }
+                    )
+                attrs["role"] = role
+                return attrs
 
             expected_role = (
                 UserRole.COACHING_DIRECTOR
@@ -227,9 +240,10 @@ class RegisterWithOTPSerializer(serializers.Serializer):
             attrs["role"] = expected_role
             return attrs
 
-        if mode == "join" and not institution_id:
+        institution_code = (attrs.get("institution_code") or "").strip().lower()
+        if mode == "join" and not institution_id and not institution_code:
             raise serializers.ValidationError(
-                {"institution_id": "Select the institution you want to join."}
+                {"institution_code": "Enter the institution's join code."}
             )
 
         if institution_id and role not in (

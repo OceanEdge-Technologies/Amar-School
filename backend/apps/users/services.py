@@ -896,13 +896,14 @@ def register_user_with_otp(
     institution_type: str = InstitutionType.SCHOOL,
     institution_code: str = "",
 ) -> tuple[User, InstitutionMembership | None]:
-    """Register a verified user and either create or request an institution.
+    """Register a verified user and either create or join an institution.
 
-    ``mode="create"`` creates a new institution and makes the registrant its
-    active Head Teacher (school) or Coaching Director (coaching center).
-    ``mode="join"`` creates a PENDING membership that requires approval by the
-    institution's existing leadership. The global account remains active so the
-    applicant can sign in to a limited "awaiting approval" screen.
+    ``mode="create"`` with an ``institution_name`` creates the institution
+    immediately and makes the registrant its active Head Teacher (school) or
+    Coaching Director (coaching center). Without a name the account is created
+    alone and the institution is created in the onboarding step after login.
+    ``mode="join"`` joins the institution identified by ``institution_code``
+    (or a legacy ``institution_id``) with an active membership.
     """
     normalized_phone = normalize_phone_number(phone_number)
     is_create = mode == "create"
@@ -939,19 +940,22 @@ def register_user_with_otp(
     if is_create:
         if institution_type not in InstitutionType.values:
             raise ValidationError({"institution_type": _("Unsupported institution type.")})
-        if not institution_name.strip():
-            raise ValidationError({"institution_name": _("Institution name is required.")})
-        expected_role = _leadership_role_for(institution_type)
-        if role in LEADERSHIP_MEMBERSHIP_ROLES and role != expected_role:
+        if institution_name.strip():
+            expected_role = _leadership_role_for(institution_type)
+            if role in LEADERSHIP_MEMBERSHIP_ROLES and role != expected_role:
+                raise ValidationError(
+                    {
+                        "role": _(
+                            "The creator of a new institution must register as its "
+                            "Head Teacher or Coaching Director."
+                        )
+                    }
+                )
+            role = expected_role
+        elif role not in LEADERSHIP_MEMBERSHIP_ROLES:
             raise ValidationError(
-                {
-                    "role": _(
-                        "The creator of a new institution must register as its "
-                        "Head Teacher or Coaching Director."
-                    )
-                }
+                {"role": _("Head Teacher or Coaching Director role is required.")}
             )
-        role = expected_role
 
     # 3. Create the global account. OTP verification makes the account usable;
     # tenant access is still governed by membership status.
@@ -966,7 +970,16 @@ def register_user_with_otp(
     log_user_registered(user, actor=actor)
 
     # 4a. Self-service institution creation: creator becomes active leadership.
+    # Without an institution name the leadership account is created on its own;
+    # the institution is created later during onboarding.
     if is_create:
+        if not institution_name.strip():
+            if role not in LEADERSHIP_MEMBERSHIP_ROLES:
+                raise ValidationError(
+                    {"role": _("Head Teacher or Coaching Director role is required.")}
+                )
+            return user, None
+
         requested_code = slugify(institution_code) if institution_code else ""
         if requested_code and Institution.objects.filter(code=requested_code).exists():
             raise ValidationError(
@@ -990,9 +1003,19 @@ def register_user_with_otp(
         )
         return user, membership
 
-    # 4b. Join request: membership stays pending until leadership approves it.
+    # 4b. Join an institution with its join code (or a legacy institution id).
+    # Code joins are active immediately; there is no approval step.
     membership = None
-    if institution_id:
+    institution = None
+    if institution_code.strip():
+        institution = Institution.objects.filter(
+            code__iexact=institution_code.strip().lower()
+        ).first()
+        if institution is None:
+            raise ValidationError(
+                {"institution_code": _("No institution found with this join code.")}
+            )
+    elif institution_id:
         try:
             institution = Institution.objects.get(id=institution_id)
         except Institution.DoesNotExist:
@@ -1000,12 +1023,12 @@ def register_user_with_otp(
                 _(f"Institution with ID {institution_id} does not exist.")
             ) from None
 
+    if institution is not None:
         if role not in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT):
             raise ValidationError(
                 {
                     "role": _(
-                        "Only teachers, staff and students may request to join an "
-                        "existing institution."
+                        "Only teachers, staff and students may join an " "existing institution."
                     )
                 }
             )
@@ -1014,10 +1037,26 @@ def register_user_with_otp(
             user=user,
             institution=institution,
             role=role,
-            status=MembershipStatus.PENDING,
+            status=MembershipStatus.ACTIVE,
             is_primary=True,
             actor=actor,
         )
+
+        # Provision the role profile so code-joined teachers appear in the
+        # teacher directory immediately. Students are enrolled by leadership
+        # from the Students screen once their class/year details are known.
+        if role == UserRole.TEACHER:
+            from apps.teachers.models import TeacherProfile
+
+            TeacherProfile.all_objects.get_or_create(
+                institution=institution,
+                membership=membership,
+                defaults={
+                    "name_bn": user.name or user.phone_number,
+                    "name_en": user.name or user.phone_number,
+                    "designation": "Teacher",
+                },
+            )
 
     return user, membership
 

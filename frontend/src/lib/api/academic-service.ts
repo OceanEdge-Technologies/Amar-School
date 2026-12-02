@@ -21,6 +21,7 @@ import {
   HolidayRecord,
   InstitutionMembershipRecord,
   PromoteStudentPayload,
+  RequestOptions,
   UpdateClassPayload,
 } from './types';
 
@@ -123,8 +124,15 @@ export const academicService = {
   /**
    * Create class or coaching batch (POST /api/v1/classes/)
    */
-  async createClass(payload: CreateClassPayload): Promise<AcademicClassRecord> {
-    return apiClient.post<AcademicClassRecord>(API_ENDPOINTS.CLASSES_GRADES_BATCHES.path, payload);
+  async createClass(
+    payload: CreateClassPayload,
+    options?: RequestOptions,
+  ): Promise<AcademicClassRecord> {
+    const path = API_ENDPOINTS.CLASSES_GRADES_BATCHES.path;
+    if (options) {
+      return apiClient.post<AcademicClassRecord>(path, payload, options);
+    }
+    return apiClient.post<AcademicClassRecord>(path, payload);
   },
 
   /**

@@ -9,12 +9,10 @@ from apps.institutions.models import Institution, InstitutionType
 from apps.users.models import (
     InstitutionMembership,
     MembershipStatus,
-    OTPPurpose,
     User,
     UserRole,
     UserStatus,
 )
-from apps.users.services import create_otp_challenge, verify_otp_challenge
 
 
 class OTPAndRegistrationAPITests(APITestCase):
@@ -103,7 +101,7 @@ class OTPAndRegistrationAPITests(APITestCase):
         self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED)
         self.assertEqual(reg_resp.data["user"]["phone_number"], self.normalized_phone)
         self.assertEqual(reg_resp.data["user"]["status"], UserStatus.ACTIVE)
-        self.assertEqual(reg_resp.data["membership"]["status"], MembershipStatus.PENDING)
+        self.assertEqual(reg_resp.data["membership"]["status"], MembershipStatus.ACTIVE)
 
     def test_api_otp_verify_with_invalid_code(self):
         """Submitting invalid OTP code returns 400 Bad Request."""
@@ -129,24 +127,17 @@ class OTPAndRegistrationAPITests(APITestCase):
 
     def test_api_approval_endpoints(self):
         """Approve and reject membership API endpoints."""
-        phone = "01733445566"
-        _, code = create_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION)
-        _, token = verify_otp_challenge(phone, purpose=OTPPurpose.REGISTRATION, otp_code=code)
-
-        register_url = reverse("api_v1:users:auth-register")
-        reg_resp = self.client.post(
-            register_url,
-            {
-                "phone_number": phone,
-                "pin": "1357",
-                "name": "Applicant To Approve",
-                "verification_token": token,
-                "institution_id": self.school.id,
-                "role": "STUDENT",
-            },
-            format="json",
+        applicant = User.objects.create_user(
+            phone_number="01733445566", pin="1357", name="Applicant To Approve"
         )
-        membership_id = reg_resp.data["membership"]["id"]
+        membership = InstitutionMembership.all_objects.create(
+            institution=self.school,
+            user=applicant,
+            role=UserRole.STUDENT,
+            status=MembershipStatus.PENDING,
+            is_primary=True,
+        )
+        membership_id = membership.id
 
         # Authenticate as Head Teacher
         self.client.force_authenticate(user=self.head_teacher)
@@ -160,20 +151,17 @@ class OTPAndRegistrationAPITests(APITestCase):
         self.assertEqual(approve_resp.data["status"], MembershipStatus.ACTIVE)
 
         # Unauthenticated approval attempt on another pending member
-        phone_other = "01744556677"
-        _, c2 = create_otp_challenge(phone_other, purpose=OTPPurpose.REGISTRATION)
-        _, t2 = verify_otp_challenge(phone_other, purpose=OTPPurpose.REGISTRATION, otp_code=c2)
-        reg_other = self.client.post(
-            register_url,
-            {
-                "phone_number": phone_other,
-                "pin": "1357",
-                "verification_token": t2,
-                "institution_id": self.school.id,
-            },
-            format="json",
+        other_applicant = User.objects.create_user(
+            phone_number="01744556677", pin="1357", name="Other Applicant"
         )
-        m2_id = reg_other.data["membership"]["id"]
+        m2 = InstitutionMembership.all_objects.create(
+            institution=self.school,
+            user=other_applicant,
+            role=UserRole.STUDENT,
+            status=MembershipStatus.PENDING,
+            is_primary=True,
+        )
+        m2_id = m2.id
 
         self.client.force_authenticate(user=None)
         unauth_resp = self.client.post(

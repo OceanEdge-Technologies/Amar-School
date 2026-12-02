@@ -212,7 +212,6 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       renderWithI18n(
         <RegistrationForm
           onSubmit={handleSubmit}
-          institutionOptions={[{ value: '1', label: 'Adarsha High School' }]}
         />,
       );
 
@@ -230,7 +229,6 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       renderWithI18n(
         <RegistrationForm
           onSubmit={handleSubmit}
-          institutionOptions={[{ value: '1', label: 'Adarsha High School' }]}
         />,
       );
 
@@ -262,7 +260,6 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       renderWithI18n(
         <RegistrationForm
           onSubmit={handleSubmit}
-          institutionOptions={[{ value: '1', label: 'Adarsha High School' }]}
         />,
       );
 
@@ -296,26 +293,13 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       );
     });
 
-    it('lets the user search and select an institution by Bangla or English name', () => {
-      renderWithI18n(
-        <RegistrationForm
-          onSubmit={vi.fn()}
-          institutionOptions={[
-            { value: '1', label: 'UAT Model School (uat-model)' },
-            { value: '2', label: 'আদর্শ উচ্চ বিদ্যালয় (adarsha)' },
-          ]}
-        />,
-      );
+    it('asks non-leaders for the school join code instead of a school list', () => {
+      renderWithI18n(<RegistrationForm onSubmit={vi.fn()} />);
 
-      const institution = screen.getByRole('combobox', { name: /প্রতিষ্ঠান/i });
-      fireEvent.click(institution);
-      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'আদর্শ' } });
+      fireEvent.change(screen.getByLabelText(/আপনি কে/i), { target: { value: 'TEACHER' } });
 
-      expect(screen.getByRole('option', { name: /আদর্শ উচ্চ বিদ্যালয়/i })).toBeInTheDocument();
-      expect(screen.queryByRole('option', { name: /UAT Model School/i })).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('option', { name: /আদর্শ উচ্চ বিদ্যালয়/i }));
-      expect(institution).toHaveTextContent('আদর্শ উচ্চ বিদ্যালয় (adarsha)');
+      expect(screen.getByLabelText(/প্রতিষ্ঠানের জয়েন কোড/i)).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: /প্রতিষ্ঠান/i })).not.toBeInTheDocument();
     });
   });
 

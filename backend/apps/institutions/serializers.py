@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from .models import Institution
+from .models import Institution, InstitutionType
 
 
 class InstitutionSerializer(serializers.ModelSerializer):
@@ -36,6 +36,26 @@ class InstitutionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Code must contain only lowercase alphanumeric characters and hyphens."
             )
+        return code
+
+
+class InstitutionOnboardSerializer(serializers.Serializer):
+    """Create the first institution for a leadership account after sign-up."""
+
+    name = serializers.CharField(max_length=255, min_length=2)
+    institution_type = serializers.ChoiceField(
+        choices=InstitutionType.choices, default=InstitutionType.SCHOOL
+    )
+    code = serializers.SlugField(max_length=50, required=False, allow_blank=True, default="")
+
+    def validate_code(self, value):
+        code = value.strip().lower()
+        if code and not code.replace("-", "").isalnum():
+            raise serializers.ValidationError(
+                "Code must contain only lowercase alphanumeric characters and hyphens."
+            )
+        if code and Institution.objects.filter(code=code).exists():
+            raise serializers.ValidationError("An institution with this code already exists.")
         return code
 
 

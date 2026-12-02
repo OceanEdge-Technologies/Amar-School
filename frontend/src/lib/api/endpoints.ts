@@ -160,6 +160,13 @@ export const API_ENDPOINTS = {
     module: 'M3_PLATFORM',
     description: 'Retrieve current tenant institution profile and settings',
   },
+  INSTITUTIONS_ONBOARD: {
+    path: '/institutions/onboard/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Create the first institution for a leadership account after sign-up',
+  },
   INSTITUTION_DETAIL: {
     path: '/institutions/:id/',
     method: 'GET',

@@ -24,6 +24,7 @@ function VerifyOTPContent() {
   const institutionType = searchParams?.get('institution_type') || '';
   const mode = searchParams?.get('mode') || '';
   const role = searchParams?.get('role') || '';
+  const schoolCode = searchParams?.get('school_code') || '';
   const queryCooldown = Number(searchParams?.get('cooldown') || '') || 300;
   const hasQueryCooldown = Boolean(searchParams?.get('cooldown'));
   const queryNotice = searchParams?.get('notice');
@@ -146,6 +147,7 @@ function VerifyOTPContent() {
         if (institutionType) params.set('institution_type', institutionType);
         if (mode) params.set('mode', mode);
         if (role) params.set('role', role);
+        if (schoolCode) params.set('school_code', schoolCode);
         router.push(`/register?${params.toString()}`);
       } else if (purpose === 'PIN_RESET' || purpose === 'RESET_PIN') {
         const token = res.data?.verification_token || res.verification_token || '';

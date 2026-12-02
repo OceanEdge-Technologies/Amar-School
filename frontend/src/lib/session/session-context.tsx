@@ -142,6 +142,7 @@ export function isRouteAccessible(
     '/register',
     '/verify-otp',
     '/registration-pending',
+    '/onboarding',
     '/unauthorized',
   ];
   if (pathname === '/' || publicPrefixes.some((prefix) => pathname.startsWith(prefix))) {
@@ -456,9 +457,17 @@ export function SessionProvider({
 
   const isRouteAllowed = React.useCallback(
     (pathname: string) => {
-      if (sessionStatus === 'PENDING_APPROVAL' || sessionStatus === 'NO_MEMBERSHIP') {
+      if (sessionStatus === 'PENDING_APPROVAL') {
         return (
           pathname.startsWith('/registration-pending') || pathname === '/login' || pathname === '/'
+        );
+      }
+      if (sessionStatus === 'NO_MEMBERSHIP') {
+        return (
+          pathname.startsWith('/onboarding') ||
+          pathname.startsWith('/registration-pending') ||
+          pathname === '/login' ||
+          pathname === '/'
         );
       }
       return isRouteAccessible(pathname, currentRole, institutionType);
