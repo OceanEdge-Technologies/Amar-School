@@ -8,6 +8,7 @@ import { InstitutionProfile } from '@/types/features';
 
 export const SAMPLE_INSTITUTION_PROFILE: InstitutionProfile = {
   id: 'inst-sch-01',
+  code: 'mirpur-adarsha',
   nameBn: 'মিরপুর আদর্শ উচ্চ বিদ্যালয়',
   nameEn: 'Mirpur Adarsha High School',
   type: 'SCHOOL',

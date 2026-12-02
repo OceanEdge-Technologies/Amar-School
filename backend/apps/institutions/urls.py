@@ -6,6 +6,7 @@ from .views import (
     CurrentTenantView,
     InstitutionDetailView,
     InstitutionListCreateView,
+    InstitutionOnboardView,
     PublicInstitutionListView,
 )
 
@@ -18,6 +19,11 @@ urlpatterns = [
         "institutions/public/",
         PublicInstitutionListView.as_view(),
         name="institution-public-list",
+    ),
+    path(
+        "institutions/onboard/",
+        InstitutionOnboardView.as_view(),
+        name="institution-onboard",
     ),
     path("institutions/<str:id>/", InstitutionDetailView.as_view(), name="institution-detail"),
 ]

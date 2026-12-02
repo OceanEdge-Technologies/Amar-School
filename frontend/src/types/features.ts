@@ -24,6 +24,7 @@ export interface TeacherRecord {
 
 export interface InstitutionProfile {
   id: string;
+  code: string;
   nameBn: string;
   nameEn: string;
   type: 'SCHOOL' | 'COACHING_CENTER';

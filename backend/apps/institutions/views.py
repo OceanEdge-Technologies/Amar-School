@@ -1,19 +1,31 @@
 """API views for Institutions and tenant resolution."""
 
 import uuid
+from datetime import date
 
+from django.db import transaction
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.users.models import UserRole
+from apps.academic.constants import AcademicYearStatus
+from apps.academic.models import AcademicYear
+from apps.academic.serializers import AcademicYearSerializer
+from apps.users.models import InstitutionMembership, MembershipStatus, UserRole
 from apps.users.permissions import get_active_membership
+from apps.users.serializers import InstitutionMembershipSerializer
+from apps.users.services import _institution_code_for, add_institution_membership
 
 from .context import get_current_tenant, get_current_tenant_id
-from .models import Institution, InstitutionStatus
-from .serializers import InstitutionSerializer, PublicInstitutionSerializer
+from .models import Institution, InstitutionStatus, InstitutionType
+from .serializers import (
+    InstitutionOnboardSerializer,
+    InstitutionSerializer,
+    PublicInstitutionSerializer,
+)
 
 
 def is_platform_staff(user) -> bool:
@@ -135,3 +147,69 @@ class PublicInstitutionListView(generics.ListAPIView):
 
     def get_queryset(self):
         return Institution.objects.filter(status=InstitutionStatus.ACTIVE).order_by("name")
+
+
+class InstitutionOnboardView(APIView):
+    """Create the first institution for a leadership account after sign-up.
+
+    Used by the post-registration onboarding flow: a Head Teacher or Coaching
+    Director signs up without a school, then creates it here. The creator
+    becomes active leadership and a default academic year is created so classes
+    and the timetable work immediately. The generated ``code`` is the join code
+    teachers and students use to join the institution.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if InstitutionMembership.all_objects.filter(
+            user=request.user, status=MembershipStatus.ACTIVE
+        ).exists():
+            raise PermissionDenied("This account already belongs to an institution.")
+
+        serializer = InstitutionOnboardSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        institution_type = data["institution_type"]
+        leadership_role = (
+            UserRole.COACHING_DIRECTOR
+            if institution_type == InstitutionType.COACHING_CENTER
+            else UserRole.HEAD_TEACHER
+        )
+
+        with transaction.atomic():
+            institution = Institution.objects.create(
+                name=data["name"].strip(),
+                code=data.get("code") or _institution_code_for(data["name"], institution_type),
+                institution_type=institution_type,
+                contact_phone=getattr(request.user, "phone_number", ""),
+                created_by=request.user,
+            )
+            membership = add_institution_membership(
+                user=request.user,
+                institution=institution,
+                role=leadership_role,
+                status=MembershipStatus.ACTIVE,
+                is_primary=True,
+                actor=None,
+            )
+            year = timezone.localdate().year
+            academic_year = AcademicYear.objects.create(
+                institution=institution,
+                name=str(year),
+                code=f"ay-{year}",
+                start_date=date(year, 1, 1),
+                end_date=date(year, 12, 31),
+                status=AcademicYearStatus.ACTIVE,
+                is_active=True,
+            )
+
+        return Response(
+            {
+                "institution": InstitutionSerializer(institution).data,
+                "membership": InstitutionMembershipSerializer(membership).data,
+                "academic_year": AcademicYearSerializer(academic_year).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )

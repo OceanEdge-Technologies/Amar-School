@@ -66,7 +66,7 @@ export function QuickActions({
       </CardHeader>
 
       <CardContent>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3">
           {actions.map((action) => {
             const actionTitle = isBn ? action.titleBn : action.titleEn;
             const actionDesc = isBn ? action.descriptionBn : action.descriptionEn;
@@ -81,8 +81,8 @@ export function QuickActions({
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-800 transition-colors group-hover:bg-emerald-600 group-hover:text-white dark:bg-emerald-900/60 dark:text-emerald-300">
                   <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                 </div>
-                <div className="space-y-0.5 pr-4">
-                  <p className="text-sm font-semibold text-slate-900 group-hover:text-emerald-900 dark:text-slate-100 dark:group-hover:text-emerald-300">
+                <div className="min-w-0 flex-1 space-y-0.5 pr-4">
+                  <p className="text-sm font-semibold break-words text-slate-900 group-hover:text-emerald-900 dark:text-slate-100 dark:group-hover:text-emerald-300">
                     {actionTitle}
                   </p>
                   <p className="line-clamp-1 text-xs text-slate-500 dark:text-slate-400">

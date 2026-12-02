@@ -21,11 +21,12 @@ export default function DashboardGroupLayout({ children }: { children: React.Rea
 
   React.useEffect(() => {
     if (isLoading) return;
-    if (sessionStatus === 'PENDING_APPROVAL' || sessionStatus === 'NO_MEMBERSHIP') {
-      const state = sessionStatus === 'NO_MEMBERSHIP' ? '&state=no-membership' : '';
-      router.replace(
-        `/registration-pending?phone=${encodeURIComponent(user.phone_number)}${state}`,
-      );
+    if (sessionStatus === 'PENDING_APPROVAL') {
+      router.replace(`/registration-pending?phone=${encodeURIComponent(user.phone_number)}`);
+      return;
+    }
+    if (sessionStatus === 'NO_MEMBERSHIP') {
+      router.replace('/onboarding');
       return;
     }
     if (sessionStatus === 'UNAUTHENTICATED' || sessionStatus === 'EXPIRED') {

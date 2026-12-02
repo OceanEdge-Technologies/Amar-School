@@ -84,3 +84,7 @@ Thumbs.db
 
 # Ignore symlinked dependency trees as well as directories
 node_modules
+
+# Celery beat runtime schedule (local/dev)
+celerybeat-schedule
+backend/celerybeat-schedule
