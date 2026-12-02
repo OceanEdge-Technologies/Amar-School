@@ -305,7 +305,11 @@ export function SearchableSelect({
       </div>
 
       {error && (
-        <p id={errorId} className="text-xs font-medium text-rose-600 dark:text-rose-400" role="alert">
+        <p
+          id={errorId}
+          className="text-xs font-medium text-rose-600 dark:text-rose-400"
+          role="alert"
+        >
           {error}
         </p>
       )}

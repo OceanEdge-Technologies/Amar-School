@@ -1114,7 +1114,7 @@ export function TimetableWorkflow() {
                             >
                               <div
                                 className={`rounded bg-emerald-50 p-1.5 dark:bg-emerald-950/30${
-                                  canManage ? ' cursor-pointer' : ''
+                                  canManage ? 'cursor-pointer' : ''
                                 }`}
                                 onClick={canManage ? () => openEditCell(row) : undefined}
                               >

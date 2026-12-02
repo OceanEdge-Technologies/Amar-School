@@ -209,11 +209,7 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
   describe('RegistrationForm', () => {
     it('validates required names, phone, and matching PINs', () => {
       const handleSubmit = vi.fn();
-      renderWithI18n(
-        <RegistrationForm
-          onSubmit={handleSubmit}
-        />,
-      );
+      renderWithI18n(<RegistrationForm onSubmit={handleSubmit} />);
 
       const submitBtn = screen.getByRole('button', { name: /আবেদন জমা দিন/i });
       fireEvent.click(submitBtn);
@@ -224,44 +220,11 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       expect(screen.getByText(/সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নম্বর দিন/i)).toBeInTheDocument();
     });
 
-    it('flags mismatched PIN and confirm PIN', () => {
+    it('asks for the PIN only once', () => {
       const handleSubmit = vi.fn();
-      renderWithI18n(
-        <RegistrationForm
-          onSubmit={handleSubmit}
-        />,
-      );
+      renderWithI18n(<RegistrationForm onSubmit={handleSubmit} />);
 
-      fireEvent.change(screen.getByLabelText(/পূর্ণ নাম \(বাংলায়\)/i), {
-        target: { value: 'সাকিব হাসান' },
-      });
-      fireEvent.change(screen.getByLabelText(/পূর্ণ নাম \(ইংরেজিতে\)/i), {
-        target: { value: 'Shakib Hasan' },
-      });
-      fireEvent.change(screen.getByRole('textbox', { name: /মোবাইল নম্বর/i }), {
-        target: { value: '01711000001' },
-      });
-      fireEvent.change(screen.getByLabelText(/^৬ ডিজিটের পিন/i), {
-        target: { value: '123456' },
-      });
-      fireEvent.change(screen.getByLabelText(/পিন নিশ্চিত করুন/i), {
-        target: { value: '654321' },
-      });
-
-      const submitBtn = screen.getByRole('button', { name: /আবেদন জমা দিন/i });
-      fireEvent.click(submitBtn);
-
-      expect(handleSubmit).not.toHaveBeenCalled();
-      expect(screen.getByText(/দুই ঘরের পিন নম্বর মেলেনি/i)).toBeInTheDocument();
-    });
-
-    it('submits successfully with valid data', () => {
-      const handleSubmit = vi.fn();
-      renderWithI18n(
-        <RegistrationForm
-          onSubmit={handleSubmit}
-        />,
-      );
+      expect(screen.queryByLabelText(/পিন নিশ্চিত করুন/i)).not.toBeInTheDocument();
 
       fireEvent.change(screen.getByLabelText(/পূর্ণ নাম \(বাংলায়\)/i), {
         target: { value: 'সাকিব হাসান' },
@@ -275,7 +238,29 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       fireEvent.change(screen.getByLabelText(/^৬ ডিজিটের পিন/i), {
         target: { value: '246810' },
       });
-      fireEvent.change(screen.getByLabelText(/পিন নিশ্চিত করুন/i), {
+
+      const submitBtn = screen.getByRole('button', { name: /আবেদন জমা দিন/i });
+      fireEvent.click(submitBtn);
+
+      expect(handleSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ phone: '01711000001', pin: '246810' }),
+      );
+    });
+
+    it('submits successfully with valid data', () => {
+      const handleSubmit = vi.fn();
+      renderWithI18n(<RegistrationForm onSubmit={handleSubmit} />);
+
+      fireEvent.change(screen.getByLabelText(/পূর্ণ নাম \(বাংলায়\)/i), {
+        target: { value: 'সাকিব হাসান' },
+      });
+      fireEvent.change(screen.getByLabelText(/পূর্ণ নাম \(ইংরেজিতে\)/i), {
+        target: { value: 'Shakib Hasan' },
+      });
+      fireEvent.change(screen.getByRole('textbox', { name: /মোবাইল নম্বর/i }), {
+        target: { value: '01711000001' },
+      });
+      fireEvent.change(screen.getByLabelText(/^৬ ডিজিটের পিন/i), {
         target: { value: '246810' },
       });
 
@@ -288,7 +273,6 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
           fullNameEn: 'Shakib Hasan',
           phone: '01711000001',
           pin: '246810',
-          confirmPin: '246810',
         }),
       );
     });
