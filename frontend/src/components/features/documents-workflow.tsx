@@ -299,9 +299,7 @@ export function DocumentsWorkflow() {
           : message;
       showFeedback(
         null,
-        isBn
-          ? `নথি আপলোড ব্যর্থ হয়েছে: ${withQuota}`
-          : `Document upload failed: ${withQuota}`,
+        isBn ? `নথি আপলোড ব্যর্থ হয়েছে: ${withQuota}` : `Document upload failed: ${withQuota}`,
       );
     } finally {
       setIsUploading(false);
@@ -456,9 +454,7 @@ export function DocumentsWorkflow() {
           <CardContent className="space-y-2 p-4">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-emerald-600" />
-              <p className="text-xs text-slate-500">
-                {isBn ? 'স্টোরেজ ব্যবহার' : 'Storage used'}
-              </p>
+              <p className="text-xs text-slate-500">{isBn ? 'স্টোরেজ ব্যবহার' : 'Storage used'}</p>
             </div>
             <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
               {storageUsage

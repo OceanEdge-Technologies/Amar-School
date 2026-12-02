@@ -463,8 +463,14 @@ export function SettingsWorkflow() {
                     }
                   }}
                 >
-                  {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copiedCode ? (isBn ? 'কপি হয়েছে' : 'Copied') : isBn ? 'কপি' : 'Copy'}</span>
+                  {copiedCode ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {copiedCode ? (isBn ? 'কপি হয়েছে' : 'Copied') : isBn ? 'কপি' : 'Copy'}
+                  </span>
                 </Button>
               </div>
             </CardContent>
@@ -894,9 +900,7 @@ export function SettingsWorkflow() {
                         ? 0
                         : Math.min(
                             100,
-                            Math.round(
-                              (storageUsage.used_bytes / storageUsage.limit_bytes) * 100,
-                            ),
+                            Math.round((storageUsage.used_bytes / storageUsage.limit_bytes) * 100),
                           )
                     }
                     className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
@@ -927,9 +931,7 @@ export function SettingsWorkflow() {
                 </>
               ) : (
                 <p className="text-xs text-slate-500">
-                  {isBn
-                    ? 'স্টোরেজ ব্যবহারের তথ্য পাওয়া যায়নি।'
-                    : 'Storage usage could not be loaded.'}
+                  {isBn ? 'স্টোরেজ ব্যবহারের তথ্য পাওয়া যায়নি।' : 'Storage usage could not be loaded.'}
                 </p>
               )}
             </CardContent>

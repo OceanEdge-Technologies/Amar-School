@@ -21,7 +21,6 @@ export interface RegistrationFormData {
   mode: RegistrationMode;
   schoolCode: string;
   pin: string;
-  confirmPin: string;
 }
 
 const LEADER_ROLES: Role[] = ['HEAD_TEACHER', 'COACHING_DIRECTOR'];
@@ -74,7 +73,6 @@ export function RegistrationForm({
       mode: 'create',
       schoolCode: '',
       pin: '',
-      confirmPin: '',
       ...initialValues,
     };
     if (!merged.role || !REGISTRABLE_ROLES.includes(merged.role)) {
@@ -89,7 +87,6 @@ export function RegistrationForm({
     {},
   );
   const [showPin, setShowPin] = React.useState(false);
-  const [showConfirmPin, setShowConfirmPin] = React.useState(false);
 
   const validate = (): boolean => {
     const newErrors: Partial<Record<keyof RegistrationFormData, string>> = {};
@@ -134,11 +131,6 @@ export function RegistrationForm({
       newErrors.schoolCode = isBn
         ? 'প্রতিষ্ঠানের জয়েন কোড লিখুন'
         : 'Please enter the school join code';
-    }
-
-    // Confirm PIN validation
-    if (formData.pin !== formData.confirmPin) {
-      newErrors.confirmPin = dict.auth.pinMismatch;
     }
 
     setErrors(newErrors);
@@ -352,42 +344,6 @@ export function RegistrationForm({
               ? '৬ সংখ্যার পিন। ১২৩৪৫৬ বা ১১১১১১-এর মতো সহজ পিন ব্যবহার করবেন না।'
               : '6-digit PIN. Do not use simple PINs like 123456 or 111111.'
           }
-          disabled={isLoading}
-          required
-        />
-      </div>
-
-      {/* Confirm 6-Digit PIN */}
-      <div>
-        <Input
-          id="reg-confirm-pin"
-          type={showConfirmPin ? 'text' : 'password'}
-          inputMode="numeric"
-          maxLength={6}
-          label={dict.auth.confirmPinLabel}
-          placeholder={dict.auth.confirmPinPlaceholder}
-          value={formData.confirmPin}
-          onChange={(e) => {
-            const clean = e.target.value.replace(/\D/g, '').slice(0, 6);
-            setFormData({ ...formData, confirmPin: clean });
-            if (errors.confirmPin) setErrors({ ...errors, confirmPin: undefined });
-          }}
-          leftIcon={<Lock className="h-4 w-4 text-slate-400" aria-hidden="true" />}
-          rightIcon={
-            <button
-              type="button"
-              onClick={() => setShowConfirmPin((prev) => !prev)}
-              aria-label={showConfirmPin ? dict.auth.hidePin : dict.auth.showPin}
-              className="rounded p-1 text-slate-400 hover:text-slate-600 focus:ring-2 focus:ring-emerald-500 focus:outline-none dark:hover:text-slate-200"
-            >
-              {showConfirmPin ? (
-                <EyeOff className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Eye className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-          }
-          error={errors.confirmPin}
           disabled={isLoading}
           required
         />
