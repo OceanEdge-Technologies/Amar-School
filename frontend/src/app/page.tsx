@@ -1,13 +1,10 @@
-import { redirect } from 'next/navigation';
+import React from 'react';
+import { LandingPage } from '@/components/landing/landing-page';
 
 /**
- * Entry point for the shipped application.
- *
- * The design-system galleries that previously lived here are development
- * artefacts; they must never be served to end users. Authenticated users land
- * on the dashboard, everyone else is sent to the login screen by the
- * dashboard layout guard.
+ * Public root landing page served at `/`.
+ * Unauthenticated visitors see "Get Started"; authenticated users see "Go to Dashboard".
  */
 export default function HomePage() {
-  redirect('/dashboard');
+  return <LandingPage />;
 }
