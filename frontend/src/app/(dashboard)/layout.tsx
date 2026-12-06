@@ -9,8 +9,15 @@ import { RoleRouteGuard } from '@/components/layout/role-route-guard';
 export default function DashboardGroupLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { currentRole, institutionName, institutionType, user, isLoading, sessionStatus } =
-    useSession();
+  const {
+    currentRole,
+    institutionName,
+    institutionLogo,
+    institutionType,
+    user,
+    isLoading,
+    sessionStatus,
+  } = useSession();
 
   const [mounted, setMounted] = React.useState(false);
 
@@ -50,6 +57,7 @@ export default function DashboardGroupLayout({ children }: { children: React.Rea
     <AppShell
       currentRole={currentRole}
       institutionName={institutionName}
+      institutionLogo={institutionLogo}
       institutionType={institutionType}
       userName={user.name}
       activeHref={pathname}

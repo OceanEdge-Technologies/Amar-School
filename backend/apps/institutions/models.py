@@ -44,6 +44,18 @@ class Institution(models.Model):
     contact_phone = models.CharField(max_length=20, blank=True, default="")
     contact_email = models.EmailField(blank=True, default="")
     address = models.TextField(blank=True, default="")
+    eiin_or_reg_no = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        verbose_name=_("EIIN or Registration No"),
+    )
+    logo = models.FileField(
+        upload_to="institution_logos/",
+        null=True,
+        blank=True,
+        verbose_name=_("Institution Logo"),
+    )
     settings = models.JSONField(
         default=dict,
         blank=True,

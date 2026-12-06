@@ -859,11 +859,19 @@ def consume_verification_token(
     return challenge
 
 
+_JOIN_CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
 def _institution_code_for(name: str, institution_type: str) -> str:
     """Generate a unique, URL-safe institution code from a display name."""
     base = slugify(name)[:40].strip("-")
     if not base:
-        base = "school" if institution_type == InstitutionType.SCHOOL else "coaching"
+        prefix = "sch" if institution_type == InstitutionType.SCHOOL else "coa"
+        for _ in range(20):
+            candidate = f"{prefix}-{secrets.token_hex(3)}"
+            if not Institution.objects.filter(code=candidate).exists():
+                return candidate
+        base = prefix
 
     candidate = base
     suffix = 2
@@ -872,6 +880,18 @@ def _institution_code_for(name: str, institution_type: str) -> str:
         candidate = f"{base[: 50 - len(tail)]}{tail}"
         suffix += 1
     return candidate
+
+
+def generate_institution_join_code(name: str, institution_type: str) -> str:
+    """Generate a readable, non-guessable join code for a newly created institution."""
+    slug = slugify(name)[:16].strip("-")
+    prefix = slug or ("sch" if institution_type == InstitutionType.SCHOOL else "coa")
+    token_len = 4 if slug else 6
+    while True:
+        suffix = "".join(secrets.choice(_JOIN_CODE_ALPHABET) for _ in range(token_len))
+        candidate = f"{prefix[: 50 - token_len - 1]}-{suffix}"
+        if not Institution.objects.filter(code=candidate).exists():
+            return candidate
 
 
 def _leadership_role_for(institution_type: str) -> str:
@@ -895,6 +915,8 @@ def register_user_with_otp(
     institution_name: str = "",
     institution_type: str = InstitutionType.SCHOOL,
     institution_code: str = "",
+    name_bn: str = "",
+    name_en: str = "",
 ) -> tuple[User, InstitutionMembership | None]:
     """Register a verified user and either create or join an institution.
 
@@ -907,6 +929,7 @@ def register_user_with_otp(
     """
     normalized_phone = normalize_phone_number(phone_number)
     is_create = mode == "create"
+    display_name = name.strip() or name_bn.strip() or name_en.strip()
 
     # 1. Verify credentials and consume OTP
     if verification_token:
@@ -957,11 +980,39 @@ def register_user_with_otp(
                 {"role": _("Head Teacher or Coaching Director role is required.")}
             )
 
-    # 3. Create the global account. OTP verification makes the account usable;
+    # 3. Validate target institution early when joining by code or ID.
+    target_institution = None
+    if not is_create:
+        if institution_code.strip():
+            target_institution = Institution.objects.filter(
+                code__iexact=institution_code.strip().lower()
+            ).first()
+            if target_institution is None:
+                raise ValidationError(
+                    {"institution_code": _("No institution found with this join code.")}
+                )
+        elif institution_id:
+            try:
+                target_institution = Institution.objects.get(id=institution_id)
+            except Institution.DoesNotExist:
+                raise ValidationError(
+                    _(f"Institution with ID {institution_id} does not exist.")
+                ) from None
+
+        if target_institution is not None and role not in (
+            UserRole.TEACHER,
+            UserRole.AUTHORIZED_STAFF,
+            UserRole.STUDENT,
+        ):
+            raise ValidationError(
+                {"role": _("Only teachers, staff and students may join an existing institution.")}
+            )
+
+    # 4. Create the global account. OTP verification makes the account usable;
     # tenant access is still governed by membership status.
     user = User(
         phone_number=normalized_phone,
-        name=name.strip(),
+        name=display_name,
         status=UserStatus.ACTIVE,
         is_active=True,
     )
@@ -969,7 +1020,7 @@ def register_user_with_otp(
     user.save()
     log_user_registered(user, actor=actor)
 
-    # 4a. Self-service institution creation: creator becomes active leadership.
+    # 5a. Self-service institution creation: creator becomes active leadership.
     # Without an institution name the leadership account is created on its own;
     # the institution is created later during onboarding.
     if is_create:
@@ -1003,58 +1054,52 @@ def register_user_with_otp(
         )
         return user, membership
 
-    # 4b. Join an institution with its join code (or a legacy institution id).
+    # 5b. Join an institution with its join code (or a legacy institution id).
     # Code joins are active immediately; there is no approval step.
     membership = None
-    institution = None
-    if institution_code.strip():
-        institution = Institution.objects.filter(
-            code__iexact=institution_code.strip().lower()
-        ).first()
-        if institution is None:
-            raise ValidationError(
-                {"institution_code": _("No institution found with this join code.")}
-            )
-    elif institution_id:
-        try:
-            institution = Institution.objects.get(id=institution_id)
-        except Institution.DoesNotExist:
-            raise ValidationError(
-                _(f"Institution with ID {institution_id} does not exist.")
-            ) from None
-
-    if institution is not None:
-        if role not in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT):
-            raise ValidationError(
-                {
-                    "role": _(
-                        "Only teachers, staff and students may join an " "existing institution."
-                    )
-                }
-            )
-
+    if target_institution is not None:
         membership = add_institution_membership(
             user=user,
-            institution=institution,
+            institution=target_institution,
             role=role,
             status=MembershipStatus.ACTIVE,
             is_primary=True,
             actor=actor,
         )
 
-        # Provision the role profile so code-joined teachers appear in the
-        # teacher directory immediately. Students are enrolled by leadership
-        # from the Students screen once their class/year details are known.
+        resolved_name_bn = name_bn.strip() or display_name or user.phone_number
+        resolved_name_en = name_en.strip() or display_name or user.phone_number
+
+        # Provision role profiles so code-joined teachers and students appear
+        # in their directories immediately.
         if role == UserRole.TEACHER:
             from apps.teachers.models import TeacherProfile
 
             TeacherProfile.all_objects.get_or_create(
-                institution=institution,
+                institution=target_institution,
                 membership=membership,
                 defaults={
-                    "name_bn": user.name or user.phone_number,
-                    "name_en": user.name or user.phone_number,
+                    "name_bn": resolved_name_bn,
+                    "name_en": resolved_name_en,
                     "designation": "Teacher",
+                },
+            )
+        elif role == UserRole.STUDENT:
+            from apps.students.constants import StudentStatus
+            from apps.students.models import StudentProfile
+            from apps.subscriptions.services import SubscriptionService
+
+            SubscriptionService.check_student_limit(target_institution)
+            StudentProfile.all_objects.get_or_create(
+                institution=target_institution,
+                user=user,
+                defaults={
+                    "membership": membership,
+                    "student_id": f"ST-{timezone.localdate().year}-{membership.id}",
+                    "name_bn": resolved_name_bn,
+                    "name_en": resolved_name_en,
+                    "contact_phone": user.phone_number,
+                    "status": StudentStatus.ACTIVE,
                 },
             )
 

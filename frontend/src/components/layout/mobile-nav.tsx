@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useI18n } from '@/lib/i18n/context';
-import { cn } from '@/lib/utils';
+import { cn, resolveMediaUrl } from '@/lib/utils';
 import { UserRole } from '@/types/roles';
 import { InstitutionType } from '@/types/institutions';
 import { getNavItemsForRole, NavSection } from '@/config/navigation';
@@ -19,6 +19,7 @@ export interface MobileNavProps {
   currentRole: UserRole;
   institutionType?: InstitutionType;
   institutionName?: string;
+  institutionLogo?: string | null;
   activeHref?: string;
 }
 
@@ -28,8 +29,10 @@ export function MobileNav({
   currentRole,
   institutionType = 'SCHOOL',
   institutionName = 'মিরপুর আদর্শ উচ্চ বিদ্যালয়',
+  institutionLogo = null,
   activeHref,
 }: MobileNavProps) {
+  const resolvedLogoUrl = resolveMediaUrl(institutionLogo);
   const pathname = usePathname();
   const currentPath = activeHref || pathname || '/dashboard';
   const { locale, setLocale, dict } = useI18n();
@@ -95,9 +98,18 @@ export function MobileNav({
             onClick={onClose}
             className="flex items-center gap-2.5 transition-opacity hover:opacity-90"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-              <GraduationCap className="h-5 w-5" aria-hidden="true" />
-            </div>
+            {resolvedLogoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={resolvedLogoUrl}
+                alt={institutionName}
+                className="h-9 w-9 rounded-xl border border-slate-200 object-cover shadow-xs dark:border-slate-700"
+              />
+            ) : (
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                <GraduationCap className="h-5 w-5" aria-hidden="true" />
+              </div>
+            )}
             <div className="flex flex-col">
               <span className="text-base leading-tight font-bold tracking-tight text-slate-900 dark:text-slate-100">
                 {dict.common.appName}

@@ -14,8 +14,8 @@ export default function OnboardingPage() {
       title={isBn ? 'স্বাগতম!' : 'Welcome!'}
       subtitle={
         isBn
-          ? 'শুরু করতে আপনার প্রতিষ্ঠান ও প্রথম ক্লাস তৈরি করুন।'
-          : 'Set up your institution and first class to get started.'
+          ? 'আপনার প্রতিষ্ঠানের লোগো ও তথ্য দিয়ে শুরু করুন এবং জয়েন কোড পান।'
+          : 'Set up your school with a logo and basic details to get your join code.'
       }
     >
       <OnboardingWizard />

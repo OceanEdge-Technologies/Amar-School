@@ -280,22 +280,22 @@ export function LandingPage() {
     {
       step: isBn ? '০১' : '01',
       icon: Smartphone,
-      titleBn: 'OTP যাচাই ও প্রতিষ্ঠান নিবন্ধন',
-      titleEn: 'OTP Verification & Setup',
+      titleBn: 'প্রধান শিক্ষক নিবন্ধন ও স্কুল তৈরি',
+      titleEn: 'Head Teacher Sign-Up & School Setup',
       descBn:
-        'আপনার ১১ ডিজিটের মোবাইল নম্বরে ওটিপি যাচাই করে ২ মিনিটেই স্কুল বা কোচিং সেন্টার তৈরি করুন অথবা বিদ্যমান প্রতিষ্ঠানে যোগ দিন।',
+        'প্রধান শিক্ষক মোবাইল OTP যাচাই করে নিবন্ধন করবেন এবং লোগো ও তথ্য দিয়ে স্কুল তৈরি করলে একটি ইউনিক জয়েন কোড তৈরি হবে।',
       descEn:
-        'Verify your mobile number via SMS OTP and register your school or coaching center—or request to join an existing one—in minutes.',
+        'The head teacher verifies via SMS OTP, creates the school with its logo and details, and receives a unique school join code.',
     },
     {
       step: isBn ? '০২' : '02',
       icon: BookOpen,
-      titleBn: 'শ্রেণি/ব্যাচ, বিষয় ও শিক্ষক যুক্ত করুন',
-      titleEn: 'Configure Classes, Batches & Faculty',
+      titleBn: 'জয়েন কোডে শিক্ষার্থী, শিক্ষক ও স্টাফ যুক্ত করুন',
+      titleEn: 'Add Students, Teachers & Staff by Code',
       descBn:
-        'শিক্ষাবর্ষ, শ্রেণি বা কোচিং ব্যাচ, বিষয় এবং রুটিন সেটআপ করুন। আবেদনকারী শিক্ষক ও শিক্ষার্থীদের এক ক্লিকে অনুমোদন দিন।',
+        'তৈরি হওয়া জয়েন কোড শেয়ার করুন — শিক্ষার্থী, শিক্ষক ও স্টাফরা নিবন্ধনের সময় ওই কোড দিয়েই সরাসরি প্রতিষ্ঠানে যুক্ত হবেন।',
       descEn:
-        'Set up academic years, classes or coaching batches, subjects, and schedules, then approve joining teachers and students.',
+        'Share your generated code so students, teachers, and staff can join your institution immediately during registration.',
     },
     {
       step: isBn ? '০৩' : '03',

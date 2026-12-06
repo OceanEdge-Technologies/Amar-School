@@ -167,6 +167,13 @@ export const API_ENDPOINTS = {
     module: 'M3_PLATFORM',
     description: 'Create the first institution for a leadership account after sign-up',
   },
+  INSTITUTIONS_JOIN_CODE: {
+    path: '/institutions/join-code/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Lookup an active institution by its join code during sign-up',
+  },
   INSTITUTION_DETAIL: {
     path: '/institutions/:id/',
     method: 'GET',

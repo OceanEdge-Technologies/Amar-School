@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n/context';
 import { useOptionalSession } from '@/lib/session/session-context';
+import { resolveMediaUrl } from '@/lib/utils';
 import { UserRole } from '@/types/roles';
 import { InstitutionType } from '@/types/institutions';
 import { ROLE_THEME_TOKENS } from '@/lib/tokens';
@@ -23,6 +24,7 @@ import { Menu, GraduationCap, Building2, Languages, User, LogOut, ChevronDown } 
 export interface AppHeaderProps {
   currentRole: UserRole;
   institutionName?: string;
+  institutionLogo?: string | null;
   institutionType?: InstitutionType;
   userName?: string;
   onMobileMenuToggle?: () => void;
@@ -32,6 +34,7 @@ export interface AppHeaderProps {
 export function AppHeader({
   currentRole,
   institutionName = 'মিরপুর আদর্শ উচ্চ বিদ্যালয়',
+  institutionLogo = null,
   institutionType = 'SCHOOL',
   userName = 'মাওলানা রফিকুল ইসলাম',
   onMobileMenuToggle,
@@ -40,6 +43,7 @@ export function AppHeader({
   const { locale, setLocale, dict } = useI18n();
   const session = useOptionalSession();
   const logout = session?.logout;
+  const resolvedLogoUrl = resolveMediaUrl(institutionLogo ?? session?.institutionLogo);
   const isBn = locale === 'bn';
 
   const roleTheme = ROLE_THEME_TOKENS[currentRole];
@@ -88,13 +92,22 @@ export function AppHeader({
 
           {/* Institution Context (Visible on Tablet & Desktop) */}
           <div className="hidden items-center gap-2.5 lg:flex">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {institutionType === 'SCHOOL' ? (
-                <Building2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              ) : (
-                <GraduationCap className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-              )}
-            </div>
+            {resolvedLogoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={resolvedLogoUrl}
+                alt={institutionName}
+                className="h-8 w-8 rounded-lg border border-slate-200 object-cover dark:border-slate-700"
+              />
+            ) : (
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {institutionType === 'SCHOOL' ? (
+                  <Building2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <GraduationCap className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                )}
+              </div>
+            )}
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">

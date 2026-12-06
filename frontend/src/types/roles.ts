@@ -22,5 +22,6 @@ export interface AuthUser {
   institution_id: string;
   institution_name: string;
   institution_type: 'SCHOOL' | 'COACHING_CENTER';
+  institution_logo?: string | null;
   is_active: boolean;
 }

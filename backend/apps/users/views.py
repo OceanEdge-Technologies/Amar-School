@@ -556,6 +556,8 @@ class RegisterWithOTPView(APIView):
                 institution_name=vd.get("institution_name", ""),
                 institution_type=vd.get("institution_type", "SCHOOL"),
                 institution_code=vd.get("institution_code", ""),
+                name_bn=vd.get("name_bn", ""),
+                name_en=vd.get("name_en", ""),
             )
             data = {
                 "user": UserSerializer(user).data,

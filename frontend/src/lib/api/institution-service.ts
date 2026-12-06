@@ -1,9 +1,10 @@
 /**
- * Institution onboarding service.
+ * Institution onboarding & join-code service.
  *
  * A Head Teacher / Coaching Director signs up without a school, then creates
- * the first institution here. The response includes the generated join code
- * (shared with teachers and students) and the default academic year.
+ * the first institution here with logo and basic info. The response includes
+ * the generated join code (shared with teachers, staff, and students) and the
+ * default academic year.
  */
 
 import { apiClient } from './client';
@@ -14,6 +15,11 @@ export interface OnboardInstitutionPayload {
   name: string;
   institution_type: 'SCHOOL' | 'COACHING_CENTER';
   code?: string;
+  logo?: File | null;
+  eiin_or_reg_no?: string;
+  contact_phone?: string;
+  contact_email?: string;
+  address?: string;
 }
 
 export interface OnboardInstitutionResponse {
@@ -23,9 +29,23 @@ export interface OnboardInstitutionResponse {
     code: string;
     institution_type: 'SCHOOL' | 'COACHING_CENTER';
     status: string;
+    contact_phone?: string;
+    contact_email?: string;
+    address?: string;
+    eiin_or_reg_no?: string;
+    logo_url?: string | null;
   };
   membership: InstitutionMembershipRecord;
   academic_year: AcademicYearRecord;
+}
+
+export interface JoinCodeLookupResponse {
+  id: number;
+  name: string;
+  code: string;
+  institution_type: 'SCHOOL' | 'COACHING_CENTER';
+  institution_type_display?: string;
+  logo_url?: string | null;
 }
 
 export const institutionService = {
@@ -34,9 +54,36 @@ export const institutionService = {
    * (POST /api/v1/institutions/onboard/).
    */
   async onboard(payload: OnboardInstitutionPayload): Promise<OnboardInstitutionResponse> {
+    if (payload.logo instanceof File) {
+      const formData = new FormData();
+      formData.append('name', payload.name);
+      formData.append('institution_type', payload.institution_type);
+      if (payload.code) formData.append('code', payload.code);
+      if (payload.eiin_or_reg_no) formData.append('eiin_or_reg_no', payload.eiin_or_reg_no);
+      if (payload.contact_phone) formData.append('contact_phone', payload.contact_phone);
+      if (payload.contact_email) formData.append('contact_email', payload.contact_email);
+      if (payload.address) formData.append('address', payload.address);
+      formData.append('logo', payload.logo);
+      return apiClient.post<OnboardInstitutionResponse>(
+        API_ENDPOINTS.INSTITUTIONS_ONBOARD.path,
+        formData,
+      );
+    }
+
+    const { logo: _unusedLogo, ...jsonPayload } = payload;
     return apiClient.post<OnboardInstitutionResponse>(
       API_ENDPOINTS.INSTITUTIONS_ONBOARD.path,
-      payload,
+      jsonPayload,
     );
+  },
+
+  /**
+   * Look up an active institution by its exact join code
+   * (GET /api/v1/institutions/join-code/?code=...).
+   */
+  async lookupByJoinCode(code: string): Promise<JoinCodeLookupResponse> {
+    return apiClient.get<JoinCodeLookupResponse>(API_ENDPOINTS.INSTITUTIONS_JOIN_CODE.path, {
+      params: { code: code.trim() },
+    });
   },
 };

@@ -7,6 +7,7 @@ import { AttendanceChart } from '../attendance-chart';
 import { MembershipApprovals } from '../membership-approvals';
 import { PendingApprovals } from '../pending-approvals';
 import { QuickActions } from '../quick-actions';
+import { SchoolJoinCodeCard } from '../school-join-code-card';
 import { ActivityFeed } from '../activity-feed';
 import { HEAD_TEACHER_METRICS, HEAD_TEACHER_QUICK_ACTIONS } from '@/fixtures/sample-dashboard';
 
@@ -39,6 +40,9 @@ export function HeadTeacherView({ headingLevel = 'h3' }: HeadTeacherViewProps) {
         </div>
 
         <div className="space-y-6">
+          {/* School Join Code for adding students, teachers & staff */}
+          <SchoolJoinCodeCard />
+
           {/* Quick Actions Shortcuts */}
           <QuickActions actions={HEAD_TEACHER_QUICK_ACTIONS} headingLevel={headingLevel} />
 

@@ -15,6 +15,7 @@ import {
   StorageUsageRecord,
 } from '@/lib/api/types';
 import { formatNumber } from '@/lib/i18n/formatters';
+import { resolveMediaUrl } from '@/lib/utils';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,6 +50,9 @@ import {
   ListFilter,
   Check,
   Copy,
+  ImagePlus,
+  Link2,
+  School,
 } from 'lucide-react';
 
 function formatLogDate(dateString?: string | null, isBn = true): string {
@@ -78,7 +82,7 @@ function formatStorageBytes(bytes: number, isBn: boolean): string {
 export function SettingsWorkflow() {
   const { locale } = useI18n();
   const isBn = locale === 'bn';
-  const { currentRole, institutionId } = useSession();
+  const { currentRole, institutionId, refreshSession } = useSession();
 
   const [activeTab, setActiveTab] = useState<'PROFILE' | 'SMS' | 'AUDIT' | 'ENTITLEMENTS'>(
     'PROFILE',
@@ -96,12 +100,16 @@ export function SettingsWorkflow() {
     email: '',
     addressBn: '',
     addressEn: '',
+    logoUrl: null,
     activeAcademicYear: '',
     plan: 'BASIC',
     smsQuota: { total: 0, used: 0 },
   });
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // SMS State
   const [smsLogs, setSmsLogs] = useState<SmsRecord[]>([]);
@@ -217,10 +225,12 @@ export function SettingsWorkflow() {
           nameBn: inst.name ?? '',
           nameEn: inst.name ?? '',
           type: inst.institution_type === 'COACHING_CENTER' ? 'COACHING_CENTER' : 'SCHOOL',
+          eiinOrRegNo: inst.eiin_or_reg_no ?? '',
           phone: inst.contact_phone ?? '',
           email: inst.contact_email ?? '',
           addressBn: inst.address ?? '',
           addressEn: inst.address ?? '',
+          logoUrl: inst.logo_url ?? null,
           plan: plan === 'PREMIUM' ? 'PREMIUM' : 'BASIC',
         }));
       })
@@ -249,12 +259,22 @@ export function SettingsWorkflow() {
         contact_phone: profile.phone,
         contact_email: profile.email,
         address: profile.addressEn || profile.addressBn,
+        eiin_or_reg_no: profile.eiinOrRegNo,
+        logo: logoFile,
       });
       setProfile((prev) => ({
         ...prev,
         nameBn: updated.name ?? prev.nameBn,
         nameEn: updated.name ?? prev.nameEn,
+        eiinOrRegNo: updated.eiin_or_reg_no ?? prev.eiinOrRegNo,
+        logoUrl: updated.logo_url ?? prev.logoUrl,
       }));
+      if (logoPreviewUrl && logoPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(logoPreviewUrl);
+      }
+      setLogoFile(null);
+      setLogoPreviewUrl(null);
+      void refreshSession();
       setToastMessage(
         isBn
           ? 'প্রতিষ্ঠান প্রোফাইল সফলভাবে আপডেট করা হয়েছে।'
@@ -440,8 +460,8 @@ export function SettingsWorkflow() {
             <CardContent className="pt-4">
               <p className="text-xs text-emerald-900/80 dark:text-emerald-200/80">
                 {isBn
-                  ? 'শিক্ষক ও শিক্ষার্থীদের এই কোডটি দিন — তারা নিবন্ধনের সময় এটি দিয়ে যোগ দিতে পারবে।'
-                  : 'Share this code with teachers and students so they can join during sign-up.'}
+                  ? 'শিক্ষার্থী, শিক্ষক ও স্টাফদের এই কোডটি দিন — তারা নিবন্ধনের সময় এটি দিয়ে সরাসরি যুক্ত হতে পারবেন।'
+                  : 'Share this code with students, teachers, and staff so they can join during sign-up.'}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <code className="rounded-lg bg-white px-3 py-1.5 font-mono text-sm font-bold text-emerald-800 dark:bg-slate-900 dark:text-emerald-300">
@@ -472,6 +492,39 @@ export function SettingsWorkflow() {
                     {copiedCode ? (isBn ? 'কপি হয়েছে' : 'Copied') : isBn ? 'কপি' : 'Copy'}
                   </span>
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1"
+                  disabled={!profile.code}
+                  onClick={async () => {
+                    if (typeof window === 'undefined' || !profile.code) return;
+                    const url = `${window.location.origin}/register?school_code=${encodeURIComponent(profile.code)}`;
+                    try {
+                      await navigator.clipboard.writeText(url);
+                      setCopiedLink(true);
+                      window.setTimeout(() => setCopiedLink(false), 2000);
+                    } catch {
+                      // Clipboard unavailable.
+                    }
+                  }}
+                >
+                  {copiedLink ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {copiedLink
+                      ? isBn
+                        ? 'লিংক কপি'
+                        : 'Link Copied'
+                      : isBn
+                        ? 'ইনভাইট লিংক'
+                        : 'Invite Link'}
+                  </span>
+                </Button>
               </div>
             </CardContent>
           </Card>
@@ -484,6 +537,45 @@ export function SettingsWorkflow() {
             </CardHeader>
             <CardContent className="pt-4">
               <form onSubmit={handleSaveProfile} className="space-y-4">
+                <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+                    {logoPreviewUrl || resolveMediaUrl(profile.logoUrl) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={logoPreviewUrl || resolveMediaUrl(profile.logoUrl)!}
+                        alt={profile.nameBn || profile.nameEn || 'School logo'}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <School className="h-6 w-6 text-slate-400" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      {isBn ? 'প্রতিষ্ঠানের লোগো' : 'Institution Logo'}
+                    </p>
+                    {canEdit && (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                        <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isBn ? 'লোগো পরিবর্তন করুন' : 'Change Logo'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            if (logoPreviewUrl && logoPreviewUrl.startsWith('blob:')) {
+                              URL.revokeObjectURL(logoPreviewUrl);
+                            }
+                            setLogoFile(file);
+                            setLogoPreviewUrl(URL.createObjectURL(file));
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200">

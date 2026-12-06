@@ -648,3 +648,152 @@ class RegistrationApprovalGateTests(TestCase):
             HTTP_X_INSTITUTION_ID=str(institution_id),
         )
         self.assertEqual(access.status_code, 200)
+
+    def test_onboard_with_logo_and_info_then_join_student_teacher_staff(self):
+        """Head teacher onboards school with logo & info; code adds student, teacher, and staff."""
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from apps.students.models import StudentProfile
+        from apps.teachers.models import TeacherProfile
+
+        head_phone = "01740000121"
+        head_token = self._verified_token(head_phone)
+        register_user_with_otp(
+            phone_number=head_phone,
+            pin="1357",
+            name="Bangla Head",
+            verification_token=head_token,
+            mode="create",
+            role=UserRole.HEAD_TEACHER,
+        )
+        head_login = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": head_phone, "pin": "1357"},
+            content_type="application/json",
+        )
+        head_access = head_login.json()["access_token"]
+
+        logo_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+            b"\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                logo_file = SimpleUploadedFile(
+                    "school_logo.png", logo_bytes, content_type="image/png"
+                )
+                onboard = self.client.post(
+                    "/api/v1/institutions/onboard/",
+                    {
+                        "name": "সূর্যোদয় মডেল স্কুল",
+                        "institution_type": "SCHOOL",
+                        "eiin_or_reg_no": "108425",
+                        "contact_phone": "01740000121",
+                        "contact_email": "info@sunrise.edu.bd",
+                        "address": "Mirpur-10, Dhaka",
+                        "logo": logo_file,
+                    },
+                    HTTP_AUTHORIZATION=f"Bearer {head_access}",
+                )
+
+                self.assertEqual(onboard.status_code, 201)
+                inst_data = onboard.json()["institution"]
+                join_code = inst_data["code"]
+                self.assertTrue(join_code.startswith("sch-"))
+                self.assertEqual(inst_data["eiin_or_reg_no"], "108425")
+                self.assertEqual(inst_data["address"], "Mirpur-10, Dhaka")
+                self.assertEqual(inst_data["contact_email"], "info@sunrise.edu.bd")
+                self.assertTrue(inst_data["logo_url"])
+
+                # Anonymous join-code lookup returns safe summary with logo_url
+                lookup = self.client.get(f"/api/v1/institutions/join-code/?code={join_code}")
+                self.assertEqual(lookup.status_code, 200)
+                lookup_json = lookup.json()
+                self.assertEqual(lookup_json["name"], "সূর্যোদয় মডেল স্কুল")
+                self.assertEqual(lookup_json["logo_url"], inst_data["logo_url"])
+                self.assertNotIn("contact_phone", lookup_json)
+                self.assertNotIn("contact_email", lookup_json)
+
+                # Unknown code returns 404
+                missing = self.client.get("/api/v1/institutions/join-code/?code=unknown-9999")
+                self.assertEqual(missing.status_code, 404)
+
+                # Join as Student, Teacher, and Staff with the generated code
+                for idx, (role, name_bn, name_en) in enumerate(
+                    [
+                        (UserRole.STUDENT, "রাফি আহমেদ", "Rafi Ahmed"),
+                        (UserRole.TEACHER, "সালমা আক্তার", "Salma Akter"),
+                        (UserRole.AUTHORIZED_STAFF, "করিম মিয়া", "Karim Mia"),
+                    ],
+                    start=1,
+                ):
+                    member_phone = f"0174000013{idx}"
+                    token = self._verified_token(member_phone)
+                    res = self.client.post(
+                        "/api/v1/auth/register/",
+                        {
+                            "phone_number": member_phone,
+                            "pin": "2468",
+                            "name": name_bn,
+                            "name_bn": name_bn,
+                            "name_en": name_en,
+                            "verification_token": token,
+                            "mode": "join",
+                            "institution_code": join_code,
+                            "role": role,
+                        },
+                        content_type="application/json",
+                    )
+                    self.assertEqual(res.status_code, 201)
+                    self.assertEqual(res.json()["membership"]["status"], MembershipStatus.ACTIVE)
+
+                self.assertTrue(
+                    StudentProfile.all_objects.filter(
+                        institution_id=inst_data["id"], name_en="Rafi Ahmed"
+                    ).exists()
+                )
+                self.assertTrue(
+                    TeacherProfile.all_objects.filter(
+                        institution_id=inst_data["id"], name_en="Salma Akter"
+                    ).exists()
+                )
+                self.assertTrue(
+                    InstitutionMembership.all_objects.filter(
+                        institution_id=inst_data["id"],
+                        role=UserRole.AUTHORIZED_STAFF,
+                        status=MembershipStatus.ACTIVE,
+                    ).exists()
+                )
+
+    def test_onboard_rejects_invalid_logo_extension(self):
+        """Onboarding rejects non-image logo files."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        phone = "01740000141"
+        token = self._verified_token(phone)
+        register_user_with_otp(
+            phone_number=phone,
+            pin="1357",
+            name="Bad Logo Head",
+            verification_token=token,
+            mode="create",
+            role=UserRole.HEAD_TEACHER,
+        )
+        head_login = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": phone, "pin": "1357"},
+            content_type="application/json",
+        )
+        head_access = head_login.json()["access_token"]
+
+        bad_file = SimpleUploadedFile("script.txt", b"not an image", content_type="text/plain")
+        res = self.client.post(
+            "/api/v1/institutions/onboard/",
+            {"name": "Bad Logo School", "institution_type": "SCHOOL", "logo": bad_file},
+            HTTP_AUTHORIZATION=f"Bearer {head_access}",
+        )
+        self.assertEqual(res.status_code, 400)

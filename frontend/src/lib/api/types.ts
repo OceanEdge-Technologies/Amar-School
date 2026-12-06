@@ -249,6 +249,8 @@ export interface OtpVerifyResponse {
 export interface RegisterRequest {
   phone_number: string;
   name: string;
+  name_bn?: string;
+  name_en?: string;
   pin: string;
   role?: string;
   mode?: 'join' | 'create' | '';
@@ -286,6 +288,7 @@ export interface InstitutionMembershipRecord {
   institution_code?: string;
   institution_name?: string;
   institution_type?: 'SCHOOL' | 'COACHING_CENTER';
+  institution_logo_url?: string | null;
   user?: number;
   user_id?: number;
   user_phone?: string;

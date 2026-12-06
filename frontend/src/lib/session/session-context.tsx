@@ -28,6 +28,7 @@ export interface SessionContextType {
   currentRole: UserRole;
   institutionType: InstitutionType;
   institutionName: string;
+  institutionLogo?: string | null;
   institutionId: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
@@ -215,6 +216,7 @@ function resolveSessionContext(
       institution_id: institutionId || '',
       institution_name: institutionName,
       institution_type: institutionType,
+      institution_logo: display?.institution_logo_url ?? null,
       is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
     },
     activeMemberships,
@@ -235,6 +237,7 @@ export interface SessionProviderProps {
   initialRole?: UserRole;
   initialInstitutionType?: InstitutionType;
   initialUser?: AuthUser;
+  initialSessionStatus?: SessionStatus;
   autoRestoreSession?: boolean;
 }
 
@@ -243,6 +246,7 @@ export function SessionProvider({
   initialRole,
   initialInstitutionType,
   initialUser,
+  initialSessionStatus,
   autoRestoreSession,
 }: SessionProviderProps) {
   const router = useRouter();
@@ -277,9 +281,11 @@ export function SessionProvider({
       initialUser === undefined);
 
   const [isLoading, setIsLoading] = React.useState<boolean>(shouldAutoRestore);
-  const [isAuthenticated, setIsAuthenticated] = React.useState<boolean>(!shouldAutoRestore);
+  const [isAuthenticated, setIsAuthenticated] = React.useState<boolean>(
+    !shouldAutoRestore && (initialSessionStatus ?? 'AUTHENTICATED') === 'AUTHENTICATED',
+  );
   const [sessionStatus, setSessionStatus] = React.useState<SessionStatus>(
-    shouldAutoRestore ? 'INITIALIZING' : 'AUTHENTICATED',
+    initialSessionStatus ?? (shouldAutoRestore ? 'INITIALIZING' : 'AUTHENTICATED'),
   );
 
   // Wire ApiClient session expiry callback
@@ -316,6 +322,17 @@ export function SessionProvider({
       setInstId(context.institutionId);
       setMemberships(context.activeMemberships);
       setActiveMembership(context.primary);
+
+      if (context.primary && context.institutionId) {
+        try {
+          const permRes = await authService.getMyPermissions(context.institutionId);
+          setPermissions(permRes.permissions || []);
+        } catch {
+          setPermissions([]);
+        }
+      } else {
+        setPermissions([]);
+      }
 
       if (context.primary && context.institutionId) {
         try {
@@ -439,6 +456,7 @@ export function SessionProvider({
         institution_id: instId,
         institution_name: instName,
         institution_type: instType,
+        institution_logo: found.institution_logo_url ?? null,
       }));
 
       try {
@@ -487,6 +505,17 @@ export function SessionProvider({
       setInstId(context.institutionId);
       setMemberships(context.activeMemberships);
       setActiveMembership(context.primary);
+
+      if (context.primary && context.institutionId) {
+        try {
+          const permRes = await authService.getMyPermissions(context.institutionId);
+          setPermissions(permRes.permissions || []);
+        } catch {
+          setPermissions([]);
+        }
+      } else {
+        setPermissions([]);
+      }
 
       if (context.primary && context.institutionId) {
         try {
@@ -569,6 +598,17 @@ export function SessionProvider({
       setMemberships(context.activeMemberships);
       setActiveMembership(context.primary);
 
+      if (context.primary && context.institutionId) {
+        try {
+          const permRes = await authService.getMyPermissions(context.institutionId);
+          setPermissions(permRes.permissions || []);
+        } catch {
+          setPermissions([]);
+        }
+      } else {
+        setPermissions([]);
+      }
+
       if (
         context.isPending ||
         meRes.user.status === 'PENDING' ||
@@ -601,6 +641,7 @@ export function SessionProvider({
       currentRole,
       institutionType,
       institutionName: user.institution_name,
+      institutionLogo: user.institution_logo ?? activeMembership?.institution_logo_url ?? null,
       institutionId,
       isAuthenticated,
       isLoading,

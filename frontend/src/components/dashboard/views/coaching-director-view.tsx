@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MetricCard } from '../metric-card';
 import { QuickActions } from '../quick-actions';
+import { SchoolJoinCodeCard } from '../school-join-code-card';
 import { MembershipApprovals } from '../membership-approvals';
 import { ActivityFeed } from '../activity-feed';
 import {
@@ -136,6 +137,9 @@ export function CoachingDirectorView({ headingLevel = 'h3' }: CoachingDirectorVi
         </div>
 
         <div className="space-y-6">
+          {/* School Join Code for adding students, teachers & staff */}
+          <SchoolJoinCodeCard />
+
           {/* Quick Actions */}
           <QuickActions actions={COACHING_DIRECTOR_QUICK_ACTIONS} headingLevel={headingLevel} />
 

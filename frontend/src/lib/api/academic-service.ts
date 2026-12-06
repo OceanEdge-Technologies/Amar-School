@@ -34,6 +34,8 @@ export interface TenantInstitutionRecord {
   contact_phone?: string;
   contact_email?: string;
   address?: string;
+  eiin_or_reg_no?: string;
+  logo_url?: string | null;
   settings?: Record<string, unknown>;
 }
 
@@ -42,6 +44,8 @@ export interface InstitutionUpdatePayload {
   contact_phone?: string;
   contact_email?: string;
   address?: string;
+  eiin_or_reg_no?: string;
+  logo?: File | null;
 }
 
 export const academicService = {
@@ -61,7 +65,21 @@ export const academicService = {
     id: string | number,
     payload: InstitutionUpdatePayload,
   ): Promise<TenantInstitutionRecord> {
-    return apiClient.patch<TenantInstitutionRecord>(`/institutions/${id}/`, payload);
+    if (payload.logo instanceof File) {
+      const formData = new FormData();
+      if (payload.name !== undefined) formData.append('name', payload.name);
+      if (payload.contact_phone !== undefined)
+        formData.append('contact_phone', payload.contact_phone);
+      if (payload.contact_email !== undefined)
+        formData.append('contact_email', payload.contact_email);
+      if (payload.address !== undefined) formData.append('address', payload.address);
+      if (payload.eiin_or_reg_no !== undefined)
+        formData.append('eiin_or_reg_no', payload.eiin_or_reg_no);
+      formData.append('logo', payload.logo);
+      return apiClient.patch<TenantInstitutionRecord>(`/institutions/${id}/`, formData);
+    }
+    const { logo: _unusedLogo, ...rest } = payload;
+    return apiClient.patch<TenantInstitutionRecord>(`/institutions/${id}/`, rest);
   },
 
   // ============================================================================

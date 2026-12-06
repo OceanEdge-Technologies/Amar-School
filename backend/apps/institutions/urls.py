@@ -7,6 +7,7 @@ from .views import (
     InstitutionDetailView,
     InstitutionListCreateView,
     InstitutionOnboardView,
+    JoinCodeLookupView,
     PublicInstitutionListView,
 )
 
@@ -19,6 +20,11 @@ urlpatterns = [
         "institutions/public/",
         PublicInstitutionListView.as_view(),
         name="institution-public-list",
+    ),
+    path(
+        "institutions/join-code/",
+        JoinCodeLookupView.as_view(),
+        name="institution-join-code",
     ),
     path(
         "institutions/onboard/",

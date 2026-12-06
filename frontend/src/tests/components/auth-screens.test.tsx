@@ -9,7 +9,20 @@ import {
   RegistrationPending,
   AuthShowcase,
 } from '@/components/auth';
+import { OnboardingWizard } from '@/components/auth/onboarding-wizard';
+import { authService } from '@/lib/api/auth-service';
+import { institutionService } from '@/lib/api/institution-service';
+import { SessionProvider } from '@/lib/session/session-context';
 import { I18nProvider } from '@/lib/i18n/context';
+
+const mockRouter = {
+  replace: vi.fn(),
+  push: vi.fn(),
+};
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => mockRouter,
+}));
 
 function renderWithI18n(ui: React.ReactElement, locale: 'bn' | 'en' = 'bn') {
   return render(<I18nProvider initialLocale={locale}>{ui}</I18nProvider>);
@@ -284,6 +297,128 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
 
       expect(screen.getByLabelText(/প্রতিষ্ঠানের জয়েন কোড/i)).toBeInTheDocument();
       expect(screen.queryByRole('combobox', { name: /প্রতিষ্ঠান/i })).not.toBeInTheDocument();
+    });
+
+    it('renders verified school preview when schoolPreview is provided', () => {
+      renderWithI18n(
+        <RegistrationForm
+          onSubmit={vi.fn()}
+          initialValues={{ role: 'STUDENT', schoolCode: 'sunrise-k7m4' }}
+          schoolPreview={{
+            id: 1,
+            name: 'Sunrise Model School',
+            code: 'sunrise-k7m4',
+            institution_type: 'SCHOOL',
+            logo_url: null,
+          }}
+        />,
+      );
+
+      expect(screen.getByText('Sunrise Model School')).toBeInTheDocument();
+      expect(screen.getByText(/প্রতিষ্ঠান পাওয়া গেছে/i)).toBeInTheDocument();
+    });
+  });
+
+  describe('OnboardingWizard', () => {
+    it('creates a school with logo & info and displays the generated join code', async () => {
+      vi.spyOn(authService, 'refreshToken').mockResolvedValue({
+        access_token: 'acc-1',
+        refresh_token: 'ref-1',
+        token_type: 'Bearer',
+        expires_in: 900,
+      });
+      vi.spyOn(authService, 'getMe').mockResolvedValue({
+        user: {
+          id: 1,
+          phone_number: '01711000001',
+          name: 'Head Teacher',
+          status: 'ACTIVE',
+          created_at: '2026-12-07T00:00:00Z',
+        },
+        memberships: [
+          {
+            id: 1,
+            institution: 42,
+            institution_code: 'sch-k7m4x9',
+            institution_name: 'সূর্যোদয় মডেল স্কুল',
+            institution_type: 'SCHOOL',
+            role: 'HEAD_TEACHER',
+            status: 'ACTIVE',
+            is_primary: true,
+            created_at: '2026-12-07T00:00:00Z',
+          },
+        ],
+      });
+      vi.spyOn(authService, 'getMyPermissions').mockResolvedValue({
+        institution_id: 42,
+        institution_name: 'সূর্যোদয় মডেল স্কুল',
+        institution_type: 'SCHOOL',
+        role: 'HEAD_TEACHER',
+        permissions: [],
+        plan: 'BASIC',
+        entitlements: [],
+      });
+      const onboardSpy = vi.spyOn(institutionService, 'onboard').mockResolvedValue({
+        institution: {
+          id: 42,
+          name: 'সূর্যোদয় মডেল স্কুল',
+          code: 'sch-k7m4x9',
+          institution_type: 'SCHOOL',
+          status: 'ACTIVE',
+          eiin_or_reg_no: '108425',
+          address: 'Mirpur-10, Dhaka',
+        },
+        membership: {
+          id: 1,
+          institution: 42,
+          role: 'HEAD_TEACHER',
+          status: 'ACTIVE',
+          is_primary: true,
+          created_at: '2026-12-07T00:00:00Z',
+        },
+        academic_year: {
+          id: 'ay-1',
+          name: '2026',
+          start_date: '2026-01-01',
+          end_date: '2026-12-31',
+          is_active: true,
+          created_at: '2026-12-07T00:00:00Z',
+        },
+      });
+
+      render(
+        <I18nProvider initialLocale="bn">
+          <SessionProvider autoRestoreSession={false} initialSessionStatus="NO_MEMBERSHIP">
+            <OnboardingWizard />
+          </SessionProvider>
+        </I18nProvider>,
+      );
+
+      fireEvent.change(screen.getByLabelText(/প্রতিষ্ঠানের নাম/i), {
+        target: { value: 'সূর্যোদয় মডেল স্কুল' },
+      });
+      fireEvent.change(screen.getByLabelText(/EIIN/i), {
+        target: { value: '108425' },
+      });
+      fireEvent.change(screen.getByLabelText(/প্রতিষ্ঠানের ঠিকানা/i), {
+        target: { value: 'Mirpur-10, Dhaka' },
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /স্কুল তৈরি করুন/i }));
+
+      await waitFor(() => {
+        expect(onboardSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'সূর্যোদয় মডেল স্কুল',
+            institution_type: 'SCHOOL',
+            eiin_or_reg_no: '108425',
+            address: 'Mirpur-10, Dhaka',
+          }),
+        );
+      });
+
+      expect(await screen.findByText('sch-k7m4x9')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /ড্যাশবোর্ডে যান/i })).toBeInTheDocument();
     });
   });
 

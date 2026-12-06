@@ -13,6 +13,7 @@ const nextConfig = {
     // reverse proxy instead.
     if (!devApiProxy) return [];
     const target = devApiProxy.replace(/\/+$/, '');
+    const mediaTarget = target.replace(/\/api\/v1$/, '');
     return [
       {
         source: '/api/v1/:path*/',
@@ -21,6 +22,10 @@ const nextConfig = {
       {
         source: '/api/v1/:path*',
         destination: `${target}/:path*`,
+      },
+      {
+        source: '/media/:path*',
+        destination: `${mediaTarget}/media/:path*`,
       },
     ];
   },

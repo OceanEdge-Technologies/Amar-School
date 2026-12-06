@@ -5,7 +5,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { RegistrationForm, RegistrationFormData } from '@/components/auth/registration-form';
 import { useI18n } from '@/lib/i18n/context';
 import { authService } from '@/lib/api/auth-service';
+import { institutionService, JoinCodeLookupResponse } from '@/lib/api/institution-service';
 import { isApiError } from '@/lib/api/errors';
+import { useSession } from '@/lib/session/session-context';
 import { Role } from '@/types/roles';
 
 const REGISTRABLE_ROLES: Role[] = [
@@ -20,6 +22,7 @@ function RegisterContent() {
   const { dict, locale } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { login } = useSession();
   const isBn = locale === 'bn';
 
   const verificationToken = searchParams?.get('token') || undefined;
@@ -34,6 +37,57 @@ function RegisterContent() {
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState<Partial<RegistrationFormData> | null>(null);
+  const [schoolPreview, setSchoolPreview] = React.useState<JoinCodeLookupResponse | null>(null);
+  const [schoolLookupError, setSchoolLookupError] = React.useState<string | null>(null);
+  const [isLookingUpSchool, setIsLookingUpSchool] = React.useState(false);
+  const lookupTimerRef = React.useRef<number | null>(null);
+
+  const lookupSchoolCode = React.useCallback(
+    async (rawCode: string): Promise<JoinCodeLookupResponse | null> => {
+      const code = rawCode.trim();
+      if (!code) {
+        setSchoolPreview(null);
+        setSchoolLookupError(null);
+        return null;
+      }
+      setIsLookingUpSchool(true);
+      setSchoolLookupError(null);
+      try {
+        const found = await institutionService.lookupByJoinCode(code);
+        setSchoolPreview(found);
+        return found;
+      } catch {
+        setSchoolPreview(null);
+        setSchoolLookupError(
+          isBn
+            ? 'এই জয়েন কোডে কোনো প্রতিষ্ঠান পাওয়া যায়নি। প্রধান শিক্ষকের কাছ থেকে সঠিক কোড নিন।'
+            : 'No school found with this join code. Please check with your head teacher.',
+        );
+        return null;
+      } finally {
+        setIsLookingUpSchool(false);
+      }
+    },
+    [isBn],
+  );
+
+  const handleSchoolCodeChange = React.useCallback(
+    (rawCode: string) => {
+      if (lookupTimerRef.current) {
+        window.clearTimeout(lookupTimerRef.current);
+      }
+      const trimmed = rawCode.trim();
+      if (!trimmed || trimmed.length < 3) {
+        setSchoolPreview(null);
+        setSchoolLookupError(null);
+        return;
+      }
+      lookupTimerRef.current = window.setTimeout(() => {
+        void lookupSchoolCode(trimmed);
+      }, 350);
+    },
+    [lookupSchoolCode],
+  );
 
   React.useEffect(() => {
     try {
@@ -43,7 +97,37 @@ function RegisterContent() {
     } catch {
       // Ignore unavailable session storage.
     }
+    return () => {
+      if (lookupTimerRef.current) {
+        window.clearTimeout(lookupTimerRef.current);
+      }
+    };
   }, []);
+
+  React.useEffect(() => {
+    const initialCode = (querySchoolCode || draft?.schoolCode || '').trim();
+    if (initialCode.length < 3) return;
+    let cancelled = false;
+    institutionService
+      .lookupByJoinCode(initialCode)
+      .then((found) => {
+        if (cancelled) return;
+        setSchoolPreview(found);
+        setSchoolLookupError(null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSchoolPreview(null);
+        setSchoolLookupError(
+          isBn
+            ? 'এই জয়েন কোডে কোনো প্রতিষ্ঠান পাওয়া যায়নি। প্রধান শিক্ষকের কাছ থেকে সঠিক কোড নিন।'
+            : 'No school found with this join code. Please check with your head teacher.',
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [querySchoolCode, draft?.schoolCode, isBn]);
 
   const handleRegister = async (data: RegistrationFormData) => {
     setIsLoading(true);
@@ -54,6 +138,14 @@ function RegisterContent() {
 
     try {
       if (!verificationToken) {
+        if (!isLeader) {
+          const matchedSchool = await lookupSchoolCode(data.schoolCode);
+          if (!matchedSchool) {
+            setIsLoading(false);
+            return;
+          }
+        }
+
         // Step 1: verify the phone number with an SMS OTP before registration.
         try {
           sessionStorage.setItem(
@@ -103,11 +195,13 @@ function RegisterContent() {
       }
 
       // Step 2: OTP verified — create the account (leaders onboard their
-      // institution after signing in; everyone else joins with a school code).
+      // school after signing in; students, teachers & staff join with the school code).
       await authService.register({
         phone_number: data.phone,
         pin: data.pin,
         name,
+        name_bn: data.fullNameBn.trim(),
+        name_en: data.fullNameEn.trim(),
         role: data.role,
         mode: isLeader ? 'create' : 'join',
         institution_code: isLeader ? undefined : data.schoolCode.trim().toLowerCase(),
@@ -120,7 +214,17 @@ function RegisterContent() {
         // Ignore unavailable session storage.
       }
 
-      router.push(`/login?registered=1&phone=${encodeURIComponent(data.phone)}`);
+      // Sign in automatically so the head teacher goes straight to school creation
+      // and students/teachers/staff go straight to their dashboard.
+      try {
+        const loginRes = await login(data.phone, data.pin);
+        const hasActiveMembership = (loginRes.memberships || []).some(
+          (membership) => membership.status === 'ACTIVE',
+        );
+        router.push(hasActiveMembership ? '/dashboard' : '/onboarding');
+      } catch {
+        router.push(`/login?registered=1&phone=${encodeURIComponent(data.phone)}`);
+      }
     } catch (err: unknown) {
       if (isApiError(err)) {
         if (err.status === 429) {
@@ -180,7 +284,19 @@ function RegisterContent() {
           schoolCode: querySchoolCode || draft?.schoolCode || '',
         }}
         lockPhone={Boolean(verificationToken)}
-        submitLabel={verificationToken ? undefined : isBn ? 'OTP পাঠান' : 'Send OTP'}
+        submitLabel={
+          verificationToken
+            ? isBn
+              ? 'অ্যাকাউন্ট তৈরি করুন'
+              : 'Create Account'
+            : isBn
+              ? 'OTP পাঠান'
+              : 'Send OTP'
+        }
+        schoolPreview={schoolPreview}
+        schoolLookupError={schoolLookupError}
+        isLookingUpSchool={isLookingUpSchool}
+        onSchoolCodeChange={handleSchoolCodeChange}
       />
     </div>
   );

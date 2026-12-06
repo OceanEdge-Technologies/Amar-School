@@ -33,6 +33,7 @@ export interface InstitutionProfile {
   email: string;
   addressBn: string;
   addressEn: string;
+  logoUrl?: string | null;
   activeAcademicYear: string;
   plan: 'BASIC' | 'PREMIUM';
   smsQuota: {

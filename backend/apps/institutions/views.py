@@ -7,6 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,13 +18,14 @@ from apps.academic.serializers import AcademicYearSerializer
 from apps.users.models import InstitutionMembership, MembershipStatus, UserRole
 from apps.users.permissions import get_active_membership
 from apps.users.serializers import InstitutionMembershipSerializer
-from apps.users.services import _institution_code_for, add_institution_membership
+from apps.users.services import add_institution_membership, generate_institution_join_code
 
 from .context import get_current_tenant, get_current_tenant_id
 from .models import Institution, InstitutionStatus, InstitutionType
 from .serializers import (
     InstitutionOnboardSerializer,
     InstitutionSerializer,
+    JoinCodeInstitutionSerializer,
     PublicInstitutionSerializer,
 )
 
@@ -73,6 +75,7 @@ class InstitutionDetailView(generics.RetrieveUpdateAPIView):
     queryset = Institution.objects.all()
     serializer_class = InstitutionSerializer
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
     lookup_field = "id"
     http_method_names = ["get", "patch", "head", "options"]
 
@@ -149,17 +152,44 @@ class PublicInstitutionListView(generics.ListAPIView):
         return Institution.objects.filter(status=InstitutionStatus.ACTIVE).order_by("name")
 
 
+class JoinCodeLookupView(APIView):
+    """Privacy-safe lookup of a single active institution by its exact join code."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        raw_code = (request.query_params.get("code") or "").strip().lower()
+        if not raw_code:
+            return Response(
+                {"error": "Join code is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        institution = Institution.objects.filter(
+            code__iexact=raw_code,
+            status=InstitutionStatus.ACTIVE,
+        ).first()
+        if institution is None:
+            return Response(
+                {"error": "No institution found with this join code."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(JoinCodeInstitutionSerializer(institution).data, status=status.HTTP_200_OK)
+
+
 class InstitutionOnboardView(APIView):
     """Create the first institution for a leadership account after sign-up.
 
     Used by the post-registration onboarding flow: a Head Teacher or Coaching
-    Director signs up without a school, then creates it here. The creator
-    becomes active leadership and a default academic year is created so classes
-    and the timetable work immediately. The generated ``code`` is the join code
-    teachers and students use to join the institution.
+    Director signs up without a school, then creates it here with optional logo
+    and school info. The creator becomes active leadership and a default academic
+    year is created so classes and the timetable work immediately. The generated
+    ``code`` is the join code teachers, staff, and students use to join.
     """
 
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def post(self, request):
         if InstitutionMembership.all_objects.filter(
@@ -181,9 +211,17 @@ class InstitutionOnboardView(APIView):
         with transaction.atomic():
             institution = Institution.objects.create(
                 name=data["name"].strip(),
-                code=data.get("code") or _institution_code_for(data["name"], institution_type),
+                code=data.get("code")
+                or generate_institution_join_code(data["name"], institution_type),
                 institution_type=institution_type,
-                contact_phone=getattr(request.user, "phone_number", ""),
+                logo=data.get("logo"),
+                eiin_or_reg_no=data.get("eiin_or_reg_no", "").strip(),
+                contact_phone=(
+                    data.get("contact_phone", "").strip()
+                    or getattr(request.user, "phone_number", "")
+                ),
+                contact_email=data.get("contact_email", "").strip(),
+                address=data.get("address", "").strip(),
                 created_by=request.user,
             )
             membership = add_institution_membership(

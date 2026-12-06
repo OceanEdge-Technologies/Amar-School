@@ -12,6 +12,7 @@ import { MobileBottomBar } from './mobile-bottom-bar';
 export interface AppShellProps {
   currentRole?: UserRole;
   institutionName?: string;
+  institutionLogo?: string | null;
   institutionType?: InstitutionType;
   userName?: string;
   activeHref?: string;
@@ -22,6 +23,7 @@ export interface AppShellProps {
 export function AppShell({
   currentRole = 'HEAD_TEACHER',
   institutionName = 'মিরপুর আদর্শ উচ্চ বিদ্যালয়',
+  institutionLogo = null,
   institutionType = 'SCHOOL',
   userName = 'মাওলানা রফিকুল ইসলাম',
   activeHref,
@@ -49,6 +51,7 @@ export function AppShell({
         currentRole={currentRole}
         institutionType={institutionType}
         institutionName={institutionName}
+        institutionLogo={institutionLogo}
         activeHref={activeHref}
       />
 
@@ -58,6 +61,7 @@ export function AppShell({
         <AppHeader
           currentRole={currentRole}
           institutionName={institutionName}
+          institutionLogo={institutionLogo}
           institutionType={institutionType}
           userName={userName}
           onMobileMenuToggle={() => setIsMobileMenuOpen((prev) => !prev)}

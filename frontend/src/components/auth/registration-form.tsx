@@ -2,14 +2,25 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { User, Phone, Lock, Building, ArrowRight, ShieldCheck, Eye, EyeOff } from 'lucide-react';
+import {
+  User,
+  Phone,
+  Lock,
+  Building,
+  ArrowRight,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+} from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { InlineError } from '@/components/feedback/inline-error';
 import { useI18n } from '@/lib/i18n/context';
-import { cn } from '@/lib/utils';
+import { cn, resolveMediaUrl } from '@/lib/utils';
 import { Role } from '@/types/roles';
+import type { JoinCodeLookupResponse } from '@/lib/api/institution-service';
 
 export type RegistrationMode = 'create' | 'join';
 
@@ -45,6 +56,10 @@ export interface RegistrationFormProps {
   initialValues?: Partial<RegistrationFormData>;
   lockPhone?: boolean;
   submitLabel?: string;
+  schoolPreview?: JoinCodeLookupResponse | null;
+  schoolLookupError?: string | null;
+  isLookingUpSchool?: boolean;
+  onSchoolCodeChange?: (code: string) => void;
   className?: string;
 }
 
@@ -59,6 +74,10 @@ export function RegistrationForm({
   initialValues,
   lockPhone = false,
   submitLabel,
+  schoolPreview = null,
+  schoolLookupError = null,
+  isLookingUpSchool = false,
+  onSchoolCodeChange,
   className,
 }: RegistrationFormProps) {
   const { dict, locale } = useI18n();
@@ -251,7 +270,7 @@ export function RegistrationForm({
             { value: 'TEACHER', label: isBn ? 'শিক্ষক' : 'Teacher' },
             {
               value: 'AUTHORIZED_STAFF',
-              label: isBn ? 'অনুমোদিত স্টাফ' : 'Authorized Staff',
+              label: isBn ? 'স্টাফ / অফিস সহকারী' : 'Staff (Authorized Staff)',
             },
             { value: 'STUDENT', label: isBn ? 'শিক্ষার্থী' : 'Student' },
           ]}
@@ -283,14 +302,16 @@ export function RegistrationForm({
             <Input
               id="reg-school-code"
               label={isBn ? 'প্রতিষ্ঠানের জয়েন কোড' : 'School join code'}
-              placeholder={isBn ? 'যেমন: sunrise-model-school' : 'e.g. sunrise-model-school'}
+              placeholder={isBn ? 'যেমন: sunrise-k7m4' : 'e.g. sunrise-k7m4'}
               value={formData.schoolCode}
               onChange={(e) => {
-                setFormData({ ...formData, schoolCode: e.target.value });
+                const nextCode = e.target.value;
+                setFormData({ ...formData, schoolCode: nextCode });
                 if (errors.schoolCode) setErrors({ ...errors, schoolCode: undefined });
+                onSchoolCodeChange?.(nextCode);
               }}
               leftIcon={<Building className="h-4 w-4 text-slate-400" aria-hidden="true" />}
-              error={errors.schoolCode}
+              error={errors.schoolCode || schoolLookupError || undefined}
               helperText={
                 isBn
                   ? 'আপনার প্রতিষ্ঠানের প্রধান শিক্ষক/পরিচালকের কাছ থেকে কোডটি নিন।'
@@ -299,6 +320,33 @@ export function RegistrationForm({
               disabled={isLoading}
               required
             />
+            {isLookingUpSchool && (
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {isBn ? 'প্রতিষ্ঠানের কোড যাচাই করা হচ্ছে…' : 'Checking school code…'}
+              </p>
+            )}
+            {!isLookingUpSchool && schoolPreview && (
+              <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                {resolveMediaUrl(schoolPreview.logo_url) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={resolveMediaUrl(schoolPreview.logo_url)!}
+                    alt={schoolPreview.name}
+                    className="h-8 w-8 rounded-lg border border-emerald-200 object-cover dark:border-emerald-800"
+                  />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                    {schoolPreview.name}
+                  </p>
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                    {isBn ? 'প্রতিষ্ঠান পাওয়া গেছে' : 'School verified'}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
             {isBn
