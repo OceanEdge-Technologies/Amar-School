@@ -36,6 +36,10 @@ export default function DashboardGroupLayout({ children }: { children: React.Rea
       router.replace('/onboarding');
       return;
     }
+    if (sessionStatus === 'PAYMENT_REQUIRED') {
+      router.replace('/onboarding/payment');
+      return;
+    }
     if (sessionStatus === 'UNAUTHENTICATED' || sessionStatus === 'EXPIRED') {
       router.replace(`/login?redirect=${encodeURIComponent(pathname || '/dashboard')}`);
     }
@@ -49,7 +53,12 @@ export default function DashboardGroupLayout({ children }: { children: React.Rea
     );
   }
 
-  if (sessionStatus === 'UNAUTHENTICATED' || sessionStatus === 'EXPIRED') {
+  if (
+    sessionStatus === 'UNAUTHENTICATED' ||
+    sessionStatus === 'EXPIRED' ||
+    sessionStatus === 'PAYMENT_REQUIRED' ||
+    sessionStatus === 'NO_MEMBERSHIP'
+  ) {
     return null;
   }
 

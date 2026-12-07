@@ -24,7 +24,7 @@ from apps.common.notifications.services import (
 )
 from apps.institutions.cache import build_tenant_cache_key
 from apps.institutions.context import tenant_context
-from apps.institutions.models import Institution, InstitutionType
+from apps.institutions.models import Institution, InstitutionStatus, InstitutionType
 
 from .events import (
     log_account_locked,
@@ -1007,6 +1007,14 @@ def register_user_with_otp(
                 ) from None
 
         if target_institution is not None:
+            if target_institution.status != InstitutionStatus.ACTIVE:
+                raise ValidationError(
+                    {
+                        "institution_code": _(
+                            "This institution is not active yet. Please contact your head teacher."
+                        )
+                    }
+                )
             if (
                 target_institution.institution_type == InstitutionType.COACHING_CENTER
                 and role != UserRole.STUDENT
@@ -1068,10 +1076,12 @@ def register_user_with_otp(
                 {"institution_code": _("An institution with this code already exists.")}
             )
 
+        requires_payment = bool(selected_plan is not None and selected_plan.price_amount > 0)
         institution = Institution.objects.create(
             name=institution_name.strip(),
             code=requested_code or _institution_code_for(institution_name, institution_type),
             institution_type=institution_type,
+            status=InstitutionStatus.PENDING if requires_payment else InstitutionStatus.ACTIVE,
             logo=logo,
             eiin_or_reg_no=eiin_or_reg_no.strip(),
             contact_phone=contact_phone.strip() or normalized_phone,
@@ -1097,7 +1107,13 @@ def register_user_with_otp(
             status=AcademicYearStatus.ACTIVE,
             is_active=True,
         )
-        if selected_plan is not None:
+        if requires_payment and selected_plan is not None:
+            SubscriptionService.create_pending_payment(
+                institution=institution,
+                plan=selected_plan,
+                actor_user=user,
+            )
+        elif selected_plan is not None:
             SubscriptionService.assign_plan(
                 institution=institution,
                 plan=selected_plan,

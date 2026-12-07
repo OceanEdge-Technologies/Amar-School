@@ -25,14 +25,15 @@ import { institutionService, OnboardInstitutionResponse } from '@/lib/api/instit
 import { subscriptionService } from '@/lib/api/subscription-service';
 import { isApiError } from '@/lib/api/errors';
 import { resolveMediaUrl } from '@/lib/utils';
-import type { PublicPlanRecord } from '@/lib/api/types';
+import type { OnboardingPaymentInfo, PublicPlanRecord } from '@/lib/api/types';
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/feedback/inline-error';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { DemoPaymentPanel } from './demo-payment-panel';
 import { PricingPlanSelector } from './pricing-plan-selector';
 
-type Step = 'school' | 'done';
+type Step = 'school' | 'payment' | 'done';
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
@@ -67,6 +68,7 @@ export function OnboardingWizard() {
   );
   const [selectedPlan, setSelectedPlan] = React.useState<PublicPlanRecord | null>(null);
   const [planError, setPlanError] = React.useState<string | null>(null);
+  const [pendingPayment, setPendingPayment] = React.useState<OnboardingPaymentInfo | null>(null);
   const isLoadingPlans = step === 'school' && plansLoadedFor !== schoolType;
 
   const [createdInstitution, setCreatedInstitution] = React.useState<
@@ -204,8 +206,14 @@ export function OnboardingWizard() {
       setJoinCode(result.institution.code);
       setAcademicYearId(result.academic_year?.id ?? '');
       setInstitutionId(result.institution.id);
-      await refreshSession();
-      setStep('done');
+      if (result.payment?.required) {
+        setPendingPayment(result.payment);
+        await refreshSession();
+        setStep('payment');
+      } else {
+        await refreshSession();
+        setStep('done');
+      }
     } catch (err) {
       setError(
         isApiError(err)
@@ -298,8 +306,12 @@ export function OnboardingWizard() {
           1. {isBn ? 'প্রতিষ্ঠান তৈরি ও তথ্য' : 'Create School & Info'}
         </span>
         <span>→</span>
+        <span className={step === 'payment' ? 'text-emerald-700 dark:text-emerald-400' : ''}>
+          2. {isBn ? 'পেমেন্ট' : 'Payment'}
+        </span>
+        <span>→</span>
         <span className={step === 'done' ? 'text-emerald-700 dark:text-emerald-400' : ''}>
-          2. {isBn ? 'জয়েন কোড ও ড্যাশবোর্ড' : 'Join Code & Dashboard'}
+          3. {isBn ? 'জয়েন কোড ও ড্যাশবোর্ড' : 'Join Code & Dashboard'}
         </span>
       </div>
 
@@ -491,6 +503,26 @@ export function OnboardingWizard() {
                 : 'Create School & Generate Code'}
           </Button>
         </form>
+      )}
+
+      {step === 'payment' && pendingPayment && (
+        <DemoPaymentPanel
+          institutionName={createdInstitution?.name || schoolName}
+          institutionLogoUrl={createdInstitution?.logo_url ?? logoPreviewUrl}
+          institutionId={createdInstitution?.id}
+          plan={pendingPayment.plan}
+          reference={pendingPayment.reference}
+          amount={pendingPayment.amount}
+          currency={pendingPayment.currency}
+          gateway={pendingPayment.gateway}
+          onPaymentComplete={async (res) => {
+            setCreatedInstitution(res.institution);
+            setJoinCode(res.institution.code);
+            setPendingPayment(null);
+            await refreshSession();
+            setStep('done');
+          }}
+        />
       )}
 
       {step === 'done' && (

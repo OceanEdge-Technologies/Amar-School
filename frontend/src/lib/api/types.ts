@@ -270,6 +270,15 @@ export interface RegisterRequest {
   challenge_id?: string;
 }
 
+export interface OnboardingPaymentInfo {
+  required: boolean;
+  reference: string;
+  amount: string;
+  currency: string;
+  gateway: string;
+  plan: PublicPlanRecord;
+}
+
 export interface RegisterResponse {
   user: UserRecord;
   membership?: InstitutionMembershipRecord | null;
@@ -285,6 +294,7 @@ export interface RegisterResponse {
     eiin_or_reg_no?: string;
     logo_url?: string | null;
   } | null;
+  payment?: OnboardingPaymentInfo | null;
 }
 
 export interface PublicPlanRecord {
@@ -323,7 +333,9 @@ export interface InstitutionMembershipRecord {
   institution_code?: string;
   institution_name?: string;
   institution_type?: 'SCHOOL' | 'COACHING_CENTER';
+  institution_status?: string;
   institution_logo_url?: string | null;
+  payment_required?: boolean;
   user?: number;
   user_id?: number;
   user_phone?: string;

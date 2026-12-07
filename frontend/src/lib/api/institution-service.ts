@@ -9,7 +9,12 @@
 
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
-import { AcademicYearRecord, InstitutionMembershipRecord, PublicPlanRecord } from './types';
+import {
+  AcademicYearRecord,
+  InstitutionMembershipRecord,
+  OnboardingPaymentInfo,
+  PublicPlanRecord,
+} from './types';
 
 export interface OnboardInstitutionPayload {
   name: string;
@@ -40,6 +45,7 @@ export interface OnboardInstitutionResponse {
   membership: InstitutionMembershipRecord;
   academic_year: AcademicYearRecord;
   plan?: PublicPlanRecord | null;
+  payment?: OnboardingPaymentInfo | null;
 }
 
 export interface JoinCodeLookupResponse {

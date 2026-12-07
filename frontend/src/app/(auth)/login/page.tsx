@@ -41,9 +41,10 @@ function LoginContent() {
 
     try {
       const res = await login(data.phone, data.pin);
-      const hasActiveMembership = (res.memberships || []).some(
+      const activeMemberships = (res.memberships || []).filter(
         (membership) => membership.status === 'ACTIVE',
       );
+      const hasActiveMembership = activeMemberships.length > 0;
       if (
         res.user.status === 'PENDING' ||
         res.user.status === 'PENDING_APPROVAL' ||
@@ -57,10 +58,21 @@ function LoginContent() {
         router.push('/onboarding');
         return;
       }
-      const primaryRole =
-        (res.active_membership?.role as UserRole) ||
-        (res.memberships?.[0]?.role as UserRole) ||
-        'HEAD_TEACHER';
+
+      const primaryMembership =
+        res.active_membership ||
+        activeMemberships.find((membership) => membership.is_primary) ||
+        activeMemberships[0];
+
+      if (
+        primaryMembership?.payment_required ||
+        primaryMembership?.institution_status === 'PENDING'
+      ) {
+        router.push('/onboarding/payment');
+        return;
+      }
+
+      const primaryRole = (primaryMembership?.role as UserRole) || 'HEAD_TEACHER';
       const redirectParam = searchParams?.get('redirect');
       const targetUrl = redirectParam || getPostLoginRedirect(primaryRole);
       router.push(targetUrl);

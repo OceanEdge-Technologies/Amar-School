@@ -781,6 +781,22 @@ export const API_ENDPOINTS = {
     linearDependency: 'OCE-50',
     description: 'Public list of active pricing plans for school/coaching onboarding',
   },
+  SUBSCRIPTION_PENDING_PAYMENT: {
+    path: '/subscriptions/payments/pending/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-50',
+    description: 'Fetch pending onboarding payment details for unpaid institutions',
+  },
+  SUBSCRIPTION_DEMO_PAYMENT_CONFIRM: {
+    path: '/subscriptions/payments/demo/confirm/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-50',
+    description: 'Confirm demo payment when PAYMENT_GATEWAY=mock to activate institution',
+  },
   SUBSCRIPTION_ENTITLEMENTS: {
     path: '/subscriptions/entitlements/',
     method: 'GET',

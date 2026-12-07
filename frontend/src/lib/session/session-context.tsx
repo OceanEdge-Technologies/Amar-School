@@ -21,7 +21,8 @@ export type SessionStatus =
   | 'UNAUTHENTICATED'
   | 'EXPIRED'
   | 'PENDING_APPROVAL'
-  | 'NO_MEMBERSHIP';
+  | 'NO_MEMBERSHIP'
+  | 'PAYMENT_REQUIRED';
 
 export interface SessionContextType {
   user: AuthUser;
@@ -168,6 +169,7 @@ interface ResolvedSessionContext {
   pendingMemberships: InstitutionMembershipRecord[];
   primary: InstitutionMembershipRecord | null;
   isPending: boolean;
+  needsPayment: boolean;
   role: UserRole;
   institutionType: InstitutionType;
   institutionId: string | null;
@@ -223,6 +225,9 @@ function resolveSessionContext(
     pendingMemberships,
     primary,
     isPending: !primary && pendingMemberships.length > 0,
+    needsPayment: Boolean(
+      primary && (primary.payment_required || primary.institution_status === 'PENDING'),
+    ),
     role,
     institutionType,
     institutionId,
@@ -355,6 +360,9 @@ export function SessionProvider({
       } else if (!context.primary) {
         setSessionStatus('NO_MEMBERSHIP');
         setIsAuthenticated(false);
+      } else if (context.needsPayment) {
+        setSessionStatus('PAYMENT_REQUIRED');
+        setIsAuthenticated(false);
       } else {
         setSessionStatus('AUTHENTICATED');
         setIsAuthenticated(true);
@@ -480,7 +488,7 @@ export function SessionProvider({
           pathname.startsWith('/registration-pending') || pathname === '/login' || pathname === '/'
         );
       }
-      if (sessionStatus === 'NO_MEMBERSHIP') {
+      if (sessionStatus === 'NO_MEMBERSHIP' || sessionStatus === 'PAYMENT_REQUIRED') {
         return (
           pathname.startsWith('/onboarding') ||
           pathname.startsWith('/registration-pending') ||
@@ -537,6 +545,9 @@ export function SessionProvider({
         setIsAuthenticated(false);
       } else if (!context.primary) {
         setSessionStatus('NO_MEMBERSHIP');
+        setIsAuthenticated(false);
+      } else if (context.needsPayment) {
+        setSessionStatus('PAYMENT_REQUIRED');
         setIsAuthenticated(false);
       } else {
         setSessionStatus('AUTHENTICATED');
@@ -621,6 +632,12 @@ export function SessionProvider({
 
       if (!context.primary) {
         setSessionStatus('NO_MEMBERSHIP');
+        setIsAuthenticated(false);
+        return false;
+      }
+
+      if (context.needsPayment) {
+        setSessionStatus('PAYMENT_REQUIRED');
         setIsAuthenticated(false);
         return false;
       }

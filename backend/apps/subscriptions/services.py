@@ -7,9 +7,11 @@ Derived from:
 
 from __future__ import annotations
 
+import secrets
 from decimal import Decimal
 from typing import Any
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -25,6 +27,7 @@ from .constants import (
     MANDATORY_ENTITLEMENTS,
     PREMIUM_ONLY_ENTITLEMENTS,
     AssignmentStatus,
+    PaymentStatus,
     PlanCode,
 )
 from .exceptions import (
@@ -537,3 +540,27 @@ class SubscriptionService:
                 {"plan": _("Selected pricing plan does not match the institution type.")}
             )
         return plan
+
+    @classmethod
+    def create_pending_payment(
+        cls,
+        *,
+        institution: Institution,
+        plan: Plan,
+        actor_user: User | None = None,
+    ):
+        """Create a pending PaymentTransaction for an onboarded institution awaiting payment."""
+        from .models import PaymentTransaction
+
+        reference = f"{int(timezone.now().timestamp() * 1000)}{secrets.randbelow(10000):04d}"
+        provider = (getattr(settings, "PAYMENT_GATEWAY", "") or "mock").lower()
+        return PaymentTransaction.objects.create(
+            institution=institution,
+            plan=plan,
+            provider=provider,
+            provider_reference=reference,
+            amount=plan.price_amount,
+            currency_code=plan.currency_code,
+            status=PaymentStatus.PENDING,
+            created_by=actor_user,
+        )

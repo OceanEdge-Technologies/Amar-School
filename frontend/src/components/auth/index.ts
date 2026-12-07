@@ -1,4 +1,5 @@
 export * from './auth-layout';
+export * from './demo-payment-panel';
 export * from './login-form';
 export * from './onboarding-registration-flow';
 export * from './onboarding-wizard';

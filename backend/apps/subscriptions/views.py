@@ -20,7 +20,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.api.logging import get_current_request_id
-from apps.institutions.models import Institution
+from apps.institutions.models import Institution, InstitutionStatus
+from apps.institutions.serializers import InstitutionSerializer
 from apps.users.models import InstitutionMembership, MembershipStatus, UserRole
 from apps.users.permissions import get_active_membership
 
@@ -471,6 +472,9 @@ class PaymentCallbackView(APIView):
                 txn.status = PaymentStatus.PAID
                 txn.paid_at = timezone.now()
                 txn.save(update_fields=["status", "paid_at", "callback_payload", "updated_at"])
+                if txn.institution.status == InstitutionStatus.PENDING:
+                    txn.institution.status = InstitutionStatus.ACTIVE
+                    txn.institution.save(update_fields=["status", "updated_at"])
                 SubscriptionService.assign_plan(
                     institution=txn.institution,
                     plan=txn.plan,
@@ -560,6 +564,9 @@ class EPSReturnView(APIView):
                 txn.status = PaymentStatus.PAID
                 txn.paid_at = timezone.now()
                 txn.save(update_fields=["status", "paid_at", "callback_payload", "updated_at"])
+                if txn.institution.status == InstitutionStatus.PENDING:
+                    txn.institution.status = InstitutionStatus.ACTIVE
+                    txn.institution.save(update_fields=["status", "updated_at"])
                 SubscriptionService.assign_plan(
                     institution=txn.institution,
                     plan=txn.plan,
@@ -607,3 +614,208 @@ class PublicPlansView(APIView):
         if institution_type:
             queryset = queryset.filter(institution_type=institution_type)
         return Response(PlanSerializer(queryset, many=True).data, status=status.HTTP_200_OK)
+
+
+class PendingPaymentView(APIView):
+    """Return pending onboarding payment details for the caller's unpaid institution."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        from django.conf import settings as django_settings
+
+        from .models import PaymentTransaction
+        from .serializers import PaymentTransactionSerializer
+
+        institution = _resolve_institution(request)
+        if institution is None:
+            membership = (
+                InstitutionMembership.all_objects.filter(
+                    user=request.user,
+                    status=MembershipStatus.ACTIVE,
+                    role__in=LEADERSHIP_ROLES,
+                    institution__status=InstitutionStatus.PENDING,
+                )
+                .select_related("institution")
+                .order_by("-is_primary", "id")
+                .first()
+            )
+            institution = membership.institution if membership else None
+
+        if institution is None:
+            return Response(
+                {
+                    "payment_required": False,
+                    "gateway": (getattr(django_settings, "PAYMENT_GATEWAY", "") or "mock").lower(),
+                    "institution": None,
+                    "payment": None,
+                    "plan": None,
+                    "available_plans": [],
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        membership = get_active_membership(request.user, institution)
+        if membership is None or membership.role not in LEADERSHIP_ROLES:
+            return Response({"detail": "Institution leadership access required."}, status=403)
+
+        pending_txn = (
+            PaymentTransaction.objects.filter(institution=institution, status=PaymentStatus.PENDING)
+            .select_related("plan")
+            .order_by("-created_at")
+            .first()
+        )
+        available_plans = (
+            Plan.objects.filter(is_active=True, institution_type=institution.institution_type)
+            .prefetch_related("entitlement_grants__entitlement")
+            .order_by("price_amount", "name")
+        )
+        return Response(
+            {
+                "payment_required": institution.status == InstitutionStatus.PENDING,
+                "gateway": (getattr(django_settings, "PAYMENT_GATEWAY", "") or "mock").lower(),
+                "institution": InstitutionSerializer(institution).data,
+                "payment": (
+                    PaymentTransactionSerializer(pending_txn).data if pending_txn else None
+                ),
+                "plan": PlanSerializer(pending_txn.plan).data if pending_txn else None,
+                "available_plans": PlanSerializer(available_plans, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class DemoPaymentConfirmView(APIView):
+    """Complete a demo plan payment when PAYMENT_GATEWAY=mock (no live gateway credentials)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        from django.conf import settings as django_settings
+        from django.db import transaction as db_transaction
+
+        from .models import PaymentTransaction
+
+        gateway = (getattr(django_settings, "PAYMENT_GATEWAY", "") or "mock").lower()
+        if gateway != "mock":
+            return Response(
+                {"detail": "Demo payment is disabled when a live payment gateway is configured."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        reference = str(request.data.get("reference") or "").strip()
+        plan_id = request.data.get("plan_id")
+        method = str(request.data.get("method") or "DEMO_BKASH").strip()
+
+        institution = _resolve_institution(request)
+        if institution is None and reference:
+            txn_preview = (
+                PaymentTransaction.objects.filter(provider_reference=reference)
+                .select_related("institution")
+                .first()
+            )
+            institution = txn_preview.institution if txn_preview else None
+        if institution is None:
+            membership = (
+                InstitutionMembership.all_objects.filter(
+                    user=request.user,
+                    status=MembershipStatus.ACTIVE,
+                    role__in=LEADERSHIP_ROLES,
+                    institution__status=InstitutionStatus.PENDING,
+                )
+                .select_related("institution")
+                .order_by("-is_primary", "id")
+                .first()
+            )
+            institution = membership.institution if membership else None
+
+        if institution is None:
+            return Response({"detail": "Institution context required."}, status=400)
+
+        membership = get_active_membership(request.user, institution)
+        if membership is None or membership.role not in LEADERSHIP_ROLES:
+            return Response({"detail": "Institution leadership access required."}, status=403)
+
+        with db_transaction.atomic():
+            locked_institution = Institution.objects.select_for_update().get(pk=institution.pk)
+            txn = None
+            if reference:
+                txn = (
+                    PaymentTransaction.objects.select_for_update()
+                    .filter(institution=locked_institution, provider_reference=reference)
+                    .select_related("plan")
+                    .first()
+                )
+            elif plan_id:
+                plan = Plan.objects.filter(
+                    id=plan_id,
+                    is_active=True,
+                    institution_type=locked_institution.institution_type,
+                ).first()
+                if plan is None:
+                    return Response({"detail": "Unknown or inactive plan."}, status=400)
+                txn = SubscriptionService.create_pending_payment(
+                    institution=locked_institution,
+                    plan=plan,
+                    actor_user=request.user,
+                )
+            else:
+                txn = (
+                    PaymentTransaction.objects.select_for_update()
+                    .filter(institution=locked_institution, status=PaymentStatus.PENDING)
+                    .select_related("plan")
+                    .order_by("-created_at")
+                    .first()
+                )
+
+            if txn is None:
+                return Response({"detail": "No pending payment found."}, status=404)
+
+            if plan_id and str(txn.plan_id) != str(plan_id) and txn.status == PaymentStatus.PENDING:
+                new_plan = Plan.objects.filter(
+                    id=plan_id,
+                    is_active=True,
+                    institution_type=locked_institution.institution_type,
+                ).first()
+                if new_plan is None:
+                    return Response({"detail": "Unknown or inactive plan."}, status=400)
+                txn.plan = new_plan
+                txn.amount = new_plan.price_amount
+                txn.currency_code = new_plan.currency_code
+
+            if txn.status != PaymentStatus.PAID:
+                txn.status = PaymentStatus.PAID
+                txn.paid_at = timezone.now()
+                txn.callback_payload = {"demo": True, "method": method}
+                txn.save(
+                    update_fields=[
+                        "plan",
+                        "amount",
+                        "currency_code",
+                        "status",
+                        "paid_at",
+                        "callback_payload",
+                        "updated_at",
+                    ]
+                )
+
+            if locked_institution.status == InstitutionStatus.PENDING:
+                locked_institution.status = InstitutionStatus.ACTIVE
+                locked_institution.save(update_fields=["status", "updated_at"])
+
+            SubscriptionService.assign_plan(
+                institution=locked_institution,
+                plan=txn.plan,
+                actor_user=request.user,
+                note=f"Demo payment ({method}) {txn.provider_reference}",
+            )
+
+        return Response(
+            {
+                "status": txn.status,
+                "reference": txn.provider_reference,
+                "institution": InstitutionSerializer(locked_institution).data,
+                "plan": PlanSerializer(txn.plan).data,
+            },
+            status=status.HTTP_200_OK,
+        )

@@ -21,7 +21,7 @@ from apps.common.ratelimit import (
     OTPVerifyRateThrottle,
 )
 from apps.institutions.context import tenant_context
-from apps.institutions.models import Institution
+from apps.institutions.models import Institution, InstitutionStatus
 from apps.institutions.serializers import InstitutionSerializer
 
 from .exceptions import (
@@ -569,6 +569,34 @@ class RegisterWithOTPView(APIView):
                 plan_id=vd.get("plan_id"),
                 plan_code=vd.get("plan_code", ""),
             )
+            payment_payload = None
+            if (
+                membership
+                and membership.institution_id
+                and membership.institution.status == InstitutionStatus.PENDING
+            ):
+                from apps.subscriptions.constants import PaymentStatus
+                from apps.subscriptions.models import PaymentTransaction
+                from apps.subscriptions.serializers import PlanSerializer
+
+                txn = (
+                    PaymentTransaction.objects.filter(
+                        institution=membership.institution, status=PaymentStatus.PENDING
+                    )
+                    .select_related("plan")
+                    .order_by("-created_at")
+                    .first()
+                )
+                if txn is not None:
+                    payment_payload = {
+                        "required": True,
+                        "reference": txn.provider_reference,
+                        "amount": str(txn.amount),
+                        "currency": txn.currency_code,
+                        "gateway": txn.provider,
+                        "plan": PlanSerializer(txn.plan).data,
+                    }
+
             data = {
                 "user": UserSerializer(user).data,
                 "membership": (
@@ -579,6 +607,7 @@ class RegisterWithOTPView(APIView):
                     if membership and membership.institution_id
                     else None
                 ),
+                "payment": payment_payload,
             }
             return Response(data, status=status.HTTP_201_CREATED)
         except DjangoValidationError as exc:

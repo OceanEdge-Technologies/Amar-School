@@ -892,7 +892,7 @@ class RegistrationApprovalGateTests(TestCase):
         self.assertEqual(missing_plan_res.status_code, 400)
         self.assertFalse(Institution.objects.filter(name="No Plan School").exists())
 
-        # Registering WITH plan_id creates the school, returns join code, and assigns the plan
+        # Registering WITH plan_id creates a PENDING school + pending payment, blocking domain access until demo payment completes
         phone_with_plan = "01740000162"
         token_with_plan = self._verified_token(phone_with_plan)
         with_plan_res = self.client.post(
@@ -911,9 +911,91 @@ class RegistrationApprovalGateTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(with_plan_res.status_code, 201)
-        inst_payload = with_plan_res.json()["institution"]
+        payload = with_plan_res.json()
+        inst_payload = payload["institution"]
         self.assertTrue(inst_payload["code"])
+        self.assertEqual(inst_payload["status"], "PENDING")
+        self.assertTrue(payload["payment"]["required"])
+        self.assertEqual(payload["payment"]["gateway"], "mock")
+        self.assertFalse(
+            InstitutionPlanAssignment.objects.filter(
+                institution_id=inst_payload["id"], status="ACTIVE"
+            ).exists()
+        )
+
+        # Unpaid institution cannot access domain APIs, join-code lookup, or code registration
+        login_res = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": phone_with_plan, "pin": "1357"},
+            content_type="application/json",
+        )
+        self.assertEqual(login_res.status_code, 200)
+        head_token = login_res.json()["access_token"]
+        self.assertTrue(login_res.json()["memberships"][0]["payment_required"])
+
+        blocked_years = self.client.get(
+            "/api/v1/academic-years/",
+            HTTP_AUTHORIZATION=f"Bearer {head_token}",
+            HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+        )
+        self.assertEqual(blocked_years.status_code, 403)
+
+        blocked_lookup = self.client.get(
+            f"/api/v1/institutions/join-code/?code={inst_payload['code']}"
+        )
+        self.assertEqual(blocked_lookup.status_code, 404)
+
+        pending_res = self.client.get(
+            "/api/v1/subscriptions/payments/pending/",
+            HTTP_AUTHORIZATION=f"Bearer {head_token}",
+            HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+        )
+        self.assertEqual(pending_res.status_code, 200)
+        self.assertTrue(pending_res.json()["payment_required"])
+        self.assertEqual(pending_res.json()["gateway"], "mock")
+
+        from django.test import override_settings
+
+        with override_settings(PAYMENT_GATEWAY="eps"):
+            eps_demo_res = self.client.post(
+                "/api/v1/subscriptions/payments/demo/confirm/",
+                {
+                    "reference": payload["payment"]["reference"],
+                    "method": "DEMO_BKASH",
+                },
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"Bearer {head_token}",
+                HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+            )
+            self.assertEqual(eps_demo_res.status_code, 403)
+
+        confirm_res = self.client.post(
+            "/api/v1/subscriptions/payments/demo/confirm/",
+            {
+                "reference": payload["payment"]["reference"],
+                "method": "DEMO_BKASH",
+            },
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {head_token}",
+            HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+        )
+        self.assertEqual(confirm_res.status_code, 200)
+        self.assertEqual(confirm_res.json()["status"], "PAID")
+        self.assertEqual(confirm_res.json()["institution"]["status"], "ACTIVE")
+
         assignment = InstitutionPlanAssignment.objects.get(
             institution_id=inst_payload["id"], status="ACTIVE"
         )
         self.assertEqual(assignment.plan_id, school_plan.id)
+
+        allowed_years = self.client.get(
+            "/api/v1/academic-years/",
+            HTTP_AUTHORIZATION=f"Bearer {head_token}",
+            HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+        )
+        self.assertEqual(allowed_years.status_code, 200)
+
+        allowed_lookup = self.client.get(
+            f"/api/v1/institutions/join-code/?code={inst_payload['code']}"
+        )
+        self.assertEqual(allowed_lookup.status_code, 200)

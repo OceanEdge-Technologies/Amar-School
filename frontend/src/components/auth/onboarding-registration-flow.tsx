@@ -35,15 +35,16 @@ import { isApiError } from '@/lib/api/errors';
 import { useSession } from '@/lib/session/session-context';
 import { cn, resolveMediaUrl } from '@/lib/utils';
 import type { InstitutionType } from '@/types/institutions';
-import type { PublicPlanRecord, RegisterResponse } from '@/lib/api/types';
+import type { OnboardingPaymentInfo, PublicPlanRecord, RegisterResponse } from '@/lib/api/types';
 import type { Role } from '@/types/roles';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { InlineError } from '@/components/feedback/inline-error';
+import { DemoPaymentPanel } from './demo-payment-panel';
 import { OTPVerification, OTPResendResult } from './otp-verification';
 import { PricingPlanSelector } from './pricing-plan-selector';
 
-type FlowStep = 'role' | 'school_setup' | 'join_code' | 'account' | 'otp' | 'done';
+type FlowStep = 'role' | 'school_setup' | 'join_code' | 'account' | 'otp' | 'payment' | 'done';
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
@@ -60,7 +61,7 @@ export function OnboardingRegistrationFlow() {
   const { dict, locale } = useI18n();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login } = useSession();
+  const { login, refreshSession } = useSession();
   const isBn = locale === 'bn';
 
   const querySchoolCode = (searchParams?.get('school_code') || '').trim();
@@ -111,9 +112,10 @@ export function OnboardingRegistrationFlow() {
   const [devOtp, setDevOtp] = React.useState<string | null>(null);
   const [initialCooldown, setInitialCooldown] = React.useState(300);
 
-  // Completion (for Head Teacher / Coaching Head)
+  // Completion & pending payment (for Head Teacher / Coaching Head)
   const [createdInstitution, setCreatedInstitution] =
     React.useState<RegisterResponse['institution']>(null);
+  const [pendingPayment, setPendingPayment] = React.useState<OnboardingPaymentInfo | null>(null);
   const [copiedCode, setCopiedCode] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
 
@@ -448,7 +450,12 @@ export function OnboardingRegistrationFlow() {
 
       if (leader) {
         setCreatedInstitution(regRes.institution ?? null);
-        setStep('done');
+        if (regRes.payment?.required) {
+          setPendingPayment(regRes.payment);
+          setStep('payment');
+        } else {
+          setStep('done');
+        }
       } else {
         router.replace('/dashboard');
       }
@@ -592,9 +599,13 @@ export function OnboardingRegistrationFlow() {
                     ? isBn
                       ? 'মোবাইল যাচাই করুন'
                       : 'Verify Mobile Number'
-                    : isBn
-                      ? 'প্রতিষ্ঠান তৈরি সম্পন্ন!'
-                      : 'School Ready!'}
+                    : step === 'payment'
+                      ? isBn
+                        ? 'প্ল্যান পেমেন্ট'
+                        : 'Plan Payment'
+                      : isBn
+                        ? 'প্রতিষ্ঠান তৈরি সম্পন্ন!'
+                        : 'School Ready!'}
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {step === 'role'
@@ -617,9 +628,13 @@ export function OnboardingRegistrationFlow() {
                     ? isBn
                       ? 'আপনার মোবাইলে পাঠানো ৬ ডিজিটের কোডটি লিখুন।'
                       : 'Enter the 6-digit OTP sent to your phone.'
-                    : isBn
-                      ? 'আপনার প্রতিষ্ঠানের জয়েন কোড নিচে দেওয়া হলো।'
-                      : 'Your school join code is ready below.'}
+                    : step === 'payment'
+                      ? isBn
+                        ? 'প্রতিষ্ঠান চালু করতে ও ড্যাশবোর্ডে যেতে ডেমো পেমেন্ট সম্পন্ন করুন।'
+                        : 'Complete demo payment to activate your school and access the dashboard.'
+                      : isBn
+                        ? 'আপনার প্রতিষ্ঠানের জয়েন কোড নিচে দেওয়া হলো।'
+                        : 'Your school join code is ready below.'}
         </p>
       </div>
 
@@ -1108,6 +1123,26 @@ export function OnboardingRegistrationFlow() {
             cooldownSeconds={initialCooldown}
           />
         </div>
+      )}
+
+      {/* STEP 4.5: Demo Payment Gate (Head Teacher / Coaching Head) */}
+      {step === 'payment' && pendingPayment && (
+        <DemoPaymentPanel
+          institutionName={createdInstitution?.name || schoolName}
+          institutionLogoUrl={createdInstitution?.logo_url ?? logoPreviewUrl}
+          institutionId={createdInstitution?.id}
+          plan={pendingPayment.plan}
+          reference={pendingPayment.reference}
+          amount={pendingPayment.amount}
+          currency={pendingPayment.currency}
+          gateway={pendingPayment.gateway}
+          onPaymentComplete={async (res) => {
+            setCreatedInstitution(res.institution);
+            setPendingPayment(null);
+            await refreshSession();
+            setStep('done');
+          }}
+        />
       )}
 
       {/* STEP 5: Done (Head Teacher / Coaching Head — Generated Join Code) */}

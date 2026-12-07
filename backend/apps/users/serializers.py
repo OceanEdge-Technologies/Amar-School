@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from apps.institutions.models import InstitutionType
+from apps.institutions.models import InstitutionStatus, InstitutionType
 from apps.institutions.serializers import validate_logo_file
 
 from .models import (
@@ -96,7 +96,9 @@ class InstitutionMembershipSerializer(serializers.ModelSerializer):
     institution_name = serializers.CharField(source="institution.name", read_only=True)
     institution_code = serializers.CharField(source="institution.code", read_only=True)
     institution_type = serializers.CharField(source="institution.institution_type", read_only=True)
+    institution_status = serializers.CharField(source="institution.status", read_only=True)
     institution_logo_url = serializers.SerializerMethodField()
+    payment_required = serializers.SerializerMethodField()
     user_phone = serializers.CharField(source="user.phone_number", read_only=True)
     user_name = serializers.CharField(source="user.name", read_only=True)
     role_display = serializers.CharField(source="get_role_display", read_only=True)
@@ -110,7 +112,9 @@ class InstitutionMembershipSerializer(serializers.ModelSerializer):
             "institution_name",
             "institution_code",
             "institution_type",
+            "institution_status",
             "institution_logo_url",
+            "payment_required",
             "user",
             "user_phone",
             "user_name",
@@ -129,6 +133,9 @@ class InstitutionMembershipSerializer(serializers.ModelSerializer):
         if obj.institution_id and obj.institution.logo:
             return obj.institution.logo.url
         return None
+
+    def get_payment_required(self, obj: InstitutionMembership) -> bool:
+        return bool(obj.institution_id and obj.institution.status == InstitutionStatus.PENDING)
 
 
 class CreateInstitutionMembershipSerializer(serializers.Serializer):

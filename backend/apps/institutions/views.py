@@ -223,12 +223,15 @@ class InstitutionOnboardView(APIView):
             else UserRole.HEAD_TEACHER
         )
 
+        requires_payment = bool(selected_plan is not None and selected_plan.price_amount > 0)
+        pending_txn = None
         with transaction.atomic():
             institution = Institution.objects.create(
                 name=data["name"].strip(),
                 code=data.get("code")
                 or generate_institution_join_code(data["name"], institution_type),
                 institution_type=institution_type,
+                status=InstitutionStatus.PENDING if requires_payment else InstitutionStatus.ACTIVE,
                 logo=data.get("logo"),
                 eiin_or_reg_no=data.get("eiin_or_reg_no", "").strip(),
                 contact_phone=(
@@ -257,7 +260,13 @@ class InstitutionOnboardView(APIView):
                 status=AcademicYearStatus.ACTIVE,
                 is_active=True,
             )
-            if selected_plan is not None:
+            if requires_payment and selected_plan is not None:
+                pending_txn = SubscriptionService.create_pending_payment(
+                    institution=institution,
+                    plan=selected_plan,
+                    actor_user=request.user,
+                )
+            elif selected_plan is not None:
                 SubscriptionService.assign_plan(
                     institution=institution,
                     plan=selected_plan,
@@ -265,12 +274,24 @@ class InstitutionOnboardView(APIView):
                     note="Selected during onboarding",
                 )
 
+        payment_payload = None
+        if pending_txn is not None and selected_plan is not None:
+            payment_payload = {
+                "required": True,
+                "reference": pending_txn.provider_reference,
+                "amount": str(pending_txn.amount),
+                "currency": pending_txn.currency_code,
+                "gateway": pending_txn.provider,
+                "plan": PlanSerializer(selected_plan).data,
+            }
+
         return Response(
             {
                 "institution": InstitutionSerializer(institution).data,
                 "membership": InstitutionMembershipSerializer(membership).data,
                 "academic_year": AcademicYearSerializer(academic_year).data,
                 "plan": PlanSerializer(selected_plan).data if selected_plan else None,
+                "payment": payment_payload,
             },
             status=status.HTTP_201_CREATED,
         )

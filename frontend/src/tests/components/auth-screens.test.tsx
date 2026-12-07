@@ -614,4 +614,67 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       ).toBeInTheDocument();
     });
   });
+
+  describe('DemoPaymentPanel', () => {
+    it('lets head teacher pick a demo payment method and confirms payment', async () => {
+      const { DemoPaymentPanel } = await import('@/components/auth/demo-payment-panel');
+      const { subscriptionService } = await import('@/lib/api/subscription-service');
+      const mockPlan = {
+        id: 'plan-1',
+        code: 'BASIC',
+        name: 'Basic Plan',
+        institution_type: 'SCHOOL' as const,
+        price_amount: '2000.00',
+        currency_code: 'BDT',
+        student_limit: 200,
+        unlimited_students: false,
+        storage_limit_bytes: null,
+        unlimited_storage: true,
+        is_active: true,
+        entitlements: {},
+      };
+      const confirmSpy = vi.spyOn(subscriptionService, 'confirmDemoPayment').mockResolvedValueOnce({
+        reference: 'PAY-DEMO-123',
+        status: 'PAID',
+        institution: {
+          id: 10,
+          name: 'Planned Model School',
+          code: 'planned-x1y2',
+          institution_type: 'SCHOOL',
+          status: 'ACTIVE',
+          logo_url: null,
+        },
+        plan: mockPlan,
+      });
+      const onPaymentComplete = vi.fn();
+
+      render(
+        <I18nProvider initialLocale="en">
+          <DemoPaymentPanel
+            institutionName="Planned Model School"
+            institutionId={10}
+            plan={mockPlan}
+            reference="PAY-DEMO-123"
+            amount="2000.00"
+            currency="BDT"
+            gateway="mock"
+            onPaymentComplete={onPaymentComplete}
+          />
+        </I18nProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Nagad \(Demo\)/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Complete Demo Payment/i }));
+
+      await waitFor(() => {
+        expect(confirmSpy).toHaveBeenCalledWith({
+          reference: 'PAY-DEMO-123',
+          plan_id: 'plan-1',
+          institution_id: 10,
+          method: 'DEMO_NAGAD',
+        });
+        expect(onPaymentComplete).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
 });
