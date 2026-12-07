@@ -9,7 +9,7 @@
 
 import { apiClient } from './client';
 import { API_ENDPOINTS } from './endpoints';
-import { AcademicYearRecord, InstitutionMembershipRecord } from './types';
+import { AcademicYearRecord, InstitutionMembershipRecord, PublicPlanRecord } from './types';
 
 export interface OnboardInstitutionPayload {
   name: string;
@@ -20,6 +20,8 @@ export interface OnboardInstitutionPayload {
   contact_phone?: string;
   contact_email?: string;
   address?: string;
+  plan_id?: string;
+  plan_code?: string;
 }
 
 export interface OnboardInstitutionResponse {
@@ -37,6 +39,7 @@ export interface OnboardInstitutionResponse {
   };
   membership: InstitutionMembershipRecord;
   academic_year: AcademicYearRecord;
+  plan?: PublicPlanRecord | null;
 }
 
 export interface JoinCodeLookupResponse {
@@ -63,6 +66,8 @@ export const institutionService = {
       if (payload.contact_phone) formData.append('contact_phone', payload.contact_phone);
       if (payload.contact_email) formData.append('contact_email', payload.contact_email);
       if (payload.address) formData.append('address', payload.address);
+      if (payload.plan_id) formData.append('plan_id', payload.plan_id);
+      if (payload.plan_code) formData.append('plan_code', payload.plan_code);
       formData.append('logo', payload.logo);
       return apiClient.post<OnboardInstitutionResponse>(
         API_ENDPOINTS.INSTITUTIONS_ONBOARD.path,

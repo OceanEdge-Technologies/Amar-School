@@ -3,6 +3,7 @@
 from rest_framework import serializers
 
 from apps.institutions.models import InstitutionType
+from apps.institutions.serializers import validate_logo_file
 
 from .models import (
     Guardian,
@@ -191,6 +192,20 @@ class RegisterWithOTPSerializer(serializers.Serializer):
     institution_code = serializers.CharField(
         max_length=50, required=False, allow_blank=True, default=""
     )
+    logo = serializers.FileField(required=False, allow_null=True, default=None)
+    eiin_or_reg_no = serializers.CharField(
+        max_length=64, required=False, allow_blank=True, default=""
+    )
+    contact_phone = serializers.CharField(
+        max_length=20, required=False, allow_blank=True, default=""
+    )
+    contact_email = serializers.EmailField(required=False, allow_blank=True, default="")
+    address = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    plan_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    plan_code = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
+
+    def validate_logo(self, value):
+        return validate_logo_file(value)
 
     def validate_phone_number(self, value):
         return normalize_phone_number(value)

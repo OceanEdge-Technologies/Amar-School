@@ -22,12 +22,15 @@ import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
 import { institutionService, OnboardInstitutionResponse } from '@/lib/api/institution-service';
+import { subscriptionService } from '@/lib/api/subscription-service';
 import { isApiError } from '@/lib/api/errors';
 import { resolveMediaUrl } from '@/lib/utils';
+import type { PublicPlanRecord } from '@/lib/api/types';
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/feedback/inline-error';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { PricingPlanSelector } from './pricing-plan-selector';
 
 type Step = 'school' | 'done';
 
@@ -58,6 +61,13 @@ export function OnboardingWizard() {
   const [address, setAddress] = React.useState('');
   const [logoFile, setLogoFile] = React.useState<File | null>(null);
   const [logoPreviewUrl, setLogoPreviewUrl] = React.useState<string | null>(null);
+  const [plans, setPlans] = React.useState<PublicPlanRecord[]>([]);
+  const [plansLoadedFor, setPlansLoadedFor] = React.useState<'SCHOOL' | 'COACHING_CENTER' | null>(
+    null,
+  );
+  const [selectedPlan, setSelectedPlan] = React.useState<PublicPlanRecord | null>(null);
+  const [planError, setPlanError] = React.useState<string | null>(null);
+  const isLoadingPlans = step === 'school' && plansLoadedFor !== schoolType;
 
   const [createdInstitution, setCreatedInstitution] = React.useState<
     OnboardInstitutionResponse['institution'] | null
@@ -86,6 +96,30 @@ export function OnboardingWizard() {
       }
     };
   }, [logoPreviewUrl]);
+
+  React.useEffect(() => {
+    if (step !== 'school') return;
+    let cancelled = false;
+    subscriptionService
+      .getPublicPlans(schoolType)
+      .then((rows) => {
+        if (cancelled) return;
+        setPlans(rows);
+        setPlansLoadedFor(schoolType);
+        setSelectedPlan((prev) => {
+          if (prev && rows.some((item) => item.id === prev.id)) return prev;
+          return rows.length === 1 ? rows[0] : null;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPlans([]);
+        setPlansLoadedFor(schoolType);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, schoolType]);
 
   React.useEffect(() => {
     if (sessionStatus === 'UNAUTHENTICATED' || sessionStatus === 'EXPIRED') {
@@ -147,8 +181,13 @@ export function OnboardingWizard() {
       setError(isBn ? 'প্রতিষ্ঠানের নাম লিখুন।' : 'Enter the institution name.');
       return;
     }
+    if (plans.length > 0 && !selectedPlan) {
+      setPlanError(isBn ? 'একটি প্রাইসিং প্ল্যান নির্বাচন করুন।' : 'Please select a pricing plan.');
+      return;
+    }
     setIsSaving(true);
     setError(null);
+    setPlanError(null);
     try {
       const result = await institutionService.onboard({
         name: schoolName.trim(),
@@ -158,6 +197,8 @@ export function OnboardingWizard() {
         contact_phone: effectiveContactPhone.trim() || undefined,
         contact_email: contactEmail.trim() || undefined,
         address: address.trim() || undefined,
+        plan_id: selectedPlan?.id,
+        plan_code: selectedPlan?.code,
       });
       setCreatedInstitution(result.institution);
       setJoinCode(result.institution.code);
@@ -371,9 +412,11 @@ export function OnboardingWizard() {
               id="onboard-school-type"
               label={isBn ? 'প্রতিষ্ঠানের ধরন' : 'Institution type'}
               value={schoolType}
-              onChange={(event) =>
-                setSchoolType(event.target.value as 'SCHOOL' | 'COACHING_CENTER')
-              }
+              onChange={(event) => {
+                setSchoolType(event.target.value as 'SCHOOL' | 'COACHING_CENTER');
+                setSelectedPlan(null);
+                setPlanError(null);
+              }}
               options={[
                 { value: 'SCHOOL', label: isBn ? 'স্কুল' : 'School' },
                 { value: 'COACHING_CENTER', label: isBn ? 'কোচিং সেন্টার' : 'Coaching center' },
@@ -422,6 +465,19 @@ export function OnboardingWizard() {
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             leftIcon={<MapPin className="h-4 w-4 text-slate-400" aria-hidden="true" />}
+            disabled={isSaving}
+          />
+
+          <PricingPlanSelector
+            institutionType={schoolType}
+            plans={plans}
+            selectedPlanId={selectedPlan?.id ?? null}
+            onSelectPlan={(plan) => {
+              setSelectedPlan(plan);
+              setPlanError(null);
+            }}
+            isLoading={isLoadingPlans}
+            errorMessage={planError}
             disabled={isSaving}
           />
 

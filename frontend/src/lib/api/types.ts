@@ -258,6 +258,13 @@ export interface RegisterRequest {
   institution_name?: string;
   institution_type?: 'SCHOOL' | 'COACHING_CENTER';
   institution_id?: number | string;
+  logo?: File | null;
+  eiin_or_reg_no?: string;
+  contact_phone?: string;
+  contact_email?: string;
+  address?: string;
+  plan_id?: string;
+  plan_code?: string;
   verification_token?: string;
   otp_code?: string;
   challenge_id?: string;
@@ -266,6 +273,34 @@ export interface RegisterRequest {
 export interface RegisterResponse {
   user: UserRecord;
   membership?: InstitutionMembershipRecord | null;
+  institution?: {
+    id: number;
+    name: string;
+    code: string;
+    institution_type: 'SCHOOL' | 'COACHING_CENTER';
+    status: string;
+    contact_phone?: string;
+    contact_email?: string;
+    address?: string;
+    eiin_or_reg_no?: string;
+    logo_url?: string | null;
+  } | null;
+}
+
+export interface PublicPlanRecord {
+  id: string;
+  code: string;
+  name: string;
+  institution_type: 'SCHOOL' | 'COACHING_CENTER';
+  price_amount: string;
+  currency_code: string;
+  student_limit: number | null;
+  unlimited_students: boolean;
+  storage_limit_bytes: number | null;
+  unlimited_storage: boolean;
+  limit_state?: string;
+  is_active: boolean;
+  entitlements: Record<string, boolean>;
 }
 
 export interface UserRecord {

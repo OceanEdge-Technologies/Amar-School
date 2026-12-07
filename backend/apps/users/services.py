@@ -917,6 +917,13 @@ def register_user_with_otp(
     institution_code: str = "",
     name_bn: str = "",
     name_en: str = "",
+    logo: Any | None = None,
+    eiin_or_reg_no: str = "",
+    contact_phone: str = "",
+    contact_email: str = "",
+    address: str = "",
+    plan_id: Any | None = None,
+    plan_code: str = "",
 ) -> tuple[User, InstitutionMembership | None]:
     """Register a verified user and either create or join an institution.
 
@@ -999,14 +1006,26 @@ def register_user_with_otp(
                     _(f"Institution with ID {institution_id} does not exist.")
                 ) from None
 
-        if target_institution is not None and role not in (
-            UserRole.TEACHER,
-            UserRole.AUTHORIZED_STAFF,
-            UserRole.STUDENT,
-        ):
-            raise ValidationError(
-                {"role": _("Only teachers, staff and students may join an existing institution.")}
-            )
+        if target_institution is not None:
+            if (
+                target_institution.institution_type == InstitutionType.COACHING_CENTER
+                and role != UserRole.STUDENT
+            ):
+                raise ValidationError(
+                    {"role": _("Coaching centers only allow students to join with a code.")}
+                )
+            if role not in (
+                UserRole.TEACHER,
+                UserRole.AUTHORIZED_STAFF,
+                UserRole.STUDENT,
+            ):
+                raise ValidationError(
+                    {
+                        "role": _(
+                            "Only teachers, staff and students may join an existing institution."
+                        )
+                    }
+                )
 
     # 4. Create the global account. OTP verification makes the account usable;
     # tenant access is still governed by membership status.
@@ -1031,6 +1050,18 @@ def register_user_with_otp(
                 )
             return user, None
 
+        from datetime import date
+
+        from apps.academic.constants import AcademicYearStatus
+        from apps.academic.models import AcademicYear
+        from apps.subscriptions.services import SubscriptionService
+
+        selected_plan = SubscriptionService.resolve_onboarding_plan(
+            institution_type=institution_type,
+            plan_id=plan_id,
+            plan_code=plan_code,
+        )
+
         requested_code = slugify(institution_code) if institution_code else ""
         if requested_code and Institution.objects.filter(code=requested_code).exists():
             raise ValidationError(
@@ -1041,7 +1072,11 @@ def register_user_with_otp(
             name=institution_name.strip(),
             code=requested_code or _institution_code_for(institution_name, institution_type),
             institution_type=institution_type,
-            contact_phone=normalized_phone,
+            logo=logo,
+            eiin_or_reg_no=eiin_or_reg_no.strip(),
+            contact_phone=contact_phone.strip() or normalized_phone,
+            contact_email=contact_email.strip(),
+            address=address.strip(),
             created_by=user,
         )
         membership = add_institution_membership(
@@ -1052,6 +1087,23 @@ def register_user_with_otp(
             is_primary=True,
             actor=None,
         )
+        year = timezone.localdate().year
+        AcademicYear.objects.create(
+            institution=institution,
+            name=str(year),
+            code=f"ay-{year}",
+            start_date=date(year, 1, 1),
+            end_date=date(year, 12, 31),
+            status=AcademicYearStatus.ACTIVE,
+            is_active=True,
+        )
+        if selected_plan is not None:
+            SubscriptionService.assign_plan(
+                institution=institution,
+                plan=selected_plan,
+                actor_user=user,
+                note="Selected during registration",
+            )
         return user, membership
 
     # 5b. Join an institution with its join code (or a legacy institution id).

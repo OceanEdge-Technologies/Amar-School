@@ -89,6 +89,8 @@ class InstitutionOnboardSerializer(serializers.Serializer):
     )
     contact_email = serializers.EmailField(required=False, allow_blank=True, default="")
     address = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    plan_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    plan_code = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
 
     def validate_logo(self, value):
         return validate_logo_file(value)

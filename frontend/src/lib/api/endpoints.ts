@@ -773,6 +773,14 @@ export const API_ENDPOINTS = {
     linearDependency: 'OCE-49',
     description: 'Per-student monthly attendance report data for M5.19',
   },
+  SUBSCRIPTION_PUBLIC_PLANS: {
+    path: '/subscriptions/plans/public/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M5_ACADEMIC',
+    linearDependency: 'OCE-50',
+    description: 'Public list of active pricing plans for school/coaching onboarding',
+  },
   SUBSCRIPTION_ENTITLEMENTS: {
     path: '/subscriptions/entitlements/',
     method: 'GET',

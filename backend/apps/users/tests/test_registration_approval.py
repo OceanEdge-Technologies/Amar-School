@@ -159,13 +159,13 @@ class RegistrationApprovalGateTests(TestCase):
             pin="2468",
             name="Direct Registrant",
             otp_code=code,
-            institution_id=self.coaching.id,
+            institution_id=self.school.id,
             role=UserRole.TEACHER,
         )
 
         self.assertEqual(user.status, UserStatus.ACTIVE)
         self.assertEqual(membership.status, MembershipStatus.ACTIVE)
-        self.assertEqual(membership.institution_id, self.coaching.id)
+        self.assertEqual(membership.institution_id, self.school.id)
 
     def test_join_with_institution_code_activates_membership(self):
         """Joining with the school join code activates membership without approval."""
@@ -797,3 +797,123 @@ class RegistrationApprovalGateTests(TestCase):
             HTTP_AUTHORIZATION=f"Bearer {head_access}",
         )
         self.assertEqual(res.status_code, 400)
+
+    def test_coaching_center_rejects_teacher_and_staff_join(self):
+        """Coaching centers only allow Coaching Head and Student roles."""
+        for role in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF):
+            phone = f"0174000015{1 if role == UserRole.TEACHER else 2}"
+            token = self._verified_token(phone)
+            res = self.client.post(
+                "/api/v1/auth/register/",
+                {
+                    "phone_number": phone,
+                    "pin": "2468",
+                    "name": "Blocked Coaching Role",
+                    "verification_token": token,
+                    "mode": "join",
+                    "institution_code": self.coaching.code,
+                    "role": role,
+                },
+                content_type="application/json",
+            )
+            self.assertEqual(res.status_code, 400)
+
+        student_phone = "01740000153"
+        student_token = self._verified_token(student_phone)
+        ok_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": student_phone,
+                "pin": "2468",
+                "name": "Coaching Student",
+                "verification_token": student_token,
+                "mode": "join",
+                "institution_code": self.coaching.code,
+                "role": UserRole.STUDENT,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(ok_res.status_code, 201)
+        self.assertEqual(ok_res.json()["membership"]["role"], UserRole.STUDENT)
+
+    def test_public_plans_endpoint_and_plan_required_during_onboarding(self):
+        """Creating an institution requires a pricing plan whenever plans are configured."""
+        from decimal import Decimal
+
+        from apps.subscriptions.models import InstitutionPlanAssignment, Plan
+
+        school_plan = Plan.objects.create(
+            code="BASIC",
+            name="School Basic",
+            institution_type=InstitutionType.SCHOOL,
+            price_amount=Decimal("2000.00"),
+            student_limit=200,
+            is_active=True,
+        )
+        coaching_plan = Plan.objects.create(
+            code="COACHING_CENTER",
+            name="Coaching Center",
+            institution_type=InstitutionType.COACHING_CENTER,
+            price_amount=Decimal("1200.00"),
+            is_active=True,
+        )
+
+        # Public endpoint works anonymously and filters by institution_type
+        public_school = self.client.get(
+            "/api/v1/subscriptions/plans/public/?institution_type=SCHOOL"
+        )
+        self.assertEqual(public_school.status_code, 200)
+        self.assertEqual([row["code"] for row in public_school.json()], ["BASIC"])
+
+        public_coaching = self.client.get(
+            "/api/v1/subscriptions/plans/public/?institution_type=COACHING_CENTER"
+        )
+        self.assertEqual(public_coaching.status_code, 200)
+        self.assertEqual([row["code"] for row in public_coaching.json()], ["COACHING_CENTER"])
+        self.assertEqual(public_coaching.json()[0]["id"], str(coaching_plan.id))
+
+        # Registering with school creation WITHOUT a plan fails when active plans exist
+        phone_no_plan = "01740000161"
+        token_no_plan = self._verified_token(phone_no_plan)
+        missing_plan_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": phone_no_plan,
+                "pin": "1357",
+                "name": "No Plan Head",
+                "verification_token": token_no_plan,
+                "mode": "create",
+                "institution_name": "No Plan School",
+                "institution_type": "SCHOOL",
+                "role": "HEAD_TEACHER",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(missing_plan_res.status_code, 400)
+        self.assertFalse(Institution.objects.filter(name="No Plan School").exists())
+
+        # Registering WITH plan_id creates the school, returns join code, and assigns the plan
+        phone_with_plan = "01740000162"
+        token_with_plan = self._verified_token(phone_with_plan)
+        with_plan_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": phone_with_plan,
+                "pin": "1357",
+                "name": "Planned Head",
+                "verification_token": token_with_plan,
+                "mode": "create",
+                "institution_name": "Planned Model School",
+                "institution_type": "SCHOOL",
+                "role": "HEAD_TEACHER",
+                "plan_id": str(school_plan.id),
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(with_plan_res.status_code, 201)
+        inst_payload = with_plan_res.json()["institution"]
+        self.assertTrue(inst_payload["code"])
+        assignment = InstitutionPlanAssignment.objects.get(
+            institution_id=inst_payload["id"], status="ACTIVE"
+        )
+        self.assertEqual(assignment.plan_id, school_plan.id)

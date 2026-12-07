@@ -14,6 +14,7 @@ from .views import (
     PlanDetailView,
     PlanEntitlementsView,
     PlanListCreateView,
+    PublicPlansView,
 )
 
 app_name = "subscriptions"
@@ -40,6 +41,10 @@ urlpatterns = [
         name="subscription-entitlements",
     ),
     # Payments (DEC-04): provider-neutral checkout + verified callbacks
+    path(
+        "subscriptions/plans/public/", PublicPlansView.as_view(), name="subscription-plans-public"
+    ),
+    path("subscriptions/plans/public/", PublicPlansView.as_view(), name="subscription-plans-public"),
     path("subscriptions/plans/", AvailablePlansView.as_view(), name="subscription-plans"),
     path("subscriptions/checkout/", CheckoutView.as_view(), name="subscription-checkout"),
     path(

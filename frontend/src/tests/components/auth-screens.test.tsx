@@ -9,9 +9,11 @@ import {
   RegistrationPending,
   AuthShowcase,
 } from '@/components/auth';
+import { OnboardingRegistrationFlow } from '@/components/auth/onboarding-registration-flow';
 import { OnboardingWizard } from '@/components/auth/onboarding-wizard';
 import { authService } from '@/lib/api/auth-service';
 import { institutionService } from '@/lib/api/institution-service';
+import { subscriptionService } from '@/lib/api/subscription-service';
 import { SessionProvider } from '@/lib/session/session-context';
 import { I18nProvider } from '@/lib/i18n/context';
 
@@ -22,6 +24,7 @@ const mockRouter = {
 
 vi.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 function renderWithI18n(ui: React.ReactElement, locale: 'bn' | 'en' = 'bn') {
@@ -419,6 +422,124 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
 
       expect(await screen.findByText('sch-k7m4x9')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /ড্যাশবোর্ডে যান/i })).toBeInTheDocument();
+    });
+  });
+
+  describe('OnboardingRegistrationFlow', () => {
+    it('shows only Coaching Head and Student roles for Coaching Center', () => {
+      render(
+        <I18nProvider initialLocale="en">
+          <SessionProvider autoRestoreSession={false} initialSessionStatus="UNAUTHENTICATED">
+            <OnboardingRegistrationFlow />
+          </SessionProvider>
+        </I18nProvider>,
+      );
+
+      expect(screen.getByRole('button', { name: /Head Teacher/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Teacher\b/i })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Coaching Center/i }));
+
+      expect(screen.getByRole('button', { name: /Coaching Head/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Student/i })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Teacher\b/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Authorized Staff/i })).not.toBeInTheDocument();
+    });
+
+    it('lets Head Teacher enter school info + pricing plan before account registration and OTP', async () => {
+      const plansSpy = vi.spyOn(subscriptionService, 'getPublicPlans').mockResolvedValue([
+        {
+          id: 'plan-basic-1',
+          code: 'BASIC',
+          name: 'School Basic',
+          institution_type: 'SCHOOL',
+          price_amount: '2000.00',
+          currency_code: 'BDT',
+          student_limit: 200,
+          unlimited_students: false,
+          storage_limit_bytes: null,
+          unlimited_storage: false,
+          is_active: true,
+          entitlements: { result_sms: true },
+        },
+        {
+          id: 'plan-premium-1',
+          code: 'PREMIUM',
+          name: 'School Premium',
+          institution_type: 'SCHOOL',
+          price_amount: '15000.00',
+          currency_code: 'BDT',
+          student_limit: null,
+          unlimited_students: true,
+          storage_limit_bytes: null,
+          unlimited_storage: false,
+          is_active: true,
+          entitlements: { result_sms: true, ai_tools: true },
+        },
+      ]);
+
+      render(
+        <I18nProvider initialLocale="en">
+          <SessionProvider autoRestoreSession={false} initialSessionStatus="UNAUTHENTICATED">
+            <OnboardingRegistrationFlow />
+          </SessionProvider>
+        </I18nProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
+      await waitFor(() => {
+        expect(plansSpy).toHaveBeenCalledWith('SCHOOL');
+      });
+
+      expect(await screen.findByText('School Basic')).toBeInTheDocument();
+
+      // Cannot proceed without selecting a pricing plan
+      fireEvent.change(screen.getByLabelText(/School name/i), {
+        target: { value: 'Sunrise Model School' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Continue to Register/i }));
+      expect(await screen.findByText(/Please select a pricing plan/i)).toBeInTheDocument();
+
+      // Select plan and proceed to personal registration
+      fireEvent.click(screen.getByRole('button', { name: /School Basic/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Continue to Register/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText(/Sunrise Model School/)).toBeInTheDocument();
+        expect(screen.getByText(/School Basic/)).toBeInTheDocument();
+      });
+    });
+
+    it('routes Student through join code verification before account registration', async () => {
+      const lookupSpy = vi.spyOn(institutionService, 'lookupByJoinCode').mockResolvedValue({
+        id: 10,
+        name: 'Sunrise Model School',
+        code: 'sunrise-k7m4',
+        institution_type: 'SCHOOL',
+        logo_url: null,
+      });
+
+      render(
+        <I18nProvider initialLocale="en">
+          <SessionProvider autoRestoreSession={false} initialSessionStatus="UNAUTHENTICATED">
+            <OnboardingRegistrationFlow />
+          </SessionProvider>
+        </I18nProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Student/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
+      fireEvent.change(screen.getByLabelText(/School \/ Coaching Join Code/i), {
+        target: { value: 'sunrise-k7m4' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
+      await waitFor(() => {
+        expect(lookupSpy).toHaveBeenCalledWith('sunrise-k7m4');
+        expect(screen.getByLabelText(/Full Name \(Bangla\)/i)).toBeInTheDocument();
+      });
     });
   });
 

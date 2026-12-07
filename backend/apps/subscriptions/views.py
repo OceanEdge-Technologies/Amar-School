@@ -590,3 +590,20 @@ class AvailablePlansView(APIView):
             is_active=True, institution_type=institution.institution_type
         ).order_by("price_amount")
         return Response(AvailablePlanSerializer(plans, many=True).data)
+
+
+class PublicPlansView(APIView):
+    """Public list of active pricing plans for self-serve school/coaching onboarding."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        queryset = (
+            Plan.objects.filter(is_active=True)
+            .prefetch_related("entitlement_grants__entitlement")
+            .order_by("price_amount", "name")
+        )
+        institution_type = (request.query_params.get("institution_type") or "").strip().upper()
+        if institution_type:
+            queryset = queryset.filter(institution_type=institution_type)
+        return Response(PlanSerializer(queryset, many=True).data, status=status.HTTP_200_OK)

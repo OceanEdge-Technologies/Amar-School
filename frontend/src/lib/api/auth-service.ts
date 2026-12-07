@@ -154,7 +154,40 @@ export const authService = {
    * Register new user account verified via OTP token (POST /api/v1/auth/register/)
    */
   async register(payload: RegisterRequest): Promise<RegisterResponse> {
-    return apiClient.post<RegisterResponse>(API_ENDPOINTS.AUTH_REGISTER.path, payload, {
+    if (payload.logo instanceof File) {
+      const formData = new FormData();
+      formData.append('phone_number', payload.phone_number);
+      formData.append('name', payload.name);
+      if (payload.name_bn) formData.append('name_bn', payload.name_bn);
+      if (payload.name_en) formData.append('name_en', payload.name_en);
+      formData.append('pin', payload.pin);
+      if (payload.role) formData.append('role', payload.role);
+      if (payload.mode) formData.append('mode', payload.mode);
+      if (payload.institution_code) formData.append('institution_code', payload.institution_code);
+      if (payload.institution_name) formData.append('institution_name', payload.institution_name);
+      if (payload.institution_type) formData.append('institution_type', payload.institution_type);
+      if (payload.institution_id !== undefined) {
+        formData.append('institution_id', String(payload.institution_id));
+      }
+      if (payload.eiin_or_reg_no) formData.append('eiin_or_reg_no', payload.eiin_or_reg_no);
+      if (payload.contact_phone) formData.append('contact_phone', payload.contact_phone);
+      if (payload.contact_email) formData.append('contact_email', payload.contact_email);
+      if (payload.address) formData.append('address', payload.address);
+      if (payload.plan_id) formData.append('plan_id', payload.plan_id);
+      if (payload.plan_code) formData.append('plan_code', payload.plan_code);
+      if (payload.verification_token) {
+        formData.append('verification_token', payload.verification_token);
+      }
+      if (payload.otp_code) formData.append('otp_code', payload.otp_code);
+      if (payload.challenge_id) formData.append('challenge_id', payload.challenge_id);
+      formData.append('logo', payload.logo);
+      return apiClient.post<RegisterResponse>(API_ENDPOINTS.AUTH_REGISTER.path, formData, {
+        skipAuthRefresh: true,
+      });
+    }
+
+    const { logo: _unusedLogo, ...jsonPayload } = payload;
+    return apiClient.post<RegisterResponse>(API_ENDPOINTS.AUTH_REGISTER.path, jsonPayload, {
       skipAuthRefresh: true,
     });
   },

@@ -9,6 +9,7 @@ from rest_framework import generics, status
 from rest_framework.exceptions import NotFound
 from rest_framework.exceptions import PermissionDenied as DRFPermissionDenied
 from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,6 +22,7 @@ from apps.common.ratelimit import (
 )
 from apps.institutions.context import tenant_context
 from apps.institutions.models import Institution
+from apps.institutions.serializers import InstitutionSerializer
 
 from .exceptions import (
     AccountInactiveError,
@@ -535,6 +537,7 @@ class RegisterWithOTPView(APIView):
     """Register a new user account verified via SMS OTP (AUTH-002, DEC-07)."""
 
     permission_classes = [AllowAny]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def post(self, request):
         serializer = RegisterWithOTPSerializer(data=request.data)
@@ -558,11 +561,23 @@ class RegisterWithOTPView(APIView):
                 institution_code=vd.get("institution_code", ""),
                 name_bn=vd.get("name_bn", ""),
                 name_en=vd.get("name_en", ""),
+                logo=vd.get("logo"),
+                eiin_or_reg_no=vd.get("eiin_or_reg_no", ""),
+                contact_phone=vd.get("contact_phone", ""),
+                contact_email=vd.get("contact_email", ""),
+                address=vd.get("address", ""),
+                plan_id=vd.get("plan_id"),
+                plan_code=vd.get("plan_code", ""),
             )
             data = {
                 "user": UserSerializer(user).data,
                 "membership": (
                     InstitutionMembershipSerializer(membership).data if membership else None
+                ),
+                "institution": (
+                    InstitutionSerializer(membership.institution).data
+                    if membership and membership.institution_id
+                    else None
                 ),
             }
             return Response(data, status=status.HTTP_201_CREATED)

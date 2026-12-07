@@ -3,10 +3,12 @@
 import uuid
 from datetime import date
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
@@ -15,6 +17,8 @@ from rest_framework.views import APIView
 from apps.academic.constants import AcademicYearStatus
 from apps.academic.models import AcademicYear
 from apps.academic.serializers import AcademicYearSerializer
+from apps.subscriptions.serializers import PlanSerializer
+from apps.subscriptions.services import SubscriptionService
 from apps.users.models import InstitutionMembership, MembershipStatus, UserRole
 from apps.users.permissions import get_active_membership
 from apps.users.serializers import InstitutionMembershipSerializer
@@ -202,6 +206,17 @@ class InstitutionOnboardView(APIView):
         data = serializer.validated_data
 
         institution_type = data["institution_type"]
+        try:
+            selected_plan = SubscriptionService.resolve_onboarding_plan(
+                institution_type=institution_type,
+                plan_id=data.get("plan_id"),
+                plan_code=data.get("plan_code", ""),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+
         leadership_role = (
             UserRole.COACHING_DIRECTOR
             if institution_type == InstitutionType.COACHING_CENTER
@@ -242,12 +257,20 @@ class InstitutionOnboardView(APIView):
                 status=AcademicYearStatus.ACTIVE,
                 is_active=True,
             )
+            if selected_plan is not None:
+                SubscriptionService.assign_plan(
+                    institution=institution,
+                    plan=selected_plan,
+                    actor_user=request.user,
+                    note="Selected during onboarding",
+                )
 
         return Response(
             {
                 "institution": InstitutionSerializer(institution).data,
                 "membership": InstitutionMembershipSerializer(membership).data,
                 "academic_year": AcademicYearSerializer(academic_year).data,
+                "plan": PlanSerializer(selected_plan).data if selected_plan else None,
             },
             status=status.HTTP_201_CREATED,
         )

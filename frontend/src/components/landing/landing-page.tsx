@@ -280,22 +280,22 @@ export function LandingPage() {
     {
       step: isBn ? '০১' : '01',
       icon: Smartphone,
-      titleBn: 'প্রধান শিক্ষক নিবন্ধন ও স্কুল তৈরি',
-      titleEn: 'Head Teacher Sign-Up & School Setup',
+      titleBn: 'ভূমিকা নির্বাচন, তথ্য ও প্ল্যান',
+      titleEn: 'Select Role, Info & Pricing Plan',
       descBn:
-        'প্রধান শিক্ষক মোবাইল OTP যাচাই করে নিবন্ধন করবেন এবং লোগো ও তথ্য দিয়ে স্কুল তৈরি করলে একটি ইউনিক জয়েন কোড তৈরি হবে।',
+        'প্রথমে আপনার ভূমিকা বেছে নিন। প্রধান শিক্ষক বা কোচিং প্রধান হলে লোগো, প্রতিষ্ঠানের তথ্য ও প্রাইসিং প্ল্যান দিয়ে নিবন্ধন করে জয়েন কোড পাবেন।',
       descEn:
-        'The head teacher verifies via SMS OTP, creates the school with its logo and details, and receives a unique school join code.',
+        'First choose your role. A Head Teacher or Coaching Head provides institution info and selects a pricing plan, registers via OTP, and receives a join code.',
     },
     {
       step: isBn ? '০২' : '02',
       icon: BookOpen,
-      titleBn: 'জয়েন কোডে শিক্ষার্থী, শিক্ষক ও স্টাফ যুক্ত করুন',
-      titleEn: 'Add Students, Teachers & Staff by Code',
+      titleBn: 'জয়েন কোড দিয়ে ড্যাশবোর্ডে প্রবেশ',
+      titleEn: 'Insert Join Code & Enter Dashboard',
       descBn:
-        'তৈরি হওয়া জয়েন কোড শেয়ার করুন — শিক্ষার্থী, শিক্ষক ও স্টাফরা নিবন্ধনের সময় ওই কোড দিয়েই সরাসরি প্রতিষ্ঠানে যুক্ত হবেন।',
+        'স্কুলের শিক্ষক, স্টাফ ও শিক্ষার্থীরা (এবং কোচিং সেন্টারের শিক্ষার্থীরা) জয়েন কোড দিয়ে নিবন্ধন করেই সরাসরি ড্যাশবোর্ডে প্রবেশ করতে পারবেন।',
       descEn:
-        'Share your generated code so students, teachers, and staff can join your institution immediately during registration.',
+        'School teachers, staff, and students (or Coaching Center students) simply enter the join code, verify OTP, and go straight to the dashboard.',
     },
     {
       step: isBn ? '০৩' : '03',

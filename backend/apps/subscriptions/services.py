@@ -497,3 +497,43 @@ class SubscriptionService:
                 "status": assignment.status,
             },
         }
+
+    @classmethod
+    def resolve_onboarding_plan(
+        cls,
+        *,
+        institution_type: str,
+        plan_id: Any | None = None,
+        plan_code: str = "",
+    ) -> Plan | None:
+        """Resolve and validate the pricing plan chosen during school onboarding.
+
+        When active plans are configured for ``institution_type``, selecting one
+        is required so an institution cannot be created without a pricing plan.
+        """
+        has_active_plans = Plan.objects.filter(
+            is_active=True, institution_type=institution_type
+        ).exists()
+
+        clean_code = (plan_code or "").strip()
+        plan: Plan | None = None
+        if plan_id:
+            plan = Plan.objects.filter(id=plan_id, is_active=True).first()
+            if plan is None:
+                raise ValidationError({"plan": _("Selected pricing plan is invalid or inactive.")})
+        elif clean_code:
+            plan = Plan.objects.filter(code__iexact=clean_code, is_active=True).first()
+            if plan is None:
+                raise ValidationError({"plan": _("Selected pricing plan is invalid or inactive.")})
+        elif has_active_plans:
+            raise ValidationError(
+                {"plan": _("Please select a pricing plan to create your institution.")}
+            )
+        else:
+            return None
+
+        if plan.institution_type != institution_type:
+            raise ValidationError(
+                {"plan": _("Selected pricing plan does not match the institution type.")}
+            )
+        return plan
