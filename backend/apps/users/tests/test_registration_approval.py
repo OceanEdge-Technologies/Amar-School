@@ -999,3 +999,49 @@ class RegistrationApprovalGateTests(TestCase):
             f"/api/v1/institutions/join-code/?code={inst_payload['code']}"
         )
         self.assertEqual(allowed_lookup.status_code, 200)
+
+        # Duplicate phone rejects early on registration OTP request
+        dup_otp_res = self.client.post(
+            "/api/v1/auth/otp/request/",
+            {"phone_number": phone_with_plan, "purpose": "REGISTRATION"},
+            content_type="application/json",
+        )
+        self.assertEqual(dup_otp_res.status_code, 400)
+        self.assertIn("already exists", dup_otp_res.json()["error"][0].lower())
+
+        # Teacher & Student joining with the school join code do NOT require phone OTP
+        teacher_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": "01740000163",
+                "pin": "246810",
+                "name": "No OTP Teacher",
+                "name_bn": "শিক্ষক",
+                "name_en": "No OTP Teacher",
+                "mode": "join",
+                "institution_code": inst_payload["code"],
+                "role": "TEACHER",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(teacher_res.status_code, 201)
+        self.assertEqual(teacher_res.json()["membership"]["role"], "TEACHER")
+        self.assertEqual(teacher_res.json()["membership"]["status"], "ACTIVE")
+
+        student_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": "01740000164",
+                "pin": "741852",
+                "name": "No OTP Student",
+                "name_bn": "শিক্ষার্থী",
+                "name_en": "No OTP Student",
+                "mode": "join",
+                "institution_code": inst_payload["code"],
+                "role": "STUDENT",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(student_res.status_code, 201)
+        self.assertEqual(student_res.json()["membership"]["role"], "STUDENT")
+        self.assertEqual(student_res.json()["membership"]["status"], "ACTIVE")

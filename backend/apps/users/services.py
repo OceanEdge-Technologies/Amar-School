@@ -937,8 +937,15 @@ def register_user_with_otp(
     normalized_phone = normalize_phone_number(phone_number)
     is_create = mode == "create"
     display_name = name.strip() or name_bn.strip() or name_en.strip()
+    skip_otp_for_code_join = (
+        mode == "join"
+        and bool(institution_code.strip())
+        and role in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT)
+        and not verification_token
+        and not otp_code
+    )
 
-    # 1. Verify credentials and consume OTP
+    # 1. Verify credentials and consume OTP (skipped for join-code teacher/staff/student flows)
     if verification_token:
         consume_verification_token(
             phone_number=normalized_phone,
@@ -958,7 +965,7 @@ def register_user_with_otp(
             purpose=OTPPurpose.REGISTRATION,
             verification_token=token,
         )
-    else:
+    elif not skip_otp_for_code_join:
         raise ValidationError(
             _("Either verification_token or otp_code is required for registration.")
         )

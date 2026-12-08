@@ -203,9 +203,24 @@ export class ApiError extends Error {
       if (p.detail && message.startsWith('Request failed')) message = p.detail;
       if (p.message && message.startsWith('Request failed')) message = p.message;
 
-      // 3. DRF field validation errors: { [field]: string[] | string }
+      // 3. DRF field validation errors: { [field]: string[] | string } or { details: { [field]: string[] | string } }
+      const rawDetails = (p as { details?: unknown }).details;
+      if (rawDetails && typeof rawDetails === 'object' && !Array.isArray(rawDetails)) {
+        for (const [key, value] of Object.entries(rawDetails as Record<string, unknown>)) {
+          if (Array.isArray(value)) {
+            details[key] = value.map((v) => String(v));
+          } else if (typeof value === 'string') {
+            details[key] = [value];
+          }
+        }
+      }
+
       for (const [key, value] of Object.entries(p)) {
-        if (['error', 'code', 'message', 'detail', 'success', 'timestamp'].includes(key)) continue;
+        if (
+          ['error', 'details', 'code', 'message', 'detail', 'success', 'timestamp'].includes(key)
+        ) {
+          continue;
+        }
 
         if (Array.isArray(value)) {
           details[key] = value.map((v) => String(v));

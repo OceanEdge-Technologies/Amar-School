@@ -57,6 +57,19 @@ function isLeaderRole(role: Role): boolean {
   return role === 'HEAD_TEACHER' || role === 'COACHING_DIRECTOR';
 }
 
+function formatRegistrationApiError(err: unknown, isBn: boolean, fallback: string): string {
+  if (!isApiError(err)) return fallback;
+  const fieldMessage = Object.values(err.details || {})
+    .flat()
+    .filter(Boolean)
+    .join(' ');
+  if (fieldMessage) return fieldMessage;
+  if (err.message && !err.message.startsWith('Request failed with status')) {
+    return err.message;
+  }
+  return err.getUserMessage(isBn ? 'bn' : 'en') || fallback;
+}
+
 export function OnboardingRegistrationFlow() {
   const { dict, locale } = useI18n();
   const router = useRouter();
@@ -111,6 +124,11 @@ export function OnboardingRegistrationFlow() {
   const [challengeId, setChallengeId] = React.useState<string | undefined>(undefined);
   const [devOtp, setDevOtp] = React.useState<string | null>(null);
   const [initialCooldown, setInitialCooldown] = React.useState(300);
+  const [verifiedAuth, setVerifiedAuth] = React.useState<{
+    phone: string;
+    challengeId?: string;
+    token: string;
+  } | null>(null);
 
   // Completion & pending payment (for Head Teacher / Coaching Head)
   const [createdInstitution, setCreatedInstitution] =
@@ -334,7 +352,53 @@ export function OnboardingRegistrationFlow() {
     setStep('account');
   };
 
-  const handleSendOtp = async (event: React.FormEvent) => {
+  const completeRegistration = async (verificationToken?: string) => {
+    const leader = isLeaderRole(role);
+    const displayName = fullNameBn.trim() || fullNameEn.trim();
+    const regRes = await authService.register({
+      phone_number: phone,
+      pin,
+      name: displayName,
+      name_bn: fullNameBn.trim(),
+      name_en: fullNameEn.trim(),
+      role,
+      mode: leader ? 'create' : 'join',
+      institution_name: leader ? schoolName.trim() : undefined,
+      institution_type: leader ? institutionType : undefined,
+      logo: leader ? logoFile : undefined,
+      eiin_or_reg_no: leader ? eiinOrRegNo.trim() || undefined : undefined,
+      contact_phone: leader ? contactPhone.trim() || undefined : undefined,
+      contact_email: leader ? contactEmail.trim() || undefined : undefined,
+      address: leader ? address.trim() || undefined : undefined,
+      plan_id: leader ? selectedPlan?.id : undefined,
+      plan_code: leader ? selectedPlan?.code : undefined,
+      institution_code: leader ? undefined : schoolCode.trim().toLowerCase(),
+      verification_token: verificationToken,
+    });
+
+    try {
+      await login(phone, pin);
+    } catch {
+      if (!leader) {
+        router.push(`/login?registered=1&phone=${encodeURIComponent(phone)}`);
+        return;
+      }
+    }
+
+    if (leader) {
+      setCreatedInstitution(regRes.institution ?? null);
+      if (regRes.payment?.required) {
+        setPendingPayment(regRes.payment);
+        setStep('payment');
+      } else {
+        setStep('done');
+      }
+    } else {
+      router.replace('/dashboard');
+    }
+  };
+
+  const handleAccountSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setErrorMessage(null);
 
@@ -380,10 +444,17 @@ export function OnboardingRegistrationFlow() {
 
     setIsSubmitting(true);
     try {
+      // Teacher, Authorized Staff, and Student join directly via school/coaching code without OTP.
+      if (!isLeaderRole(role)) {
+        await completeRegistration();
+        return;
+      }
+
       const otpRes = await authService.requestOtp({
         phone_number: phone,
         purpose: 'REGISTRATION',
       });
+      setVerifiedAuth(null);
       setChallengeId(otpRes.data?.challenge_id);
       setDevOtp(otpRes.data?.dev_otp_code ?? null);
       if (otpRes.data?.cooldown_remaining_seconds !== undefined) {
@@ -391,13 +462,19 @@ export function OnboardingRegistrationFlow() {
       }
       setStep('otp');
     } catch (err) {
-      if (isApiError(err)) {
-        setErrorMessage(err.getUserMessage(isBn ? 'bn' : 'en'));
-      } else {
-        setErrorMessage(
-          isBn ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।' : 'Could not send OTP. Please try again.',
-        );
-      }
+      setErrorMessage(
+        formatRegistrationApiError(
+          err,
+          isBn,
+          isLeaderRole(role)
+            ? isBn
+              ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।'
+              : 'Could not send OTP. Please try again.'
+            : isBn
+              ? 'নিবন্ধন সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।'
+              : 'Registration failed. Please try again.',
+        ),
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -407,72 +484,36 @@ export function OnboardingRegistrationFlow() {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      const verifyRes = await authService.verifyOtp({
-        phone_number: phone,
-        otp_code: otpCode,
-        purpose: 'REGISTRATION',
-        challenge_id: challengeId,
-      });
-      const verificationToken =
-        verifyRes.data?.verification_token || verifyRes.verification_token || '';
+      let verificationToken =
+        verifiedAuth && verifiedAuth.phone === phone && verifiedAuth.challengeId === challengeId
+          ? verifiedAuth.token
+          : '';
 
-      const leader = isLeaderRole(role);
-      const displayName = fullNameBn.trim() || fullNameEn.trim();
-      const regRes = await authService.register({
-        phone_number: phone,
-        pin,
-        name: displayName,
-        name_bn: fullNameBn.trim(),
-        name_en: fullNameEn.trim(),
-        role,
-        mode: leader ? 'create' : 'join',
-        institution_name: leader ? schoolName.trim() : undefined,
-        institution_type: leader ? institutionType : undefined,
-        logo: leader ? logoFile : undefined,
-        eiin_or_reg_no: leader ? eiinOrRegNo.trim() || undefined : undefined,
-        contact_phone: leader ? contactPhone.trim() || undefined : undefined,
-        contact_email: leader ? contactEmail.trim() || undefined : undefined,
-        address: leader ? address.trim() || undefined : undefined,
-        plan_id: leader ? selectedPlan?.id : undefined,
-        plan_code: leader ? selectedPlan?.code : undefined,
-        institution_code: leader ? undefined : schoolCode.trim().toLowerCase(),
-        verification_token: verificationToken,
-      });
-
-      try {
-        await login(phone, pin);
-      } catch {
-        if (!leader) {
-          router.push(`/login?registered=1&phone=${encodeURIComponent(phone)}`);
-          return;
+      if (!verificationToken) {
+        const verifyRes = await authService.verifyOtp({
+          phone_number: phone,
+          otp_code: otpCode,
+          purpose: 'REGISTRATION',
+          challenge_id: challengeId,
+        });
+        verificationToken =
+          verifyRes.data?.verification_token || verifyRes.verification_token || '';
+        if (verificationToken) {
+          setVerifiedAuth({ phone, challengeId, token: verificationToken });
         }
       }
 
-      if (leader) {
-        setCreatedInstitution(regRes.institution ?? null);
-        if (regRes.payment?.required) {
-          setPendingPayment(regRes.payment);
-          setStep('payment');
-        } else {
-          setStep('done');
-        }
-      } else {
-        router.replace('/dashboard');
-      }
+      await completeRegistration(verificationToken);
     } catch (err) {
-      if (isApiError(err)) {
-        const fieldMessage = Object.values(err.details || {})
-          .flat()
-          .filter(Boolean)
-          .join(' ');
-        setErrorMessage(fieldMessage || err.getUserMessage(isBn ? 'bn' : 'en'));
-      } else {
-        setErrorMessage(
+      setErrorMessage(
+        formatRegistrationApiError(
+          err,
+          isBn,
           isBn
             ? 'নিবন্ধন সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
             : 'Registration failed. Please try again.',
-        );
-      }
+        ),
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -994,7 +1035,7 @@ export function OnboardingRegistrationFlow() {
 
       {/* STEP 3: Personal Registration (Name, Phone, PIN) */}
       {step === 'account' && (
-        <form onSubmit={handleSendOtp} className="space-y-4">
+        <form onSubmit={handleAccountSubmit} className="space-y-4">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
             <span className="font-semibold">
               {isLeaderRole(role)
@@ -1088,7 +1129,15 @@ export function OnboardingRegistrationFlow() {
               className="flex-1 gap-1.5"
               isLoading={isSubmitting}
             >
-              <span>{isBn ? 'OTP পাঠান' : 'Send OTP'}</span>
+              <span>
+                {isLeaderRole(role)
+                  ? isBn
+                    ? 'OTP পাঠান'
+                    : 'Send OTP'
+                  : isBn
+                    ? 'নিবন্ধন সম্পন্ন করুন'
+                    : 'Complete Registration'}
+              </span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>

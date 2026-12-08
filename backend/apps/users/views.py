@@ -39,6 +39,7 @@ from .models import (
     InstitutionMembership,
     MembershipStatus,
     OTPChallenge,
+    OTPPurpose,
     StudentGuardian,
     User,
     UserRole,
@@ -144,7 +145,10 @@ class UserListCreateView(APIView):
             )
             return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class UserDetailView(APIView):
@@ -225,7 +229,10 @@ class ChangePinView(APIView):
             )
             return Response({"message": "PIN changed successfully."}, status=status.HTTP_200_OK)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class ResetPinView(APIView):
@@ -253,7 +260,10 @@ class ResetPinView(APIView):
             )
             return Response({"message": "PIN reset successfully."}, status=status.HTTP_200_OK)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class BaseMembershipView(APIView):
@@ -321,7 +331,10 @@ class InstitutionMembershipListCreateView(BaseMembershipView):
                 status=status.HTTP_201_CREATED,
             )
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class InstitutionMembershipDetailView(BaseMembershipView):
@@ -356,6 +369,21 @@ class OTPRequestView(APIView):
         serializer = OTPRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        phone_number = serializer.validated_data["phone_number"]
+        purpose = serializer.validated_data["purpose"]
+        if (
+            purpose == OTPPurpose.REGISTRATION
+            and User.objects.filter(phone_number=phone_number).exists()
+        ):
+            return Response(
+                {
+                    "error": [
+                        "An account with this phone number already exists. Please log in instead."
+                    ]
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         inst = None
         inst_id = serializer.validated_data.get("institution_id")
         if inst_id:
@@ -363,8 +391,8 @@ class OTPRequestView(APIView):
 
         try:
             result = request_otp_challenge(
-                phone_number=serializer.validated_data["phone_number"],
-                purpose=serializer.validated_data["purpose"],
+                phone_number=phone_number,
+                purpose=purpose,
                 institution=inst,
                 challenge_id=(
                     str(serializer.validated_data["challenge_id"])
@@ -433,7 +461,10 @@ class OTPRequestView(APIView):
                 status=status.HTTP_200_OK,
             )
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class OTPStatusView(APIView):
@@ -463,7 +494,10 @@ class OTPStatusView(APIView):
         try:
             normalized_phone = normalize_phone_number(raw_phone)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
         challenge = OTPChallenge.objects.filter(
             id=challenge_id,
@@ -530,7 +564,10 @@ class OTPVerifyView(APIView):
                 status=status.HTTP_200_OK,
             )
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class RegisterWithOTPView(APIView):
@@ -611,7 +648,10 @@ class RegisterWithOTPView(APIView):
             }
             return Response(data, status=status.HTTP_201_CREATED)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class ApproveMembershipView(BaseMembershipView):
@@ -634,7 +674,10 @@ class ApproveMembershipView(BaseMembershipView):
         except PermissionDenied as exc:
             return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class RejectMembershipView(BaseMembershipView):
@@ -659,7 +702,10 @@ class RejectMembershipView(BaseMembershipView):
         except PermissionDenied as exc:
             return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _set_auth_cookies(
@@ -1072,7 +1118,10 @@ class GuardianListCreateView(BaseTenantView):
             )
             return Response(GuardianSerializer(guardian).data, status=status.HTTP_201_CREATED)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class GuardianDetailView(BaseTenantView):
@@ -1102,7 +1151,10 @@ class GuardianDetailView(BaseTenantView):
             guardian = update_guardian(guardian, actor=request.user, **request.data)
             return Response(GuardianSerializer(guardian).data, status=status.HTTP_200_OK)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, institution_id, id):
         guardian = self._get_guardian(request, id)
@@ -1157,7 +1209,10 @@ class StudentGuardianListCreateView(BaseTenantView):
             )
             return Response(StudentGuardianSerializer(link).data, status=status.HTTP_201_CREATED)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
 class StudentGuardianDetailView(BaseTenantView):
@@ -1197,7 +1252,10 @@ class StudentGuardianDetailView(BaseTenantView):
             )
             return Response(StudentGuardianSerializer(link).data, status=status.HTTP_200_OK)
         except DjangoValidationError as exc:
-            return Response({"error": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+            payload = {"error": exc.messages}
+            if hasattr(exc, "error_dict"):
+                payload["details"] = exc.message_dict
+            return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, institution_id, student_id, guardian_id):
         link = self._get_link(request, student_id, guardian_id)

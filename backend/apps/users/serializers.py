@@ -224,14 +224,24 @@ class RegisterWithOTPSerializer(serializers.Serializer):
     def validate(self, attrs):
         token = attrs.get("verification_token", "").strip()
         otp = attrs.get("otp_code", "").strip()
-        if not token and not otp:
+        mode = attrs.get("mode") or ""
+        institution_id = attrs.get("institution_id")
+        institution_code = (attrs.get("institution_code") or "").strip().lower()
+        attrs["institution_code"] = institution_code
+        role = attrs.get("role") or UserRole.STUDENT
+
+        # Teachers, authorized staff, and students joining via institution code do
+        # not require SMS/OTP phone verification.
+        skip_otp_for_code_join = (
+            mode == "join"
+            and bool(institution_code)
+            and role in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT)
+        )
+
+        if not token and not otp and not skip_otp_for_code_join:
             raise serializers.ValidationError(
                 "Either verification_token or otp_code must be provided."
             )
-
-        mode = attrs.get("mode") or ""
-        institution_id = attrs.get("institution_id")
-        role = attrs.get("role") or UserRole.STUDENT
 
         if mode == "create":
             if institution_id:
@@ -271,8 +281,6 @@ class RegisterWithOTPSerializer(serializers.Serializer):
             attrs["role"] = expected_role
             return attrs
 
-        institution_code = (attrs.get("institution_code") or "").strip().lower()
-        attrs["institution_code"] = institution_code
         if mode == "join" and not institution_id and not institution_code:
             raise serializers.ValidationError(
                 {"institution_code": "Enter the institution's join code."}

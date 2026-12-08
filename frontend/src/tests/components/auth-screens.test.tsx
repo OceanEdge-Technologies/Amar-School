@@ -540,6 +540,51 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
         expect(lookupSpy).toHaveBeenCalledWith('sunrise-k7m4');
         expect(screen.getByLabelText(/Full Name \(Bangla\)/i)).toBeInTheDocument();
       });
+
+      const requestOtpSpy = vi.spyOn(authService, 'requestOtp');
+      const registerSpy = vi.spyOn(authService, 'register').mockResolvedValueOnce({
+        user: {
+          id: 55,
+          phone_number: '+8801711000099',
+          name: 'Student Name',
+          status: 'ACTIVE',
+          is_staff: false,
+          created_at: '2026-12-08T00:00:00Z',
+        },
+        membership: null,
+        institution: null,
+      });
+
+      fireEvent.change(screen.getByLabelText(/Full Name \(Bangla\)/i), {
+        target: { value: 'তানভীর আহমেদ' },
+      });
+      fireEvent.change(screen.getByLabelText(/Full Name \(English\)/i), {
+        target: { value: 'Tanvir Ahmed' },
+      });
+      fireEvent.change(screen.getByLabelText(/Mobile Number/i), {
+        target: { value: '01711000099' },
+      });
+      fireEvent.change(
+        screen.getByLabelText((_, element) => element?.id === 'reg-pin'),
+        {
+          target: { value: '741852' },
+        },
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Complete Registration/i }));
+
+      await waitFor(() => {
+        expect(requestOtpSpy).not.toHaveBeenCalled();
+        expect(registerSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            phone_number: '01711000099',
+            pin: '741852',
+            role: 'STUDENT',
+            mode: 'join',
+            institution_code: 'sunrise-k7m4',
+          }),
+        );
+      });
     });
   });
 
