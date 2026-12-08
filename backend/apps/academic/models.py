@@ -9,12 +9,14 @@ Derived from:
 
 from __future__ import annotations
 
+import secrets
 import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models.functions import Lower
+from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
 from apps.institutions.models import InstitutionType, TenantScopedModel
@@ -150,6 +152,32 @@ class AcademicYear(TenantScopedModel):
         self.save(update_fields=["is_active", "status", "updated_at"])
 
 
+_CLASS_JOIN_CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def generate_class_join_code(institution, class_name: str, class_type: str = "") -> str:
+    """Generate a unique join code incorporating the school slug and class slug."""
+    from apps.institutions.models import Institution
+
+    inst_slug = (
+        slugify(getattr(institution, "code", "") or getattr(institution, "name", ""))[:10].strip(
+            "-"
+        )
+        or "sch"
+    )
+    default_cls = "batch" if class_type == ClassType.COACHING_BATCH else "cls"
+    cls_slug = slugify(class_name)[:12].strip("-") or default_cls
+    base = f"{inst_slug}-{cls_slug}"[:55].strip("-")
+    while True:
+        suffix = "".join(secrets.choice(_CLASS_JOIN_CODE_ALPHABET) for _ in range(4))
+        candidate = f"{base}-{suffix}"
+        if (
+            not AcademicClass.all_objects.filter(join_code=candidate).exists()
+            and not Institution.objects.filter(code=candidate).exists()
+        ):
+            return candidate
+
+
 class AcademicClass(TenantScopedModel):
     """Represents a School class/grade level or a Solo Coaching Center batch (D06 4.2).
 
@@ -173,6 +201,15 @@ class AcademicClass(TenantScopedModel):
         default="",
         verbose_name=_("Code / Slug"),
         help_text=_("Short identifier code, e.g. 'c7', 'batch-phys-a'"),
+    )
+    join_code = models.SlugField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name=_("Class Join Code"),
+        help_text=_("Unique join code shared with students to join this class or batch."),
     )
     class_type = models.CharField(
         max_length=32,
@@ -245,6 +282,12 @@ class AcademicClass(TenantScopedModel):
             inst = getattr(self, "institution", None)
             if inst and inst.institution_type == InstitutionType.COACHING_CENTER:
                 self.class_type = ClassType.COACHING_BATCH
+        if not self.join_code and self.institution_id:
+            self.join_code = generate_class_join_code(
+                self.institution,
+                self.name,
+                self.class_type,
+            )
         super().save(*args, **kwargs)
 
 

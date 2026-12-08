@@ -16,7 +16,17 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { School, Plus, CheckCircle2, Archive, RefreshCw, Pencil } from 'lucide-react';
+import {
+  School,
+  Plus,
+  CheckCircle2,
+  Archive,
+  RefreshCw,
+  Pencil,
+  Copy,
+  Check,
+  Link2,
+} from 'lucide-react';
 
 interface ClassItem {
   id: string;
@@ -24,6 +34,7 @@ interface ClassItem {
   nameEn: string;
   gradeLevel: number;
   capacity?: number;
+  joinCode?: string | null;
   isActive: boolean;
 }
 
@@ -39,6 +50,8 @@ export function ClassesWorkflow() {
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [academicYearId, setAcademicYearId] = useState<string>('');
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     nameBn: '',
@@ -68,6 +81,7 @@ export function ClassesWorkflow() {
           nameEn: c.name,
           gradeLevel: c.sort_order ?? idx + 1,
           capacity: c.capacity,
+          joinCode: c.join_code ?? null,
           isActive: c.is_active,
         })),
       );
@@ -101,6 +115,7 @@ export function ClassesWorkflow() {
             nameEn: c.name,
             gradeLevel: c.sort_order ?? idx + 1,
             capacity: c.capacity,
+            joinCode: c.join_code ?? null,
             isActive: c.is_active,
           })),
         );
@@ -193,6 +208,7 @@ export function ClassesWorkflow() {
                   nameEn: updated.name,
                   gradeLevel: updated.sort_order ?? gradeLevel,
                   capacity: updated.capacity ?? capacity,
+                  joinCode: updated.join_code ?? item.joinCode ?? null,
                   isActive: updated.is_active,
                 }
               : item,
@@ -218,12 +234,19 @@ export function ClassesWorkflow() {
             nameEn: created.name,
             gradeLevel: created.sort_order ?? gradeLevel,
             capacity: created.capacity ?? capacity,
+            joinCode: created.join_code ?? null,
             isActive: created.is_active,
           },
           ...prev,
         ]);
         setSuccessMessage(
-          isBn ? `${name} সফলভাবে যুক্ত করা হয়েছে।` : `${nameEn} added successfully.`,
+          created.join_code
+            ? isBn
+              ? `${name} যুক্ত হয়েছে। শিক্ষার্থীদের ক্লাস কোড: ${created.join_code}`
+              : `${nameEn} added. Student Class Code: ${created.join_code}`
+            : isBn
+              ? `${name} সফলভাবে যুক্ত করা হয়েছে।`
+              : `${nameEn} added successfully.`,
         );
       }
       setIsFormModalOpen(false);
@@ -357,6 +380,87 @@ export function ClassesWorkflow() {
                     <span className="font-semibold text-slate-700 dark:text-slate-300">
                       {cls.capacity} {isBn ? 'জন' : 'students'}
                     </span>
+                  </div>
+                )}
+
+                {cls.joinCode && (
+                  <div
+                    onClick={(event) => event.stopPropagation()}
+                    className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 dark:border-emerald-900/50 dark:bg-emerald-950/30"
+                  >
+                    <p className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
+                      {isBn ? 'শিক্ষার্থীদের ক্লাস কোড' : 'Student Class Code'}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <code className="rounded border border-emerald-200 bg-white px-2 py-0.5 font-mono text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300">
+                        {cls.joinCode}
+                      </code>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 gap-1 px-2 text-[11px]"
+                        onClick={async (event) => {
+                          event.stopPropagation();
+                          if (!cls.joinCode) return;
+                          try {
+                            await navigator.clipboard.writeText(cls.joinCode);
+                            setCopiedCodeId(cls.id);
+                            setTimeout(() => setCopiedCodeId(null), 2000);
+                          } catch {
+                            // Clipboard unavailable.
+                          }
+                        }}
+                      >
+                        {copiedCodeId === cls.id ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        <span>
+                          {copiedCodeId === cls.id
+                            ? isBn
+                              ? 'কপি'
+                              : 'Copied'
+                            : isBn
+                              ? 'কপি'
+                              : 'Copy'}
+                        </span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 gap-1 px-2 text-[11px]"
+                        onClick={async (event) => {
+                          event.stopPropagation();
+                          if (!cls.joinCode || typeof window === 'undefined') return;
+                          const url = `${window.location.origin}/register?class_code=${encodeURIComponent(cls.joinCode)}`;
+                          try {
+                            await navigator.clipboard.writeText(url);
+                            setCopiedLinkId(cls.id);
+                            setTimeout(() => setCopiedLinkId(null), 2000);
+                          } catch {
+                            // Clipboard unavailable.
+                          }
+                        }}
+                      >
+                        {copiedLinkId === cls.id ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          <Link2 className="h-3 w-3" />
+                        )}
+                        <span>
+                          {copiedLinkId === cls.id
+                            ? isBn
+                              ? 'লিংক কপি'
+                              : 'Link Copied'
+                            : isBn
+                              ? 'ইনভাইট লিংক'
+                              : 'Invite Link'}
+                        </span>
+                      </Button>
+                    </div>
                   </div>
                 )}
 

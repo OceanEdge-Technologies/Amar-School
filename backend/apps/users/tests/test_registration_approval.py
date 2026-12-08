@@ -1,8 +1,11 @@
 """Tests for registration with OTP verification and institution approval gates (AUTH-002, DEC-07)."""
 
+import datetime
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase
 
+from apps.academic.models import AcademicClass, AcademicYear
 from apps.common.notifications.mock import MockSMSProvider
 from apps.institutions.models import Institution, InstitutionType
 from apps.users.models import (
@@ -722,7 +725,36 @@ class RegistrationApprovalGateTests(TestCase):
                 missing = self.client.get("/api/v1/institutions/join-code/?code=unknown-9999")
                 self.assertEqual(missing.status_code, 404)
 
-                # Join as Student, Teacher, and Staff with the generated code
+                # Head Teacher creates a class; a join_code is auto-generated for students
+                ay_id = onboard.json()["academic_year"]["id"]
+                class_res = self.client.post(
+                    "/api/v1/classes/",
+                    {
+                        "name": "Class 8",
+                        "code": "c8",
+                        "academic_year": ay_id,
+                        "sort_order": 8,
+                    },
+                    content_type="application/json",
+                    HTTP_AUTHORIZATION=f"Bearer {head_access}",
+                    HTTP_X_INSTITUTION_ID=str(inst_data["id"]),
+                )
+                self.assertEqual(class_res.status_code, 201)
+                class_code = class_res.json()["join_code"]
+                self.assertTrue(class_code)
+
+                # Student lookup requires a class code, not a school code
+                bad_student_lookup = self.client.get(
+                    f"/api/v1/institutions/join-code/?code={join_code}&role=STUDENT"
+                )
+                self.assertEqual(bad_student_lookup.status_code, 400)
+                good_student_lookup = self.client.get(
+                    f"/api/v1/institutions/join-code/?code={class_code}&role=STUDENT"
+                )
+                self.assertEqual(good_student_lookup.status_code, 200)
+                self.assertEqual(good_student_lookup.json()["class_name"], "Class 8")
+
+                # Join as Teacher and Staff with school code, and Student with class code
                 for idx, (role, name_bn, name_en) in enumerate(
                     [
                         (UserRole.STUDENT, "রাফি আহমেদ", "Rafi Ahmed"),
@@ -733,19 +765,23 @@ class RegistrationApprovalGateTests(TestCase):
                 ):
                     member_phone = f"0174000013{idx}"
                     token = self._verified_token(member_phone)
+                    payload = {
+                        "phone_number": member_phone,
+                        "pin": "2468",
+                        "name": name_bn,
+                        "name_bn": name_bn,
+                        "name_en": name_en,
+                        "verification_token": token,
+                        "mode": "join",
+                        "role": role,
+                    }
+                    if role == UserRole.STUDENT:
+                        payload["class_code"] = class_code
+                    else:
+                        payload["institution_code"] = join_code
                     res = self.client.post(
                         "/api/v1/auth/register/",
-                        {
-                            "phone_number": member_phone,
-                            "pin": "2468",
-                            "name": name_bn,
-                            "name_bn": name_bn,
-                            "name_en": name_en,
-                            "verification_token": token,
-                            "mode": "join",
-                            "institution_code": join_code,
-                            "role": role,
-                        },
+                        payload,
                         content_type="application/json",
                     )
                     self.assertEqual(res.status_code, 201)
@@ -818,6 +854,21 @@ class RegistrationApprovalGateTests(TestCase):
             )
             self.assertEqual(res.status_code, 400)
 
+        coaching_year = AcademicYear.objects.create(
+            institution=self.coaching,
+            name="2026",
+            code="ay-2026",
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2026, 12, 31),
+            is_active=True,
+        )
+        coaching_batch = AcademicClass.objects.create(
+            institution=self.coaching,
+            academic_year=coaching_year,
+            name="HSC Batch A",
+            code="hsc-a",
+            class_type="COACHING_BATCH",
+        )
         student_phone = "01740000153"
         student_token = self._verified_token(student_phone)
         ok_res = self.client.post(
@@ -828,7 +879,7 @@ class RegistrationApprovalGateTests(TestCase):
                 "name": "Coaching Student",
                 "verification_token": student_token,
                 "mode": "join",
-                "institution_code": self.coaching.code,
+                "class_code": coaching_batch.join_code,
                 "role": UserRole.STUDENT,
             },
             content_type="application/json",
@@ -1028,6 +1079,34 @@ class RegistrationApprovalGateTests(TestCase):
         self.assertEqual(teacher_res.json()["membership"]["role"], "TEACHER")
         self.assertEqual(teacher_res.json()["membership"]["status"], "ACTIVE")
 
+        # Head Teacher creates a class to generate a student class join code
+        class_res = self.client.post(
+            "/api/v1/classes/",
+            {"name": "Class 9", "code": "c9", "sort_order": 9},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {head_token}",
+            HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+        )
+        self.assertEqual(class_res.status_code, 201)
+        student_class_code = class_res.json()["join_code"]
+        self.assertTrue(student_class_code)
+
+        # Student joining with raw school code is rejected (must use class code)
+        school_code_student_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": "01740000164",
+                "pin": "741852",
+                "name": "School Code Student",
+                "mode": "join",
+                "institution_code": inst_payload["code"],
+                "role": "STUDENT",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(school_code_student_res.status_code, 400)
+
+        # Student joining with the class code succeeds WITHOUT OTP and auto-enrolls
         student_res = self.client.post(
             "/api/v1/auth/register/",
             {
@@ -1037,7 +1116,7 @@ class RegistrationApprovalGateTests(TestCase):
                 "name_bn": "শিক্ষার্থী",
                 "name_en": "No OTP Student",
                 "mode": "join",
-                "institution_code": inst_payload["code"],
+                "class_code": student_class_code,
                 "role": "STUDENT",
             },
             content_type="application/json",
@@ -1045,3 +1124,13 @@ class RegistrationApprovalGateTests(TestCase):
         self.assertEqual(student_res.status_code, 201)
         self.assertEqual(student_res.json()["membership"]["role"], "STUDENT")
         self.assertEqual(student_res.json()["membership"]["status"], "ACTIVE")
+        from apps.academic.models import Enrollment
+
+        self.assertTrue(
+            Enrollment.all_objects.filter(
+                institution_id=inst_payload["id"],
+                student_id=student_res.json()["user"]["id"],
+                class_grade_id=class_res.json()["id"],
+                status="ACTIVE",
+            ).exists()
+        )

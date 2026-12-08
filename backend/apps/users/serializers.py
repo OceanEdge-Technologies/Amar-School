@@ -199,6 +199,7 @@ class RegisterWithOTPSerializer(serializers.Serializer):
     institution_code = serializers.CharField(
         max_length=50, required=False, allow_blank=True, default=""
     )
+    class_code = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     logo = serializers.FileField(required=False, allow_null=True, default=None)
     eiin_or_reg_no = serializers.CharField(
         max_length=64, required=False, allow_blank=True, default=""
@@ -227,14 +228,16 @@ class RegisterWithOTPSerializer(serializers.Serializer):
         mode = attrs.get("mode") or ""
         institution_id = attrs.get("institution_id")
         institution_code = (attrs.get("institution_code") or "").strip().lower()
+        class_code = (attrs.get("class_code") or "").strip().lower()
         attrs["institution_code"] = institution_code
+        attrs["class_code"] = class_code
         role = attrs.get("role") or UserRole.STUDENT
 
-        # Teachers, authorized staff, and students joining via institution code do
+        # Teachers, authorized staff, and students joining via school/class code do
         # not require SMS/OTP phone verification.
         skip_otp_for_code_join = (
             mode == "join"
-            and bool(institution_code)
+            and (bool(institution_code) or bool(class_code))
             and role in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT)
         )
 
@@ -281,12 +284,28 @@ class RegisterWithOTPSerializer(serializers.Serializer):
             attrs["role"] = expected_role
             return attrs
 
-        if mode == "join" and not institution_id and not institution_code:
+        if mode == "join" and not institution_id and not institution_code and not class_code:
             raise serializers.ValidationError(
-                {"institution_code": "Enter the institution's join code."}
+                {
+                    "class_code" if role == UserRole.STUDENT else "institution_code": (
+                        "Enter the class join code."
+                        if role == UserRole.STUDENT
+                        else "Enter the institution's join code."
+                    )
+                }
             )
 
-        if (institution_id or institution_code) and role not in (
+        if mode == "join" and role == UserRole.STUDENT and institution_code and not class_code:
+            raise serializers.ValidationError(
+                {"class_code": "Students must join using a Class Code, not the school code."}
+            )
+
+        if class_code and role != UserRole.STUDENT:
+            raise serializers.ValidationError(
+                {"role": "Class codes are only for Student registration."}
+            )
+
+        if (institution_id or institution_code or class_code) and role not in (
             UserRole.TEACHER,
             UserRole.AUTHORIZED_STAFF,
             UserRole.STUDENT,

@@ -78,6 +78,8 @@ export function OnboardingRegistrationFlow() {
   const isBn = locale === 'bn';
 
   const querySchoolCode = (searchParams?.get('school_code') || '').trim();
+  const queryClassCode = (searchParams?.get('class_code') || '').trim();
+  const initialJoinCode = queryClassCode || querySchoolCode;
   const rawQueryRole = searchParams?.get('role') as Role | null;
 
   const [step, setStep] = React.useState<FlowStep>('role');
@@ -88,7 +90,8 @@ export function OnboardingRegistrationFlow() {
     if (rawQueryRole && [...SCHOOL_ROLES, ...COACHING_ROLES].includes(rawQueryRole)) {
       return rawQueryRole;
     }
-    return querySchoolCode ? 'STUDENT' : 'HEAD_TEACHER';
+    if (queryClassCode) return 'STUDENT';
+    return querySchoolCode ? 'TEACHER' : 'HEAD_TEACHER';
   });
 
   // School / Coaching setup (Step 2 for Head Teacher / Coaching Head)
@@ -108,8 +111,8 @@ export function OnboardingRegistrationFlow() {
   const [planError, setPlanError] = React.useState<string | null>(null);
   const isLoadingPlans = step === 'school_setup' && plansLoadedFor !== institutionType;
 
-  // Join code (Step 2 for Student / Teacher / Staff)
-  const [schoolCode, setSchoolCode] = React.useState(querySchoolCode);
+  // Join code (Step 2 for Teacher/Staff -> School Code, Student -> Class Code)
+  const [schoolCode, setSchoolCode] = React.useState(initialJoinCode);
   const [schoolPreview, setSchoolPreview] = React.useState<JoinCodeLookupResponse | null>(null);
   const [schoolLookupError, setSchoolLookupError] = React.useState<string | null>(null);
   const [isLookingUpSchool, setIsLookingUpSchool] = React.useState(false);
@@ -156,19 +159,22 @@ export function OnboardingRegistrationFlow() {
     };
   }, []);
 
-  // Resolve invite link (?school_code=...) automatically on mount.
+  // Resolve invite link (?class_code=... or ?school_code=...) automatically on mount.
   React.useEffect(() => {
-    if (querySchoolCode.length < 3) return;
+    const codeToResolve = queryClassCode || querySchoolCode;
+    if (codeToResolve.length < 3) return;
     let cancelled = false;
+    const lookupRole = queryClassCode ? 'STUDENT' : rawQueryRole || 'TEACHER';
     institutionService
-      .lookupByJoinCode(querySchoolCode)
+      .lookupByJoinCode(codeToResolve, lookupRole)
       .then((found) => {
         if (cancelled) return;
         setSchoolPreview(found);
         setInstitutionType(found.institution_type);
         setRole((prev) => {
+          if (queryClassCode || found.class_id) return 'STUDENT';
           if (found.institution_type === 'COACHING_CENTER') return 'STUDENT';
-          return isLeaderRole(prev) ? 'STUDENT' : prev;
+          return isLeaderRole(prev) ? 'TEACHER' : prev;
         });
         setStep('join_code');
       })
@@ -179,7 +185,7 @@ export function OnboardingRegistrationFlow() {
     return () => {
       cancelled = true;
     };
-  }, [querySchoolCode]);
+  }, [queryClassCode, querySchoolCode, rawQueryRole]);
 
   // Fetch pricing plans when entering school_setup (or when institutionType changes).
   React.useEffect(() => {
@@ -261,15 +267,24 @@ export function OnboardingRegistrationFlow() {
   const verifyJoinCode = React.useCallback(
     async (rawCode: string): Promise<JoinCodeLookupResponse | null> => {
       const cleaned = rawCode.trim();
+      const isStudent = role === 'STUDENT';
       if (!cleaned) {
         setSchoolPreview(null);
-        setSchoolLookupError(isBn ? 'প্রতিষ্ঠানের জয়েন কোড লিখুন।' : 'Please enter the join code.');
+        setSchoolLookupError(
+          isStudent
+            ? isBn
+              ? 'ক্লাস / ব্যাচ কোড লিখুন।'
+              : 'Please enter your class code.'
+            : isBn
+              ? 'প্রতিষ্ঠানের জয়েন কোড লিখুন।'
+              : 'Please enter the join code.',
+        );
         return null;
       }
       setIsLookingUpSchool(true);
       setSchoolLookupError(null);
       try {
-        const found = await institutionService.lookupByJoinCode(cleaned);
+        const found = await institutionService.lookupByJoinCode(cleaned, role);
         if (found.institution_type === 'COACHING_CENTER' && role !== 'STUDENT') {
           setSchoolPreview(null);
           setSchoolLookupError(
@@ -281,13 +296,16 @@ export function OnboardingRegistrationFlow() {
         }
         setSchoolPreview(found);
         return found;
-      } catch {
+      } catch (err) {
         setSchoolPreview(null);
-        setSchoolLookupError(
-          isBn
+        const fallback = isStudent
+          ? isBn
+            ? 'এই ক্লাস কোডে কোনো সক্রিয় শ্রেণি পাওয়া যায়নি। সঠিক ক্লাস কোড দিন।'
+            : 'No active class found with this class code.'
+          : isBn
             ? 'এই জয়েন কোডে কোনো প্রতিষ্ঠান পাওয়া যায়নি। সঠিক কোড দিন।'
-            : 'No institution found with this join code.',
-        );
+            : 'No institution found with this join code.';
+        setSchoolLookupError(formatRegistrationApiError(err, isBn, fallback));
         return null;
       } finally {
         setIsLookingUpSchool(false);
@@ -372,7 +390,8 @@ export function OnboardingRegistrationFlow() {
       address: leader ? address.trim() || undefined : undefined,
       plan_id: leader ? selectedPlan?.id : undefined,
       plan_code: leader ? selectedPlan?.code : undefined,
-      institution_code: leader ? undefined : schoolCode.trim().toLowerCase(),
+      institution_code: !leader && role !== 'STUDENT' ? schoolCode.trim().toLowerCase() : undefined,
+      class_code: role === 'STUDENT' ? schoolCode.trim().toLowerCase() : undefined,
       verification_token: verificationToken,
     });
 
@@ -585,8 +604,8 @@ export function OnboardingRegistrationFlow() {
             value: 'STUDENT',
             titleBn: 'শিক্ষার্থী (Student)',
             titleEn: 'Student',
-            descBn: 'স্কুলের জয়েন কোড দিয়ে ড্যাশবোর্ডে প্রবেশ করুন',
-            descEn: 'Join your school as a student using the join code',
+            descBn: 'শ্রেণির ক্লাস কোড দিয়ে ড্যাশবোর্ডে প্রবেশ করুন',
+            descEn: 'Join your class as a student using the class code',
             icon: <GraduationCap className="h-5 w-5 text-violet-700 dark:text-violet-400" />,
           },
         ]
@@ -603,8 +622,8 @@ export function OnboardingRegistrationFlow() {
             value: 'STUDENT',
             titleBn: 'শিক্ষার্থী (Student)',
             titleEn: 'Student',
-            descBn: 'কোচিংয়ের জয়েন কোড দিয়ে ড্যাশবোর্ডে প্রবেশ করুন',
-            descEn: 'Join your coaching center with the join code',
+            descBn: 'কোচিং ব্যাচের ক্লাস কোড দিয়ে ড্যাশবোর্ডে প্রবেশ করুন',
+            descEn: 'Join your batch using the class / batch code',
             icon: <GraduationCap className="h-5 w-5 text-violet-700 dark:text-violet-400" />,
           },
         ];
@@ -629,9 +648,13 @@ export function OnboardingRegistrationFlow() {
                   ? 'স্কুলের তথ্য ও প্রাইসিং প্ল্যান'
                   : 'School Info & Pricing'
               : step === 'join_code'
-                ? isBn
-                  ? 'জয়েন কোড দিন'
-                  : 'Enter Join Code'
+                ? role === 'STUDENT'
+                  ? isBn
+                    ? 'ক্লাস কোড দিন'
+                    : 'Enter Class Code'
+                  : isBn
+                    ? 'জয়েন কোড দিন'
+                    : 'Enter Join Code'
                 : step === 'account'
                   ? isBn
                     ? 'অ্যাকাউন্ট নিবন্ধন'
@@ -658,9 +681,13 @@ export function OnboardingRegistrationFlow() {
                 ? 'আপনার প্রতিষ্ঠানের লোগো, তথ্য ও একটি প্ল্যান নির্বাচন করুন।'
                 : 'Provide your school logo, basic details, and select a pricing plan.'
               : step === 'join_code'
-                ? isBn
-                  ? 'প্রধান শিক্ষকের কাছ থেকে পাওয়া জয়েন কোডটি লিখুন।'
-                  : 'Enter the join code given by your school head.'
+                ? role === 'STUDENT'
+                  ? isBn
+                    ? 'শিক্ষক বা প্রধান শিক্ষকের কাছ থেকে পাওয়া ক্লাস/ব্যাচ কোডটি লিখুন।'
+                    : 'Enter the class code shared by your teacher or head teacher.'
+                  : isBn
+                    ? 'প্রধান শিক্ষকের কাছ থেকে পাওয়া স্কুলের জয়েন কোডটি লিখুন।'
+                    : 'Enter the school join code shared by your head teacher.'
                 : step === 'account'
                   ? isBn
                     ? 'নাম, মোবাইল নম্বর এবং ৬ ডিজিটের পিন দিন।'
@@ -729,7 +756,11 @@ export function OnboardingRegistrationFlow() {
                   key={card.value}
                   type="button"
                   aria-pressed={selected}
-                  onClick={() => setRole(card.value)}
+                  onClick={() => {
+                    setRole(card.value);
+                    setSchoolPreview(null);
+                    setSchoolLookupError(null);
+                  }}
                   className={cn(
                     'flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all focus:ring-2 focus:ring-emerald-500 focus:outline-none',
                     selected
@@ -956,28 +987,48 @@ export function OnboardingRegistrationFlow() {
         </form>
       )}
 
-      {/* STEP 2B: Join Code (Teacher / Staff / Student) */}
+      {/* STEP 2B: Join Code (Teacher / Staff -> School Code, Student -> Class Code) */}
       {step === 'join_code' && (
         <form onSubmit={handleContinueFromJoinCode} className="space-y-4">
           <Input
             id="reg-join-code"
-            label={isBn ? 'প্রতিষ্ঠানের জয়েন কোড' : 'School / Coaching Join Code'}
-            placeholder={isBn ? 'যেমন: sunrise-k7m4' : 'e.g. sunrise-k7m4'}
+            label={
+              role === 'STUDENT'
+                ? isBn
+                  ? 'ক্লাস / ব্যাচ জয়েন কোড'
+                  : 'Class / Batch Code'
+                : isBn
+                  ? 'প্রতিষ্ঠানের জয়েন কোড'
+                  : 'School Join Code'
+            }
+            placeholder={
+              role === 'STUDENT'
+                ? isBn
+                  ? 'যেমন: sunrise-cls8-k7m4'
+                  : 'e.g. sunrise-cls8-k7m4'
+                : isBn
+                  ? 'যেমন: sunrise-k7m4'
+                  : 'e.g. sunrise-k7m4'
+            }
             value={schoolCode}
             onChange={(e) => handleCodeInputChange(e.target.value)}
             leftIcon={<Building className="h-4 w-4 text-slate-400" aria-hidden="true" />}
             error={schoolLookupError || undefined}
             helperText={
-              isBn
-                ? 'প্রধান শিক্ষক বা কোচিং প্রধানের কাছ থেকে পাওয়া কোডটি দিন।'
-                : 'Enter the join code shared by your head teacher or coaching head.'
+              role === 'STUDENT'
+                ? isBn
+                  ? 'আপনার শ্রেণি বা ব্যাচের জন্য তৈরি করা ক্লাস কোডটি দিন।'
+                  : 'Enter the class code generated for your class or batch.'
+                : isBn
+                  ? 'প্রধান শিক্ষকের কাছ থেকে পাওয়া স্কুলের জয়েন কোডটি দিন।'
+                  : 'Enter the school join code shared by your head teacher.'
             }
             required
           />
 
           {isLookingUpSchool && (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {isBn ? 'কোড যাচাই করা হচ্ছে…' : 'Verifying join code…'}
+              {isBn ? 'কোড যাচাই করা হচ্ছে…' : 'Verifying code…'}
             </p>
           )}
 
@@ -998,13 +1049,15 @@ export function OnboardingRegistrationFlow() {
                   {schoolPreview.name}
                 </p>
                 <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                  {schoolPreview.institution_type === 'COACHING_CENTER'
-                    ? isBn
-                      ? 'কোচিং সেন্টার যাচাই হয়েছে'
-                      : 'Coaching center verified'
-                    : isBn
-                      ? 'স্কুল যাচাই হয়েছে'
-                      : 'School verified'}
+                  {schoolPreview.class_name
+                    ? `${schoolPreview.class_name}${schoolPreview.academic_year_name ? ` (${schoolPreview.academic_year_name})` : ''}`
+                    : schoolPreview.institution_type === 'COACHING_CENTER'
+                      ? isBn
+                        ? 'কোচিং সেন্টার যাচাই হয়েছে'
+                        : 'Coaching center verified'
+                      : isBn
+                        ? 'স্কুল যাচাই হয়েছে'
+                        : 'School verified'}
                 </p>
               </div>
             </div>
@@ -1040,7 +1093,7 @@ export function OnboardingRegistrationFlow() {
             <span className="font-semibold">
               {isLeaderRole(role)
                 ? `${schoolName.trim()}${selectedPlan ? ` • ${selectedPlan.name}` : ''}`
-                : `${schoolPreview?.name || schoolCode}`}
+                : `${schoolPreview?.name || schoolCode}${schoolPreview?.class_name ? ` • ${schoolPreview.class_name}` : ''}`}
             </span>
           </div>
 
@@ -1291,11 +1344,11 @@ export function OnboardingRegistrationFlow() {
               <p className="mt-2 text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
                 {institutionType === 'COACHING_CENTER'
                   ? isBn
-                    ? 'শিক্ষার্থীরা এই কোড দিয়ে সরাসরি আপনার কোচিং সেন্টারে যুক্ত হতে পারবে।'
-                    : 'Share this code with students so they can join your coaching center immediately.'
+                    ? 'ড্যাশবোর্ড থেকে নতুন ব্যাচ তৈরি করলে শিক্ষার্থীদের জন্য আলাদা ব্যাচ কোড তৈরি হবে।'
+                    : 'Create batches in your dashboard to generate join codes for students.'
                   : isBn
-                    ? 'শিক্ষার্থী, শিক্ষক ও স্টাফরা এই কোড দিয়ে সরাসরি আপনার স্কুলে যুক্ত হতে পারবে।'
-                    : 'Share this code with students, teachers, and staff so they can join immediately.'}
+                    ? 'শিক্ষক ও স্টাফদের জন্য এই স্কুল কোড ব্যবহার করুন। শিক্ষার্থীদের জন্য ড্যাশবোর্ডে শ্রেণি তৈরি করলে প্রতিটি শ্রেণির আলাদা ক্লাস কোড পাবেন।'
+                    : 'Share this school code with teachers and staff. For students, create a class in the dashboard to get each class its own Class Code.'}
               </p>
             </div>
           )}

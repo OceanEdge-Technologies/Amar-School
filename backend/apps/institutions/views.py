@@ -157,23 +157,90 @@ class PublicInstitutionListView(generics.ListAPIView):
 
 
 class JoinCodeLookupView(APIView):
-    """Privacy-safe lookup of a single active institution by its exact join code."""
+    """Privacy-safe lookup of an active institution (for staff/teachers) or class (for students)."""
 
     permission_classes = [AllowAny]
 
     def get(self, request):
+        from apps.academic.models import AcademicClass
+
         raw_code = (request.query_params.get("code") or "").strip().lower()
+        role = (request.query_params.get("role") or "").strip().upper()
         if not raw_code:
             return Response(
                 {"error": "Join code is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if role == UserRole.STUDENT:
+            academic_class = (
+                AcademicClass.all_objects.select_related("institution", "academic_year")
+                .filter(
+                    join_code__iexact=raw_code,
+                    is_active=True,
+                    institution__status=InstitutionStatus.ACTIVE,
+                )
+                .first()
+            )
+            if academic_class is None:
+                if Institution.objects.filter(
+                    code__iexact=raw_code,
+                    status=InstitutionStatus.ACTIVE,
+                ).exists():
+                    return Response(
+                        {
+                            "error": (
+                                "Students must join using a Class Code from their teacher "
+                                "or head teacher, not the school code."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                return Response(
+                    {"error": "No active class found with this class code."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            payload = JoinCodeInstitutionSerializer(academic_class.institution).data
+            payload.update(
+                {
+                    "class_id": str(academic_class.id),
+                    "class_name": academic_class.name,
+                    "class_type": academic_class.class_type,
+                    "class_code": academic_class.join_code,
+                    "academic_year_id": (
+                        str(academic_class.academic_year_id)
+                        if academic_class.academic_year_id
+                        else None
+                    ),
+                    "academic_year_name": (
+                        academic_class.academic_year.name
+                        if academic_class.academic_year_id
+                        else None
+                    ),
+                }
+            )
+            return Response(payload, status=status.HTTP_200_OK)
+
         institution = Institution.objects.filter(
             code__iexact=raw_code,
             status=InstitutionStatus.ACTIVE,
         ).first()
         if institution is None:
+            if AcademicClass.all_objects.filter(
+                join_code__iexact=raw_code,
+                is_active=True,
+                institution__status=InstitutionStatus.ACTIVE,
+            ).exists():
+                return Response(
+                    {
+                        "error": (
+                            "This is a student Class Code. Teachers and staff must join "
+                            "using the School Join Code."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             return Response(
                 {"error": "No institution found with this join code."},
                 status=status.HTTP_404_NOT_FOUND,

@@ -255,6 +255,7 @@ export interface RegisterRequest {
   role?: string;
   mode?: 'join' | 'create' | '';
   institution_code?: string;
+  class_code?: string;
   institution_name?: string;
   institution_type?: 'SCHOOL' | 'COACHING_CENTER';
   institution_id?: number | string;
@@ -402,6 +403,7 @@ export interface AcademicClassRecord {
   institution?: string | number;
   name: string;
   code?: string;
+  join_code?: string | null;
   class_type?: 'CLASS_GRADE' | 'COACHING_BATCH';
   structure_type?: 'CLASS_GRADE' | 'COACHING_BATCH';
   academic_year: string;

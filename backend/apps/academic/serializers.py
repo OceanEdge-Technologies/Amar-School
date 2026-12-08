@@ -58,6 +58,7 @@ class AcademicClassSerializer(serializers.ModelSerializer):
             "institution_id",
             "name",
             "code",
+            "join_code",
             "class_type",
             "academic_year",
             "academic_year_name",
@@ -68,7 +69,7 @@ class AcademicClassSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "institution_id", "created_at", "updated_at"]
+        read_only_fields = ["id", "institution_id", "join_code", "created_at", "updated_at"]
 
 
 class HolidaySerializer(serializers.ModelSerializer):

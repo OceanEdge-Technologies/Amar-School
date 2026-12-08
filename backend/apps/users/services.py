@@ -915,6 +915,7 @@ def register_user_with_otp(
     institution_name: str = "",
     institution_type: str = InstitutionType.SCHOOL,
     institution_code: str = "",
+    class_code: str = "",
     name_bn: str = "",
     name_en: str = "",
     logo: Any | None = None,
@@ -939,7 +940,7 @@ def register_user_with_otp(
     display_name = name.strip() or name_bn.strip() or name_en.strip()
     skip_otp_for_code_join = (
         mode == "join"
-        and bool(institution_code.strip())
+        and (bool(institution_code.strip()) or bool(class_code.strip()))
         and role in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT)
         and not verification_token
         and not otp_code
@@ -994,12 +995,47 @@ def register_user_with_otp(
                 {"role": _("Head Teacher or Coaching Director role is required.")}
             )
 
-    # 3. Validate target institution early when joining by code or ID.
+    # 3. Validate target institution / class early when joining by code or ID.
     target_institution = None
+    target_class = None
     if not is_create:
-        if institution_code.strip():
+        clean_class_code = class_code.strip().lower()
+        clean_institution_code = institution_code.strip().lower()
+
+        if clean_class_code:
+            from apps.academic.constants import EnrollmentStatus
+            from apps.academic.models import AcademicClass, Enrollment
+
+            if role != UserRole.STUDENT:
+                raise ValidationError({"role": _("Only students may join using a Class Code.")})
+
+            target_class = (
+                AcademicClass.all_objects.select_related("institution", "academic_year")
+                .filter(join_code__iexact=clean_class_code)
+                .first()
+            )
+            if target_class is None or not target_class.is_active:
+                raise ValidationError(
+                    {"class_code": _("No active class found with this class code.")}
+                )
+            target_institution = target_class.institution
+            if target_class.capacity:
+                enrolled_count = Enrollment.all_objects.filter(
+                    institution=target_institution,
+                    class_grade=target_class,
+                    status=EnrollmentStatus.ACTIVE,
+                ).count()
+                if enrolled_count >= target_class.capacity:
+                    raise ValidationError(
+                        {"class_code": _("This class has reached its maximum student capacity.")}
+                    )
+        elif clean_institution_code:
+            if mode == "join" and role == UserRole.STUDENT:
+                raise ValidationError(
+                    {"class_code": _("Students must join using a Class Code, not the school code.")}
+                )
             target_institution = Institution.objects.filter(
-                code__iexact=institution_code.strip().lower()
+                code__iexact=clean_institution_code
             ).first()
             if target_institution is None:
                 raise ValidationError(
@@ -1160,6 +1196,8 @@ def register_user_with_otp(
                 },
             )
         elif role == UserRole.STUDENT:
+            from apps.academic.models import AcademicYear
+            from apps.academic.services import EnrollmentService
             from apps.students.constants import StudentStatus
             from apps.students.models import StudentProfile
             from apps.subscriptions.services import SubscriptionService
@@ -1177,6 +1215,22 @@ def register_user_with_otp(
                     "status": StudentStatus.ACTIVE,
                 },
             )
+            if target_class is not None:
+                enroll_year = (
+                    target_class.academic_year
+                    or AcademicYear.all_objects.filter(
+                        institution=target_institution, is_active=True
+                    ).first()
+                )
+                if enroll_year is not None:
+                    EnrollmentService.enroll_student(
+                        target_institution,
+                        student=user,
+                        academic_year=enroll_year,
+                        class_grade=target_class,
+                        start_date=timezone.localdate(),
+                        actor_user=user,
+                    )
 
     return user, membership
 

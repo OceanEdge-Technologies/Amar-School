@@ -55,6 +55,12 @@ export interface JoinCodeLookupResponse {
   institution_type: 'SCHOOL' | 'COACHING_CENTER';
   institution_type_display?: string;
   logo_url?: string | null;
+  class_id?: string;
+  class_name?: string;
+  class_type?: 'CLASS_GRADE' | 'COACHING_BATCH';
+  class_code?: string;
+  academic_year_id?: string | null;
+  academic_year_name?: string | null;
 }
 
 export const institutionService = {
@@ -89,12 +95,14 @@ export const institutionService = {
   },
 
   /**
-   * Look up an active institution by its exact join code
-   * (GET /api/v1/institutions/join-code/?code=...).
+   * Look up an active institution (teachers/staff) or class (students) by join code
+   * (GET /api/v1/institutions/join-code/?code=...&role=...).
    */
-  async lookupByJoinCode(code: string): Promise<JoinCodeLookupResponse> {
+  async lookupByJoinCode(code: string, role?: string): Promise<JoinCodeLookupResponse> {
+    const params: Record<string, string> = { code: code.trim() };
+    if (role) params.role = role;
     return apiClient.get<JoinCodeLookupResponse>(API_ENDPOINTS.INSTITUTIONS_JOIN_CODE.path, {
-      params: { code: code.trim() },
+      params,
     });
   },
 };

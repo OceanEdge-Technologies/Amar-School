@@ -596,6 +596,7 @@ class RegisterWithOTPView(APIView):
                 institution_name=vd.get("institution_name", ""),
                 institution_type=vd.get("institution_type", "SCHOOL"),
                 institution_code=vd.get("institution_code", ""),
+                class_code=vd.get("class_code", ""),
                 name_bn=vd.get("name_bn", ""),
                 name_en=vd.get("name_en", ""),
                 logo=vd.get("logo"),

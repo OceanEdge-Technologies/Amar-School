@@ -15,13 +15,23 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { Building2, Plus, CheckCircle2, Archive, RefreshCw } from 'lucide-react';
+import {
+  Building2,
+  Plus,
+  CheckCircle2,
+  Archive,
+  RefreshCw,
+  Copy,
+  Check,
+  Link2,
+} from 'lucide-react';
 
 interface BatchItem {
   id: string;
   nameBn: string;
   nameEn: string;
   capacity?: number;
+  joinCode?: string | null;
   status: 'ACTIVE' | 'ARCHIVED';
   isActive: boolean;
 }
@@ -37,6 +47,8 @@ export function BatchesWorkflow() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [academicYearId, setAcademicYearId] = useState('');
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     nameBn: '',
@@ -62,6 +74,7 @@ export function BatchesWorkflow() {
           nameBn: b.name,
           nameEn: b.name,
           capacity: b.capacity,
+          joinCode: b.join_code ?? null,
           status: b.is_active ? 'ACTIVE' : 'ARCHIVED',
           isActive: b.is_active,
         })),
@@ -95,6 +108,7 @@ export function BatchesWorkflow() {
             nameBn: b.name,
             nameEn: b.name,
             capacity: b.capacity,
+            joinCode: b.join_code ?? null,
             status: b.is_active ? 'ACTIVE' : 'ARCHIVED',
             isActive: b.is_active,
           })),
@@ -163,11 +177,22 @@ export function BatchesWorkflow() {
           nameBn: created.name,
           nameEn: created.name,
           capacity: created.capacity ?? newBatch.capacity,
+          joinCode: created.join_code ?? null,
           status: created.is_active ? 'ACTIVE' : 'ARCHIVED',
           isActive: created.is_active,
         },
         ...prev,
       ]);
+      setIsAddModalOpen(false);
+      setSuccessMessage(
+        created.join_code
+          ? isBn
+            ? `ব্যাচ "${newBatch.nameBn}" তৈরি হয়েছে। শিক্ষার্থীদের ব্যাচ কোড: ${created.join_code}`
+            : `Batch "${newBatch.nameEn}" created. Student Batch Code: ${created.join_code}`
+          : isBn
+            ? `ব্যাচ "${newBatch.nameBn}" সফলভাবে তৈরি হয়েছে।`
+            : `Batch "${newBatch.nameEn}" created successfully.`,
+      );
     } catch (err) {
       setIsAddModalOpen(false);
       setLoadError(
@@ -177,12 +202,6 @@ export function BatchesWorkflow() {
       );
       return;
     }
-    setIsAddModalOpen(false);
-    setSuccessMessage(
-      isBn
-        ? `ব্যাচ "${newBatch.nameBn}" সফলভাবে তৈরি হয়েছে।`
-        : `Batch "${newBatch.nameEn}" created successfully.`,
-    );
 
     setFormData({
       nameBn: '',
@@ -319,6 +338,82 @@ export function BatchesWorkflow() {
                       <span className="font-semibold text-slate-700 dark:text-slate-300">
                         {batch.capacity} {isBn ? 'জন' : 'students'}
                       </span>
+                    </div>
+                  )}
+
+                  {batch.joinCode && (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                      <p className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
+                        {isBn ? 'শিক্ষার্থীদের ব্যাচ কোড' : 'Student Batch Code'}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <code className="rounded border border-emerald-200 bg-white px-2 py-0.5 font-mono text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300">
+                          {batch.joinCode}
+                        </code>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 gap-1 px-2 text-[11px]"
+                          onClick={async () => {
+                            if (!batch.joinCode) return;
+                            try {
+                              await navigator.clipboard.writeText(batch.joinCode);
+                              setCopiedCodeId(batch.id);
+                              setTimeout(() => setCopiedCodeId(null), 2000);
+                            } catch {
+                              // Clipboard unavailable.
+                            }
+                          }}
+                        >
+                          {copiedCodeId === batch.id ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>
+                            {copiedCodeId === batch.id
+                              ? isBn
+                                ? 'কপি'
+                                : 'Copied'
+                              : isBn
+                                ? 'কপি'
+                                : 'Copy'}
+                          </span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 gap-1 px-2 text-[11px]"
+                          onClick={async () => {
+                            if (!batch.joinCode || typeof window === 'undefined') return;
+                            const url = `${window.location.origin}/register?class_code=${encodeURIComponent(batch.joinCode)}`;
+                            try {
+                              await navigator.clipboard.writeText(url);
+                              setCopiedLinkId(batch.id);
+                              setTimeout(() => setCopiedLinkId(null), 2000);
+                            } catch {
+                              // Clipboard unavailable.
+                            }
+                          }}
+                        >
+                          {copiedLinkId === batch.id ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <Link2 className="h-3 w-3" />
+                          )}
+                          <span>
+                            {copiedLinkId === batch.id
+                              ? isBn
+                                ? 'লিংক কপি'
+                                : 'Link Copied'
+                              : isBn
+                                ? 'ইনভাইট লিংক'
+                                : 'Invite Link'}
+                          </span>
+                        </Button>
+                      </div>
                     </div>
                   )}
 

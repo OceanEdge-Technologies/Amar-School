@@ -511,13 +511,18 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       });
     });
 
-    it('routes Student through join code verification before account registration', async () => {
+    it('routes Student through class code verification and registers without OTP', async () => {
       const lookupSpy = vi.spyOn(institutionService, 'lookupByJoinCode').mockResolvedValue({
         id: 10,
         name: 'Sunrise Model School',
         code: 'sunrise-k7m4',
         institution_type: 'SCHOOL',
         logo_url: null,
+        class_id: 'cls-8',
+        class_name: 'Class 8',
+        class_type: 'CLASS_GRADE',
+        class_code: 'sunrise-cls8-k7m4',
+        academic_year_name: '2026',
       });
 
       render(
@@ -531,13 +536,14 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       fireEvent.click(screen.getByRole('button', { name: /Student/i }));
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
 
-      fireEvent.change(screen.getByLabelText(/School \/ Coaching Join Code/i), {
-        target: { value: 'sunrise-k7m4' },
+      fireEvent.change(screen.getByLabelText(/Class \/ Batch Code/i), {
+        target: { value: 'sunrise-cls8-k7m4' },
       });
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
 
       await waitFor(() => {
-        expect(lookupSpy).toHaveBeenCalledWith('sunrise-k7m4');
+        expect(lookupSpy).toHaveBeenCalledWith('sunrise-cls8-k7m4', 'STUDENT');
+        expect(screen.getByText(/Sunrise Model School • Class 8/)).toBeInTheDocument();
         expect(screen.getByLabelText(/Full Name \(Bangla\)/i)).toBeInTheDocument();
       });
 
@@ -581,7 +587,7 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
             pin: '741852',
             role: 'STUDENT',
             mode: 'join',
-            institution_code: 'sunrise-k7m4',
+            class_code: 'sunrise-cls8-k7m4',
           }),
         );
       });
