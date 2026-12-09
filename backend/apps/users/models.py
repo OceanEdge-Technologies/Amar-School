@@ -90,10 +90,13 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault("status", UserStatus.ACTIVE)
         extra_fields.setdefault("is_active", True)
 
-        if not pin:
+        resolved_pin = pin if pin is not None else extra_fields.pop("password", None)
+        if not resolved_pin:
             raise ValueError(_("Superusers must be created with a PIN."))
 
-        return self.create_user(phone_number=phone_number, pin=pin, name=name, **extra_fields)
+        return self.create_user(
+            phone_number=phone_number, pin=resolved_pin, name=name, **extra_fields
+        )
 
 
 class User(AbstractBaseUser, PermissionsMixin):

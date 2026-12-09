@@ -58,6 +58,16 @@ class TestUserModel:
         with pytest.raises(ValueError):
             User.objects.create_superuser(phone_number="01711000004", pin=None)
 
+    def test_create_superuser_accepts_password_kwarg_for_createsuperuser_command(self):
+        admin = User.objects.create_superuser(
+            phone_number="01711000005",
+            name="CLI Superuser",
+            password="947261",
+        )
+        assert admin.is_staff is True
+        assert admin.is_superuser is True
+        assert admin.check_pin("947261") is True
+
 
 @pytest.mark.django_db
 class TestInstitutionMembershipModel:
