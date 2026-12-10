@@ -1060,8 +1060,8 @@ class RegistrationApprovalGateTests(TestCase):
         self.assertEqual(dup_otp_res.status_code, 400)
         self.assertIn("already exists", dup_otp_res.json()["error"][0].lower())
 
-        # Teacher & Student joining with the school join code do NOT require phone OTP
-        teacher_res = self.client.post(
+        # Teacher joining with the school join code MUST verify phone OTP first
+        no_otp_teacher_res = self.client.post(
             "/api/v1/auth/register/",
             {
                 "phone_number": "01740000163",
@@ -1069,6 +1069,24 @@ class RegistrationApprovalGateTests(TestCase):
                 "name": "No OTP Teacher",
                 "name_bn": "শিক্ষক",
                 "name_en": "No OTP Teacher",
+                "mode": "join",
+                "institution_code": inst_payload["code"],
+                "role": "TEACHER",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(no_otp_teacher_res.status_code, 400)
+
+        teacher_token = self._verified_token("01740000163")
+        teacher_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": "01740000163",
+                "pin": "246810",
+                "verification_token": teacher_token,
+                "name": "OTP Teacher",
+                "name_bn": "শিক্ষক",
+                "name_en": "OTP Teacher",
                 "mode": "join",
                 "institution_code": inst_payload["code"],
                 "role": "TEACHER",
@@ -1092,11 +1110,13 @@ class RegistrationApprovalGateTests(TestCase):
         self.assertTrue(student_class_code)
 
         # Student joining with raw school code is rejected (must use class code)
+        student_token = self._verified_token("01740000164")
         school_code_student_res = self.client.post(
             "/api/v1/auth/register/",
             {
                 "phone_number": "01740000164",
                 "pin": "741852",
+                "verification_token": student_token,
                 "name": "School Code Student",
                 "mode": "join",
                 "institution_code": inst_payload["code"],
@@ -1106,15 +1126,31 @@ class RegistrationApprovalGateTests(TestCase):
         )
         self.assertEqual(school_code_student_res.status_code, 400)
 
-        # Student joining with the class code succeeds WITHOUT OTP and auto-enrolls
-        student_res = self.client.post(
+        # Student joining without OTP token is rejected
+        no_otp_student_res = self.client.post(
             "/api/v1/auth/register/",
             {
                 "phone_number": "01740000164",
                 "pin": "741852",
                 "name": "No OTP Student",
+                "mode": "join",
+                "class_code": student_class_code,
+                "role": "STUDENT",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(no_otp_student_res.status_code, 400)
+
+        # Student joining with the class code + OTP verification succeeds and auto-enrolls
+        student_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": "01740000164",
+                "pin": "741852",
+                "verification_token": student_token,
+                "name": "OTP Student",
                 "name_bn": "শিক্ষার্থী",
-                "name_en": "No OTP Student",
+                "name_en": "OTP Student",
                 "mode": "join",
                 "class_code": student_class_code,
                 "role": "STUDENT",

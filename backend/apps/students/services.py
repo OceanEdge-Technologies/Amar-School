@@ -128,13 +128,15 @@ class StudentService:
         if not student_user:
             if phone_number:
                 normalized_phone = normalize_phone_number(phone_number)
-                student_user = User.objects.filter(phone_number=normalized_phone).first()
-                if not student_user:
-                    student_user = User.objects.create_user(
-                        phone_number=normalized_phone,
-                        name=name_bn or name_en or f"Student {clean_student_id}",
-                        status=UserStatus.ACTIVE,
+                if User.objects.filter(phone_number=normalized_phone).exists():
+                    raise ValidationError(
+                        {"phone_number": _("An account with this phone number already exists.")}
                     )
+                student_user = User.objects.create_user(
+                    phone_number=normalized_phone,
+                    name=name_bn or name_en or f"Student {clean_student_id}",
+                    status=UserStatus.ACTIVE,
+                )
             else:
                 # Primary/secondary student without personal phone: generate unique internal phone identity
                 # Format: +8801900000000 series with unique identifier offset

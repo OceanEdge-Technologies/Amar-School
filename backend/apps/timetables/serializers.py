@@ -12,7 +12,7 @@ class TimetableAssignmentSerializer(serializers.ModelSerializer):
     class_name = serializers.CharField(source="academic_class.name", read_only=True)
     subject_id = serializers.UUIDField(read_only=True)
     subject_name = serializers.CharField(source="subject.name", read_only=True)
-    teacher_name = serializers.CharField(source="teacher_membership.user.name", read_only=True)
+    teacher_name = serializers.SerializerMethodField()
     teacher_membership_id = serializers.IntegerField(read_only=True)
     period_name = serializers.CharField(source="period.name", read_only=True)
     period_number = serializers.IntegerField(source="period.period_number", read_only=True)
@@ -45,6 +45,19 @@ class TimetableAssignmentSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = fields
+
+    def get_teacher_name(self, obj: TimetableAssignment) -> str:
+        membership = obj.teacher_membership
+        if membership is None:
+            return ""
+        profiles = list(membership.teacher_profiles.all())
+        if profiles:
+            profile = profiles[0]
+            if profile.name_en or profile.name_bn:
+                return profile.name_en or profile.name_bn
+        if membership.user_id:
+            return membership.user.name or membership.user.phone_number or ""
+        return ""
 
 
 class TimetableCreateSerializer(serializers.Serializer):

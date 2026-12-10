@@ -390,6 +390,9 @@ export function getApiErrorMessage(
     if (fieldMessages.length > 0) {
       return fieldMessages.join(' ');
     }
+    if (error.message && !error.message.startsWith('Request failed with status')) {
+      return error.message;
+    }
     return error.getUserMessage(locale) || error.message;
   }
   if (error instanceof Error && error.message) {

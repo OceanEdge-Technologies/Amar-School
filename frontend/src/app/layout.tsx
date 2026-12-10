@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description:
     'Modern, accessible, multi-tenant school and solo coaching center management platform for Bangladesh.',
   icons: {
-    icon: '/favicon.ico',
+    icon: '/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg',
   },
 };
 

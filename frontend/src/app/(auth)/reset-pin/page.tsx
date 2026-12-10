@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { InlineError } from '@/components/feedback/inline-error';
 import { useI18n } from '@/lib/i18n/context';
 import { authService } from '@/lib/api/auth-service';
-import { isApiError } from '@/lib/api/errors';
+import { getApiErrorMessage, isApiError } from '@/lib/api/errors';
 
 const BD_OPERATOR_PREFIXES = ['013', '014', '015', '016', '017', '018', '019'];
 
@@ -82,7 +82,13 @@ function ResetPinContent() {
       } else {
         setErrorMessage(
           isApiError(err)
-            ? err.getUserMessage(isBn ? 'bn' : 'en')
+            ? getApiErrorMessage(
+                err,
+                isBn ? 'bn' : 'en',
+                isBn
+                  ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।'
+                  : 'Could not send the OTP. Please try again.',
+              )
             : isBn
               ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।'
               : 'Could not send the OTP. Please try again.',
@@ -131,10 +137,13 @@ function ResetPinContent() {
     } catch (err) {
       setErrorMessage(
         isApiError(err)
-          ? Object.values(err.details || {})
-              .flat()
-              .filter(Boolean)
-              .join(' ') || err.getUserMessage(isBn ? 'bn' : 'en')
+          ? getApiErrorMessage(
+              err,
+              isBn ? 'bn' : 'en',
+              isBn
+                ? 'পিন পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।'
+                : 'Could not reset the PIN. Please try again.',
+            )
           : isBn
             ? 'পিন পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।'
             : 'Could not reset the PIN. Please try again.',

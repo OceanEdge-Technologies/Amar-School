@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -134,6 +135,10 @@ export function BatchesWorkflow() {
 
     if (!formData.nameBn.trim()) {
       errors.nameBn = isBn ? 'ব্যাচের নাম আবশ্যক' : 'Batch name is required';
+    } else if (formData.nameBn.trim().length > 100) {
+      errors.nameBn = isBn
+        ? 'ব্যাচের নাম সর্বোচ্চ ১০০ অক্ষরের মধ্যে দিন'
+        : 'Batch name must be at most 100 characters';
     }
     if (!formData.capacity || Number(formData.capacity) <= 0) {
       errors.capacity = isBn ? 'সঠিক আসন সংখ্যা দিন' : 'Valid seat capacity required';
@@ -194,12 +199,16 @@ export function BatchesWorkflow() {
             : `Batch "${newBatch.nameEn}" created successfully.`,
       );
     } catch (err) {
-      setIsAddModalOpen(false);
-      setLoadError(
+      const apiMsg = getApiErrorMessage(
+        err,
+        isBn ? 'bn' : 'en',
         isBn
-          ? `ব্যাচ তৈরি করা যায়নি: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Could not create the batch: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          ? 'সঠিক ব্যাচের নাম দিয়ে আবার চেষ্টা করুন।'
+          : 'Please enter a valid batch name and try again.',
       );
+      setFormErrors({
+        nameBn: isBn ? `ব্যাচ তৈরি করা যায়নি: ${apiMsg}` : `Could not create the batch: ${apiMsg}`,
+      });
       return;
     }
 
@@ -477,13 +486,11 @@ export function BatchesWorkflow() {
               <Input
                 id="batch-name-bn"
                 value={formData.nameBn}
+                maxLength={100}
                 onChange={(e) => setFormData((prev) => ({ ...prev, nameBn: e.target.value }))}
                 placeholder="যেমন: জীববিজ্ঞান বোর্ড ফাইনাল ক্র্যাশ ব্যাচ"
                 error={formErrors.nameBn}
               />
-              {formErrors.nameBn && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.nameBn}</p>
-              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -503,9 +510,6 @@ export function BatchesWorkflow() {
                   onChange={(e) => setFormData((prev) => ({ ...prev, capacity: e.target.value }))}
                   error={formErrors.capacity}
                 />
-                {formErrors.capacity && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.capacity}</p>
-                )}
               </div>
             </div>
 

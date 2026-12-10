@@ -202,12 +202,6 @@ export const NAVIGATION_ITEMS: NavItem[] = [
     iconName: 'CalendarDays',
     roles: ['HEAD_TEACHER', 'COACHING_DIRECTOR', 'ASSISTANT_HEAD_TEACHER', 'TEACHER', 'STUDENT'],
     section: 'management',
-    badge: {
-      count: 3,
-      labelBn: '৩টি অপেক্ষমাণ',
-      labelEn: '3 Pending',
-      variant: 'warning',
-    },
   },
   {
     id: 'notes',

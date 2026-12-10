@@ -1093,17 +1093,25 @@ export function TimetableWorkflow() {
                                 key={day.value}
                                 className="border border-slate-200 p-1 dark:border-slate-700"
                               >
-                                <button
-                                  type="button"
-                                  aria-label={`${isBn ? day.bn : day.en} · ${period.name} · ${
-                                    isBn ? 'রুটিন যোগ করুন' : 'Add timetable entry'
-                                  }`}
-                                  disabled={!canManage}
-                                  onClick={() => openCell(day.value, period.id)}
-                                  className="flex min-h-[44px] w-full items-center justify-center rounded text-lg text-slate-300 hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-emerald-950/30"
-                                >
-                                  +
-                                </button>
+                                {canManage ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`${isBn ? day.bn : day.en} · ${period.name} · ${
+                                      isBn ? 'রুটিন যোগ করুন' : 'Add timetable entry'
+                                    }`}
+                                    onClick={() => openCell(day.value, period.id)}
+                                    className="flex min-h-[44px] w-full items-center justify-center rounded text-lg text-slate-400 hover:bg-emerald-50 hover:text-emerald-600 dark:text-slate-500 dark:hover:bg-emerald-950/40"
+                                  >
+                                    +
+                                  </button>
+                                ) : (
+                                  <div
+                                    aria-label={isBn ? 'খালি পিরিয়ড' : 'Free period'}
+                                    className="flex min-h-[44px] w-full items-center justify-center text-xs text-slate-300 dark:text-slate-700"
+                                  >
+                                    —
+                                  </div>
+                                )}
                               </td>
                             );
                           }
@@ -1113,16 +1121,20 @@ export function TimetableWorkflow() {
                               className="border border-slate-200 p-1 align-top dark:border-slate-700"
                             >
                               <div
-                                className={`rounded bg-emerald-50 p-1.5 dark:bg-emerald-950/30${
-                                  canManage ? 'cursor-pointer' : ''
+                                className={`rounded border border-emerald-200/70 bg-emerald-50 p-2 dark:border-emerald-800/60 dark:bg-emerald-950/60 ${
+                                  canManage
+                                    ? 'cursor-pointer transition-colors hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50'
+                                    : ''
                                 }`}
                                 onClick={canManage ? () => openEditCell(row) : undefined}
                               >
-                                <p className="font-semibold text-emerald-800 dark:text-emerald-200">
+                                <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-200">
                                   {row.subject_name}
                                 </p>
-                                <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                                  {viewMode === 'teacher' ? row.class_name : row.teacher_name}
+                                <p className="mt-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                                  {viewMode === 'teacher'
+                                    ? row.class_name || '—'
+                                    : row.teacher_name || '—'}
                                 </p>
                                 {canManage && (
                                   <button
@@ -1132,7 +1144,7 @@ export function TimetableWorkflow() {
                                       event.stopPropagation();
                                       void handleDelete(row.id);
                                     }}
-                                    className="mt-1 text-rose-600 hover:text-rose-700"
+                                    className="mt-1 text-rose-600 hover:text-rose-700 dark:text-rose-400"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useI18n } from '@/lib/i18n/context';
 import { useOptionalSession } from '@/lib/session/session-context';
-import { GraduationCap, Languages, ArrowRight, LayoutDashboard } from 'lucide-react';
+import { Languages, ArrowRight, LayoutDashboard } from 'lucide-react';
 
 export function Navbar() {
   const pathname = usePathname();
@@ -41,9 +41,12 @@ export function Navbar() {
             href="/"
             className="flex items-center gap-2.5 rounded-lg transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:outline-none"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
-              <GraduationCap className="h-5 w-5" aria-hidden="true" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
+              alt=""
+              className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 object-cover shadow-sm dark:border-slate-700"
+            />
             <div className="min-w-0">
               <span className="block truncate text-base leading-tight font-bold tracking-tight text-slate-900 sm:text-lg dark:text-slate-100">
                 {dict.common.appName}

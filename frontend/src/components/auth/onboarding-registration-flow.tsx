@@ -31,7 +31,7 @@ import { useI18n } from '@/lib/i18n/context';
 import { authService } from '@/lib/api/auth-service';
 import { institutionService, JoinCodeLookupResponse } from '@/lib/api/institution-service';
 import { subscriptionService } from '@/lib/api/subscription-service';
-import { isApiError } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { useSession } from '@/lib/session/session-context';
 import { cn, resolveMediaUrl } from '@/lib/utils';
 import type { InstitutionType } from '@/types/institutions';
@@ -58,16 +58,7 @@ function isLeaderRole(role: Role): boolean {
 }
 
 function formatRegistrationApiError(err: unknown, isBn: boolean, fallback: string): string {
-  if (!isApiError(err)) return fallback;
-  const fieldMessage = Object.values(err.details || {})
-    .flat()
-    .filter(Boolean)
-    .join(' ');
-  if (fieldMessage) return fieldMessage;
-  if (err.message && !err.message.startsWith('Request failed with status')) {
-    return err.message;
-  }
-  return err.getUserMessage(isBn ? 'bn' : 'en') || fallback;
+  return getApiErrorMessage(err, isBn ? 'bn' : 'en', fallback);
 }
 
 export function OnboardingRegistrationFlow() {
@@ -122,6 +113,7 @@ export function OnboardingRegistrationFlow() {
   const [fullNameBn, setFullNameBn] = React.useState('');
   const [fullNameEn, setFullNameEn] = React.useState('');
   const [phone, setPhone] = React.useState('');
+  const [isPhoneConfirmed, setIsPhoneConfirmed] = React.useState(false);
   const [pin, setPin] = React.useState('');
   const [showPin, setShowPin] = React.useState(false);
   const [challengeId, setChallengeId] = React.useState<string | undefined>(undefined);
@@ -461,14 +453,13 @@ export function OnboardingRegistrationFlow() {
       return;
     }
 
+    if (!isPhoneConfirmed) {
+      setIsPhoneConfirmed(true);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      // Teacher, Authorized Staff, and Student join directly via school/coaching code without OTP.
-      if (!isLeaderRole(role)) {
-        await completeRegistration();
-        return;
-      }
-
       const otpRes = await authService.requestOtp({
         phone_number: phone,
         purpose: 'REGISTRATION',
@@ -481,17 +472,12 @@ export function OnboardingRegistrationFlow() {
       }
       setStep('otp');
     } catch (err) {
+      setIsPhoneConfirmed(false);
       setErrorMessage(
         formatRegistrationApiError(
           err,
           isBn,
-          isLeaderRole(role)
-            ? isBn
-              ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।'
-              : 'Could not send OTP. Please try again.'
-            : isBn
-              ? 'নিবন্ধন সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।'
-              : 'Registration failed. Please try again.',
+          isBn ? 'OTP পাঠানো যায়নি। আবার চেষ্টা করুন।' : 'Could not send OTP. Please try again.',
         ),
       );
     } finally {
@@ -555,11 +541,11 @@ export function OnboardingRegistrationFlow() {
       };
     } catch (err) {
       return {
-        message: isApiError(err)
-          ? err.getUserMessage(isBn ? 'bn' : 'en')
-          : isBn
-            ? 'কোড পাঠানো যায়নি।'
-            : 'Could not resend code.',
+        message: getApiErrorMessage(
+          err,
+          isBn ? 'bn' : 'en',
+          isBn ? 'কোড পাঠানো যায়নি।' : 'Could not resend code.',
+        ),
         cooldownSeconds: 300,
         resetDigits: false,
       };
@@ -1126,7 +1112,10 @@ export function OnboardingRegistrationFlow() {
             label={dict.auth.phoneLabel}
             placeholder={dict.auth.phonePlaceholder}
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              setIsPhoneConfirmed(false);
+            }}
             leftIcon={<Phone className="h-4 w-4 text-slate-400" aria-hidden="true" />}
             disabled={isSubmitting}
             required
@@ -1165,17 +1154,51 @@ export function OnboardingRegistrationFlow() {
             required
           />
 
-          <div className="flex items-center gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSubmitting}
-              onClick={() => setStep(isLeaderRole(role) ? 'school_setup' : 'join_code')}
-              className="gap-1.5"
+          {isPhoneConfirmed && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>{isBn ? 'পেছনে' : 'Back'}</span>
-            </Button>
+              <p className="font-semibold">
+                {isBn
+                  ? `আপনি কি নিশ্চিত আপনার মোবাইল নম্বর (${phone.trim()}) সঠিক?`
+                  : `Are you sure your mobile number (${phone.trim()}) is correct?`}
+              </p>
+              <p className="mt-1">
+                {isBn
+                  ? 'এই অনন্য নম্বরে OTP যাচাইকরণ কোড পাঠানো হবে এবং এটি আপনার স্থায়ী লগইন নম্বর হিসেবে ব্যবহৃত হবে।'
+                  : 'We will send a verification OTP to this unique number, which will be your permanent login ID.'}
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 pt-1">
+            {isPhoneConfirmed ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={() => setIsPhoneConfirmed(false)}
+                className="gap-1.5"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>{isBn ? 'নম্বর পরিবর্তন' : 'Edit Number'}</span>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setIsPhoneConfirmed(false);
+                  setStep(isLeaderRole(role) ? 'school_setup' : 'join_code');
+                }}
+                className="gap-1.5"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>{isBn ? 'পেছনে' : 'Back'}</span>
+              </Button>
+            )}
             <Button
               type="submit"
               variant="primary"
@@ -1183,13 +1206,13 @@ export function OnboardingRegistrationFlow() {
               isLoading={isSubmitting}
             >
               <span>
-                {isLeaderRole(role)
+                {isPhoneConfirmed
                   ? isBn
-                    ? 'OTP পাঠান'
-                    : 'Send OTP'
+                    ? 'হ্যাঁ, OTP পাঠান'
+                    : 'Yes, Send OTP'
                   : isBn
-                    ? 'নিবন্ধন সম্পন্ন করুন'
-                    : 'Complete Registration'}
+                    ? 'যাচাই ও OTP পাঠান'
+                    : 'Confirm & Send OTP'}
               </span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>

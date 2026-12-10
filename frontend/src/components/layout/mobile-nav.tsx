@@ -11,7 +11,7 @@ import { getNavItemsForRole, NavSection } from '@/config/navigation';
 import { NavIcon } from './nav-icon';
 import { Badge } from '@/components/ui/badge';
 import { ROLE_THEME_TOKENS } from '@/lib/tokens';
-import { GraduationCap, X, Languages, LogOut } from 'lucide-react';
+import { X, Languages, LogOut } from 'lucide-react';
 
 export interface MobileNavProps {
   isOpen: boolean;
@@ -106,9 +106,12 @@ export function MobileNav({
                 className="h-9 w-9 rounded-xl border border-slate-200 object-cover shadow-xs dark:border-slate-700"
               />
             ) : (
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-                <GraduationCap className="h-5 w-5" aria-hidden="true" />
-              </div>
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
+                alt=""
+                className="h-9 w-9 rounded-xl border border-slate-200 object-cover shadow-xs dark:border-slate-700"
+              />
             )}
             <div className="flex flex-col">
               <span className="text-base leading-tight font-bold tracking-tight text-slate-900 dark:text-slate-100">

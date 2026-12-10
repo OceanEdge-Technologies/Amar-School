@@ -82,9 +82,12 @@ export function AppHeader({
             href="/"
             className="flex items-center gap-2 transition-opacity hover:opacity-90 lg:hidden"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-xs">
-              <GraduationCap className="h-5 w-5" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
+              alt=""
+              className="h-9 w-9 rounded-lg border border-slate-200 object-cover shadow-xs dark:border-slate-700"
+            />
             <span className="text-base font-bold text-slate-900 dark:text-slate-100">
               {dict.common.appName}
             </span>

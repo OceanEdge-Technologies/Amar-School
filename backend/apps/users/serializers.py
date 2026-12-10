@@ -233,15 +233,9 @@ class RegisterWithOTPSerializer(serializers.Serializer):
         attrs["class_code"] = class_code
         role = attrs.get("role") or UserRole.STUDENT
 
-        # Teachers, authorized staff, and students joining via school/class code do
-        # not require SMS/OTP phone verification.
-        skip_otp_for_code_join = (
-            mode == "join"
-            and (bool(institution_code) or bool(class_code))
-            and role in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT)
-        )
-
-        if not token and not otp and not skip_otp_for_code_join:
+        # All self-registrations (Head Teacher, Director, Teacher, Staff, Student)
+        # must verify their mobile number with OTP before creating an account.
+        if not token and not otp:
             raise serializers.ValidationError(
                 "Either verification_token or otp_code must be provided."
             )

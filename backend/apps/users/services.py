@@ -938,15 +938,8 @@ def register_user_with_otp(
     normalized_phone = normalize_phone_number(phone_number)
     is_create = mode == "create"
     display_name = name.strip() or name_bn.strip() or name_en.strip()
-    skip_otp_for_code_join = (
-        mode == "join"
-        and (bool(institution_code.strip()) or bool(class_code.strip()))
-        and role in (UserRole.TEACHER, UserRole.AUTHORIZED_STAFF, UserRole.STUDENT)
-        and not verification_token
-        and not otp_code
-    )
 
-    # 1. Verify credentials and consume OTP (skipped for join-code teacher/staff/student flows)
+    # 1. Verify credentials and consume OTP for every self-registration role
     if verification_token:
         consume_verification_token(
             phone_number=normalized_phone,
@@ -966,14 +959,16 @@ def register_user_with_otp(
             purpose=OTPPurpose.REGISTRATION,
             verification_token=token,
         )
-    elif not skip_otp_for_code_join:
+    else:
         raise ValidationError(
             _("Either verification_token or otp_code is required for registration.")
         )
 
     # 2. Check if user already exists
     if User.objects.filter(phone_number=normalized_phone).exists():
-        raise ValidationError(_("An account with this phone number already exists."))
+        raise ValidationError(
+            {"phone_number": _("An account with this phone number already exists.")}
+        )
 
     if is_create:
         if institution_type not in InstitutionType.values:

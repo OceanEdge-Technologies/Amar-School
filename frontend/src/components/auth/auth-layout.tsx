@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { School, ShieldCheck, Globe } from 'lucide-react';
+import { ShieldCheck, Globe } from 'lucide-react';
 import { useI18n } from '@/lib/i18n/context';
 import { cn } from '@/lib/utils';
 
@@ -33,9 +33,12 @@ export function AuthLayout({
           className="flex items-center gap-2.5 rounded-lg p-1 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
           aria-label={dict.common.appName}
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-md">
-            <School className="h-5 w-5" aria-hidden="true" />
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
+            alt=""
+            className="h-10 w-10 rounded-xl border border-slate-200 object-cover shadow-md dark:border-slate-700"
+          />
           <div>
             <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {dict.common.appName}

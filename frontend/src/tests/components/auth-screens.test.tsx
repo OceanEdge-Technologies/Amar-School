@@ -511,7 +511,7 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
       });
     });
 
-    it('routes Student through class code verification and registers without OTP', async () => {
+    it('routes Student through class code verification, phone confirmation, and OTP request', async () => {
       const lookupSpy = vi.spyOn(institutionService, 'lookupByJoinCode').mockResolvedValue({
         id: 10,
         name: 'Sunrise Model School',
@@ -547,18 +547,29 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
         expect(screen.getByLabelText(/Full Name \(Bangla\)/i)).toBeInTheDocument();
       });
 
-      const requestOtpSpy = vi.spyOn(authService, 'requestOtp');
-      const registerSpy = vi.spyOn(authService, 'register').mockResolvedValueOnce({
-        user: {
-          id: 55,
+      const requestOtpSpy = vi.spyOn(authService, 'requestOtp').mockResolvedValueOnce({
+        success: true,
+        message: 'OTP sent',
+        data: {
+          challenge_id: 'ch-student-1',
           phone_number: '+8801711000099',
-          name: 'Student Name',
-          status: 'ACTIVE',
-          is_staff: false,
-          created_at: '2026-12-08T00:00:00Z',
+          purpose: 'REGISTRATION',
+          expires_in_seconds: 300,
+          resend_cooldown_seconds: 60,
+          cooldown_remaining_seconds: 60,
+          reused: false,
+          dispatched: true,
+          failed: false,
+          attempts_exhausted: false,
+          send_attempts: 1,
+          max_send_attempts: 3,
+          can_resend: true,
+          delivery_state: 'DELIVERED',
+          delivery: {
+            state: 'DELIVERED',
+            provider: 'mock',
+          },
         },
-        membership: null,
-        institution: null,
       });
 
       fireEvent.change(screen.getByLabelText(/Full Name \(Bangla\)/i), {
@@ -577,19 +588,21 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
         },
       );
 
-      fireEvent.click(screen.getByRole('button', { name: /Complete Registration/i }));
+      // First click prompts phone confirmation
+      fireEvent.click(screen.getByRole('button', { name: /Confirm & Send OTP/i }));
+      expect(
+        await screen.findByText(/Are you sure your mobile number \(01711000099\) is correct\?/i),
+      ).toBeInTheDocument();
+      expect(requestOtpSpy).not.toHaveBeenCalled();
+
+      // Confirm sending OTP
+      fireEvent.click(screen.getByRole('button', { name: /Yes, Send OTP/i }));
 
       await waitFor(() => {
-        expect(requestOtpSpy).not.toHaveBeenCalled();
-        expect(registerSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            phone_number: '01711000099',
-            pin: '741852',
-            role: 'STUDENT',
-            mode: 'join',
-            class_code: 'sunrise-cls8-k7m4',
-          }),
-        );
+        expect(requestOtpSpy).toHaveBeenCalledWith({
+          phone_number: '01711000099',
+          purpose: 'REGISTRATION',
+        });
       });
     });
   });

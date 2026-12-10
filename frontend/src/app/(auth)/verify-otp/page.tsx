@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { OTPVerification, OTPResendResult } from '@/components/auth/otp-verification';
 import { useI18n } from '@/lib/i18n/context';
 import { authService } from '@/lib/api/auth-service';
-import { isApiError } from '@/lib/api/errors';
+import { getApiErrorMessage, isApiError } from '@/lib/api/errors';
 import { OtpStatusData } from '@/lib/api/types';
 
 function VerifyOTPContent() {
@@ -164,7 +164,7 @@ function VerifyOTPContent() {
             dict.auth.otpTooManyRequests.replace('{seconds}', String(err.retryAfterSeconds || 300)),
           );
         } else {
-          setErrorMessage(err.getUserMessage(isBn ? 'bn' : 'en'));
+          setErrorMessage(getApiErrorMessage(err, isBn ? 'bn' : 'en'));
         }
       } else {
         setErrorMessage(isBn ? 'ভুল ওটিপি কোড প্রদান করা হয়েছে।' : 'Invalid OTP code.');
@@ -229,7 +229,7 @@ function VerifyOTPContent() {
           };
         }
         return {
-          message: err.getUserMessage(isBn ? 'bn' : 'en'),
+          message: getApiErrorMessage(err, isBn ? 'bn' : 'en'),
           cooldownSeconds: 300,
           resetDigits: false,
         };

@@ -110,6 +110,24 @@ class TestStudentService:
                 )
             assert "admission_number" in exc.value.message_dict
 
+    def test_create_student_duplicate_phone_fails(
+        self, institution_school, student_user_1, head_teacher
+    ):
+        with tenant_context(institution_school.id):
+            mem = InstitutionMembership.all_objects.get(
+                user=head_teacher, institution=institution_school
+            )
+            with pytest.raises(ValidationError) as exc:
+                StudentService.create_student(
+                    institution=institution_school,
+                    student_id="STU-DUP-PHONE",
+                    name_en="Duplicate Phone Student",
+                    phone_number=student_user_1.phone_number,
+                    actor_user=head_teacher,
+                    actor_membership=mem,
+                )
+            assert "phone_number" in exc.value.message_dict
+
     def test_create_student_with_enrollment_and_guardian(
         self, institution_school, class_grade_9, head_teacher
     ):

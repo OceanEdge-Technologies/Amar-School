@@ -100,13 +100,16 @@ class TeacherService:
         except ValidationError as exc:
             raise ValidationError({"phone_number": exc.messages}) from exc
 
-        teacher_user = User.objects.filter(phone_number=normalized_phone).first()
-        if not teacher_user:
-            teacher_user = User.objects.create_user(
-                phone_number=normalized_phone,
-                name=clean_name_bn or clean_name_en,
-                status=UserStatus.ACTIVE,
+        if User.objects.filter(phone_number=normalized_phone).exists():
+            raise ConflictError(
+                {"phone_number": _("An account with this phone number already exists.")}
             )
+
+        teacher_user = User.objects.create_user(
+            phone_number=normalized_phone,
+            name=clean_name_bn or clean_name_en,
+            status=UserStatus.ACTIVE,
+        )
 
         if InstitutionMembership.all_objects.filter(
             institution=institution,

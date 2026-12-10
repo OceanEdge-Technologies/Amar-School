@@ -38,25 +38,16 @@ class TestCreateTeacher:
         assert events.count() == 1
         assert events.first().entity_id == str(profile.id)
 
-    def test_links_existing_identity_without_creating_a_duplicate(
-        self, institution_school, student_user
-    ):
-        with tenant_context(institution_school.id):
-            profile = TeacherService.create_teacher(
+    def test_rejects_existing_phone_number_across_accounts(self, institution_school, student_user):
+        with tenant_context(institution_school.id), pytest.raises(ConflictError) as exc:
+            TeacherService.create_teacher(
                 institution=institution_school,
                 name_bn="তানভীর",
                 name_en="Tanvir",
                 phone_number=student_user.phone_number,
             )
-
-        assert profile.membership.user_id == student_user.id
+        assert "phone_number" in exc.value.detail
         assert User.objects.filter(phone_number=student_user.phone_number).count() == 1
-        assert (
-            InstitutionMembership.all_objects.filter(
-                user=student_user, institution=institution_school
-            ).count()
-            == 2
-        )
 
     def test_rejects_duplicate_teaching_membership(self, institution_school, teacher_user):
         with tenant_context(institution_school.id), pytest.raises(ConflictError) as exc:

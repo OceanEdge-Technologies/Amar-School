@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { LoginForm } from '@/components/auth/login-form';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession, getPostLoginRedirect } from '@/lib/session/session-context';
-import { isApiError } from '@/lib/api/errors';
+import { getApiErrorMessage, isApiError } from '@/lib/api/errors';
 import { UserRole } from '@/types/roles';
 
 function LoginContent() {
@@ -78,7 +78,13 @@ function LoginContent() {
       router.push(targetUrl);
     } catch (err: unknown) {
       if (isApiError(err)) {
-        setErrorMessage(err.getUserMessage(isBn ? 'bn' : 'en'));
+        setErrorMessage(
+          getApiErrorMessage(
+            err,
+            isBn ? 'bn' : 'en',
+            isBn ? 'মোবাইল নম্বর অথবা পিন সঠিক নয়।' : 'Invalid mobile number or PIN.',
+          ),
+        );
       } else {
         setErrorMessage(isBn ? 'মোবাইল নম্বর অথবা পিন সঠিক নয়।' : 'Invalid mobile number or PIN.');
       }

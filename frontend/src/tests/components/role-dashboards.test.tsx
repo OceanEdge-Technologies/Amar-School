@@ -186,7 +186,7 @@ describe('Role-Specific Dashboards & Overview Screens (OCE-101 / M6.5)', () => {
 
       expect(screen.getByText('আমার দায়িত্বপ্রাপ্ত শ্রেণি')).toBeInTheDocument();
       expect(screen.getByText('আজকের ক্লাসের সময়সূচি')).toBeInTheDocument();
-      expect(await screen.findByText('গণিত (বীজগণিত)')).toBeInTheDocument();
+      expect((await screen.findAllByText('গণিত (বীজগণিত)')).length).toBeGreaterThanOrEqual(1);
       expect(screen.getByRole('link', { name: /হাজিরা নিন: ১০ম শ্রেণি/ })).toHaveAttribute(
         'href',
         expect.stringContaining('/attendance?class_id=class-1'),

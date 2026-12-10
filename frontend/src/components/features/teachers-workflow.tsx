@@ -6,6 +6,7 @@ import { UserRole } from '@/types/roles';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { teacherImportService, teacherService } from '@/lib/api/teacher-service';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,8 +57,11 @@ function designationLabel(record: { designation: string; role: string; isBn: boo
 }
 
 function errorMessage(error: unknown, isBn: boolean): string {
-  if (error instanceof Error && error.message) return error.message;
-  return isBn ? 'অনুরোধটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।' : 'Request failed. Please retry.';
+  return getApiErrorMessage(
+    error,
+    isBn ? 'bn' : 'en',
+    isBn ? 'অনুরোধটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।' : 'Request failed. Please retry.',
+  );
 }
 
 export function TeachersWorkflow() {
@@ -81,6 +85,7 @@ export function TeachersWorkflow() {
   const [isImporting, setIsImporting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isConfirmingPhone, setIsConfirmingPhone] = useState(false);
   const [addSuccessMessage, setAddSuccessMessage] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
@@ -174,6 +179,12 @@ export function TeachersWorkflow() {
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (field === 'phone') {
+      setIsConfirmingPhone(false);
+    }
+    if (submitError) {
+      setSubmitError(null);
+    }
     if (formErrors[field]) {
       setFormErrors((prev) => {
         const next = { ...prev };
@@ -195,6 +206,7 @@ export function TeachersWorkflow() {
     });
     setFormErrors({});
     setSubmitError(null);
+    setIsConfirmingPhone(false);
   };
 
   const handleAddTeacher = async (e: React.FormEvent) => {
@@ -215,6 +227,13 @@ export function TeachersWorkflow() {
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
+      setIsConfirmingPhone(false);
+      return;
+    }
+
+    if (!isConfirmingPhone) {
+      setSubmitError(null);
+      setIsConfirmingPhone(true);
       return;
     }
 
@@ -253,6 +272,7 @@ export function TeachersWorkflow() {
       await fetchTeachers();
       setTimeout(() => setAddSuccessMessage(null), 5000);
     } catch (error) {
+      setIsConfirmingPhone(false);
       setSubmitError(errorMessage(error, isBn));
     } finally {
       setIsSubmitting(false);
@@ -614,9 +634,6 @@ export function TeachersWorkflow() {
                   placeholder="যেমন: ড. কামাল হোসেন"
                   error={formErrors.nameBn}
                 />
-                {formErrors.nameBn && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.nameBn}</p>
-                )}
               </div>
 
               <div>
@@ -633,9 +650,6 @@ export function TeachersWorkflow() {
                   placeholder="e.g. Dr. Kamal Hossain"
                   error={formErrors.nameEn}
                 />
-                {formErrors.nameEn && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.nameEn}</p>
-                )}
               </div>
             </div>
 
@@ -655,9 +669,6 @@ export function TeachersWorkflow() {
                   placeholder="017XXXXXXXX"
                   error={formErrors.phone}
                 />
-                {formErrors.phone && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.phone}</p>
-                )}
               </div>
 
               <div>
@@ -731,23 +742,56 @@ export function TeachersWorkflow() {
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsAddModalOpen(false)}
-                disabled={isSubmitting}
+            {isConfirmingPhone && (
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
               >
-                {isBn ? 'বাতিল' : 'Cancel'}
-              </Button>
+                <p className="font-semibold">
+                  {isBn
+                    ? `আপনি কি নিশ্চিত "${formData.phone.trim()}" মোবাইল নম্বরটি সঠিক?`
+                    : `Are you sure mobile number "${formData.phone.trim()}" is correct?`}
+                </p>
+                <p className="mt-1">
+                  {isBn
+                    ? 'নতুন অ্যাকাউন্টের জন্য নম্বরটি অনন্য (unique) হতে হবে। নিশ্চিত থাকলে নিচের বাটনে ক্লিক করুন।'
+                    : 'Each teacher account requires a unique mobile number. Click confirm below to create the account.'}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+              {isConfirmingPhone ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsConfirmingPhone(false)}
+                  disabled={isSubmitting}
+                >
+                  {isBn ? 'নম্বর পরিবর্তন করুন' : 'Edit Number'}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsAddModalOpen(false)}
+                  disabled={isSubmitting}
+                >
+                  {isBn ? 'বাতিল' : 'Cancel'}
+                </Button>
+              )}
               <Button type="submit" variant="primary" disabled={isSubmitting}>
                 {isSubmitting
                   ? isBn
                     ? 'সংরক্ষণ হচ্ছে...'
                     : 'Saving...'
-                  : isBn
-                    ? 'তালিকাভুক্ত করুন'
-                    : 'Confirm & Add Faculty'}
+                  : isConfirmingPhone
+                    ? isBn
+                      ? 'হ্যাঁ, অ্যাকাউন্ট তৈরি করুন'
+                      : 'Yes, Confirm & Create'
+                    : isBn
+                      ? 'তালিকাভুক্ত করুন'
+                      : 'Confirm & Add Faculty'}
               </Button>
             </div>
           </form>

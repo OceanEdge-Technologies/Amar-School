@@ -5,6 +5,7 @@ import { StudentRecord } from '@/types/data-grid';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { studentImportService, studentService } from '@/lib/api/student-service';
 import {
   AcademicClassRecord,
@@ -115,13 +116,17 @@ export function StudentsWorkflow() {
     nameBn: '',
     nameEn: '',
     rollNumber: '',
-    classNameBn: '১০ম শ্রেণি',
+    classNameBn: '',
     guardianName: '',
     guardianPhone: '',
+    phoneNumber: '',
     contactPhone: '',
     enrollmentDate: '2026-01-10',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isConfirmingPhone, setIsConfirmingPhone] = useState(false);
 
   // Promotion Form state (Live backend endpoint integration)
   const [promotionData, setPromotionData] = useState({
@@ -257,6 +262,12 @@ export function StudentsWorkflow() {
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (field === 'phoneNumber' || field === 'guardianPhone') {
+      setIsConfirmingPhone(false);
+    }
+    if (submitError) {
+      setSubmitError(null);
+    }
     if (formErrors[field]) {
       setFormErrors((prev) => {
         const next = { ...prev };
@@ -264,6 +275,24 @@ export function StudentsWorkflow() {
         return next;
       });
     }
+  };
+
+  const openAddStudentModal = () => {
+    setFormData({
+      nameBn: '',
+      nameEn: '',
+      rollNumber: '',
+      classNameBn: classes[0]?.name || '',
+      guardianName: '',
+      guardianPhone: '',
+      phoneNumber: '',
+      contactPhone: '',
+      enrollmentDate: '2026-01-10',
+    });
+    setFormErrors({});
+    setSubmitError(null);
+    setIsConfirmingPhone(false);
+    setIsAddModalOpen(true);
   };
 
   const handleAddStudent = async (e: React.FormEvent) => {
@@ -282,12 +311,26 @@ export function StudentsWorkflow() {
     if (!formData.guardianName.trim()) {
       errors.guardianName = isBn ? 'অভিভাবকের নাম আবশ্যক' : 'Guardian name is required';
     }
-    if (!formData.guardianPhone.trim() || !/^01[3-9]\d{8}$/.test(formData.guardianPhone.trim())) {
+    if (
+      !formData.guardianPhone.trim() ||
+      !/^(?:\+?880|0)1[3-9]\d{8}$/.test(formData.guardianPhone.trim())
+    ) {
       errors.guardianPhone = isBn
         ? 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)'
         : 'Valid 11-digit mobile number required (e.g. 017XXXXXXXX)';
     }
-    if (formData.contactPhone.trim() && !/^01[3-9]\d{8}$/.test(formData.contactPhone.trim())) {
+    if (
+      formData.phoneNumber.trim() &&
+      !/^(?:\+?880|0)1[3-9]\d{8}$/.test(formData.phoneNumber.trim())
+    ) {
+      errors.phoneNumber = isBn
+        ? 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন অথবা খালি রাখুন'
+        : 'Valid 11-digit mobile number required, or leave blank';
+    }
+    if (
+      formData.contactPhone.trim() &&
+      !/^(?:\+?880|0)1[3-9]\d{8}$/.test(formData.contactPhone.trim())
+    ) {
       errors.contactPhone = isBn
         ? 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন অথবা খালি রাখুন'
         : 'Valid 11-digit mobile number required, or leave blank';
@@ -295,6 +338,13 @@ export function StudentsWorkflow() {
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
+      setIsConfirmingPhone(false);
+      return;
+    }
+
+    if (!isConfirmingPhone) {
+      setSubmitError(null);
+      setIsConfirmingPhone(true);
       return;
     }
 
@@ -305,8 +355,8 @@ export function StudentsWorkflow() {
       nameEn: formData.nameEn.trim(),
       rollNumber: Number(formData.rollNumber),
       classId: 'cls-001',
-      classNameBn: formData.classNameBn,
-      classNameEn: formData.classNameBn === '১০ম শ্রেণি' ? 'Class 10' : 'Class 9',
+      classNameBn: formData.classNameBn || classes[0]?.name || '১০ম শ্রেণি',
+      classNameEn: formData.classNameBn || classes[0]?.name || 'Class 10',
       institutionType: 'SCHOOL',
       status: 'ACTIVE',
       guardianName: formData.guardianName.trim(),
@@ -315,9 +365,12 @@ export function StudentsWorkflow() {
       enrollmentDate: formData.enrollmentDate,
     };
 
+    setIsSubmitting(true);
+    setSubmitError(null);
+
     try {
-      const matchedClass = classes.find((item) => item.name === formData.classNameBn);
-      const activeYear = academicYears.find((item) => item.is_active);
+      const matchedClass = classes.find((item) => item.name === formData.classNameBn) || classes[0];
+      const activeYear = academicYears.find((item) => item.is_active) || academicYears[0];
       const created = await studentService.createStudent({
         student_id: fallbackStudent.studentId,
         name_bn: fallbackStudent.nameBn,
@@ -327,38 +380,46 @@ export function StudentsWorkflow() {
         roll_number: String(fallbackStudent.rollNumber),
         guardian_name: fallbackStudent.guardianName,
         guardian_phone: fallbackStudent.guardianPhone,
-        contact_phone: fallbackStudent.contactPhone || '',
+        phone_number: formData.phoneNumber.trim() || undefined,
+        contact_phone: fallbackStudent.contactPhone || formData.phoneNumber.trim() || '',
       });
       const record = mapProfileToStudentRecord(created);
       setStudents((prev) => [record, ...prev]);
       setIsAddModalOpen(false);
+      setIsConfirmingPhone(false);
+      setFormData({
+        nameBn: '',
+        nameEn: '',
+        rollNumber: '',
+        classNameBn: classes[0]?.name || '',
+        guardianName: '',
+        guardianPhone: '',
+        phoneNumber: '',
+        contactPhone: '',
+        enrollmentDate: '2026-01-10',
+      });
+      setFormErrors({});
       setActionSuccessMessage(
         isBn
           ? `শিক্ষার্থী ${record.nameBn} সফলভাবে তালিকাভুক্ত হয়েছে (আইডি: ${record.studentId})।`
           : `Student ${record.nameEn} enrolled successfully (ID: ${record.studentId}).`,
       );
       void fetchLiveEnrollments();
-    } catch {
-      setActionSuccessMessage(
-        isBn
-          ? 'শিক্ষার্থী সংরক্ষণ করা যায়নি। ইনপুট যাচাই করে আবার চেষ্টা করুন।'
-          : 'Could not save the student. Check the input and try again.',
+      setTimeout(() => setActionSuccessMessage(null), 5000);
+    } catch (err) {
+      setIsConfirmingPhone(false);
+      setSubmitError(
+        getApiErrorMessage(
+          err,
+          isBn ? 'bn' : 'en',
+          isBn
+            ? 'শিক্ষার্থী সংরক্ষণ করা যায়নি। ইনপুট যাচাই করে আবার চেষ্টা করুন।'
+            : 'Could not save the student. Check the input and try again.',
+        ),
       );
+    } finally {
+      setIsSubmitting(false);
     }
-
-    // Reset form
-    setFormData({
-      nameBn: '',
-      nameEn: '',
-      rollNumber: '',
-      classNameBn: '১০ম শ্রেণি',
-      guardianName: '',
-      guardianPhone: '',
-      contactPhone: '',
-      enrollmentDate: '2026-01-10',
-    });
-    setFormErrors({});
-    setTimeout(() => setActionSuccessMessage(null), 5000);
   };
 
   const handleToggleStatus = async (id: string) => {
@@ -656,11 +717,7 @@ export function StudentsWorkflow() {
                     <span>{isBn ? 'CSV আমদানি' : 'Import CSV'}</span>
                   </Button>
 
-                  <Button
-                    variant="primary"
-                    className="h-10 gap-1.5"
-                    onClick={() => setIsAddModalOpen(true)}
-                  >
+                  <Button variant="primary" className="h-10 gap-1.5" onClick={openAddStudentModal}>
                     <UserPlus className="h-4 w-4" />
                     <span>{isBn ? 'শিক্ষার্থী ভর্তি' : 'Enroll Student'}</span>
                   </Button>
@@ -961,6 +1018,15 @@ export function StudentsWorkflow() {
           </DialogHeader>
 
           <form onSubmit={handleAddStudent} className="space-y-4 pt-2">
+            {submitError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200"
+              >
+                {submitError}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label
@@ -976,9 +1042,6 @@ export function StudentsWorkflow() {
                   placeholder="যেমন: তানভীর হাসান"
                   error={formErrors.nameBn}
                 />
-                {formErrors.nameBn && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.nameBn}</p>
-                )}
               </div>
 
               <div>
@@ -995,9 +1058,6 @@ export function StudentsWorkflow() {
                   placeholder="e.g. Tanvir Hasan"
                   error={formErrors.nameEn}
                 />
-                {formErrors.nameEn && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.nameEn}</p>
-                )}
               </div>
             </div>
 
@@ -1011,13 +1071,17 @@ export function StudentsWorkflow() {
                 </label>
                 <Select
                   id="add-student-class"
-                  value={formData.classNameBn}
+                  value={formData.classNameBn || classes[0]?.name || '১০ম শ্রেণি'}
                   onChange={(e) => handleInputChange('classNameBn', e.target.value)}
-                  options={[
-                    { value: '১০ম শ্রেণি', label: isBn ? '১০ম শ্রেণি' : 'Class 10' },
-                    { value: '৯ম শ্রেণি', label: isBn ? '৯ম শ্রেণি' : 'Class 9' },
-                    { value: '৮ম শ্রেণি', label: isBn ? '৮ম শ্রেণি' : 'Class 8' },
-                  ]}
+                  options={
+                    classes.length > 0
+                      ? classes.map((c) => ({ value: c.name, label: c.name }))
+                      : [
+                          { value: '১০ম শ্রেণি', label: isBn ? '১০ম শ্রেণি' : 'Class 10' },
+                          { value: '৯ম শ্রেণি', label: isBn ? '৯ম শ্রেণি' : 'Class 9' },
+                          { value: '৮ম শ্রেণি', label: isBn ? '৮ম শ্রেণি' : 'Class 8' },
+                        ]
+                  }
                 />
               </div>
 
@@ -1037,9 +1101,6 @@ export function StudentsWorkflow() {
                   placeholder="যেমন: 12"
                   error={formErrors.rollNumber}
                 />
-                {formErrors.rollNumber && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.rollNumber}</p>
-                )}
               </div>
             </div>
 
@@ -1058,9 +1119,6 @@ export function StudentsWorkflow() {
                   placeholder="যেমন: মোঃ রফিকুল ইসলাম"
                   error={formErrors.guardianName}
                 />
-                {formErrors.guardianName && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.guardianName}</p>
-                )}
               </div>
 
               <div>
@@ -1078,9 +1136,25 @@ export function StudentsWorkflow() {
                   placeholder="017XXXXXXXX"
                   error={formErrors.guardianPhone}
                 />
-                {formErrors.guardianPhone && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.guardianPhone}</p>
-                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="add-student-account-phone"
+                  className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {isBn
+                    ? 'শিক্ষার্থীর অ্যাকাউন্ট মোবাইল (ঐচ্ছিক, অনন্য)'
+                    : 'Student Account Mobile (Optional, Unique)'}
+                </label>
+                <Input
+                  id="add-student-account-phone"
+                  type="tel"
+                  value={formData.phoneNumber}
+                  onChange={(e) => handleInputChange('phoneNumber', e.target.value)}
+                  placeholder="018XXXXXXXX"
+                  error={formErrors.phoneNumber}
+                />
               </div>
 
               <div>
@@ -1088,7 +1162,7 @@ export function StudentsWorkflow() {
                   htmlFor="add-student-contact-phone"
                   className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  {isBn ? 'শিক্ষার্থীর মোবাইল (ঐচ্ছিক)' : 'Student Mobile (Optional)'}
+                  {isBn ? 'অতিরিক্ত যোগাযোগ নম্বর (ঐচ্ছিক)' : 'Secondary Contact Phone (Optional)'}
                 </label>
                 <Input
                   id="add-student-contact-phone"
@@ -1098,9 +1172,6 @@ export function StudentsWorkflow() {
                   placeholder={isBn ? 'খালি রাখা যাবে' : 'May be left blank'}
                   error={formErrors.contactPhone}
                 />
-                {formErrors.contactPhone && (
-                  <p className="mt-1 text-xs text-rose-600">{formErrors.contactPhone}</p>
-                )}
               </div>
             </div>
 
@@ -1119,12 +1190,56 @@ export function StudentsWorkflow() {
               />
             </div>
 
+            {isConfirmingPhone && (
+              <div
+                role="alert"
+                className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+              >
+                <p className="font-semibold">
+                  {isBn
+                    ? `আপনি কি নিশ্চিত মোবাইল নম্বর (${formData.phoneNumber.trim() || formData.guardianPhone.trim()}) সঠিক?`
+                    : `Are you sure the mobile number (${formData.phoneNumber.trim() || formData.guardianPhone.trim()}) is correct?`}
+                </p>
+                <p className="mt-1">
+                  {isBn
+                    ? 'শিক্ষার্থীর অ্যাকাউন্ট নম্বর দিলে তা অবশ্যই সিস্টেমে অনন্য হতে হবে। নিশ্চিত হলে নিচের বাটনে ক্লিক করুন।'
+                    : 'If a student login number is provided, it must be unique across accounts. Click confirm below to finish.'}
+                </p>
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              <Button type="button" variant="outline" onClick={() => setIsAddModalOpen(false)}>
-                {isBn ? 'বাতিল' : 'Cancel'}
-              </Button>
-              <Button type="submit" variant="primary">
-                {isBn ? 'ভর্তি সম্পন্ন করুন' : 'Confirm Enrollment'}
+              {isConfirmingPhone ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsConfirmingPhone(false)}
+                  disabled={isSubmitting}
+                >
+                  {isBn ? 'নম্বর পরিবর্তন করুন' : 'Edit Number'}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsAddModalOpen(false)}
+                  disabled={isSubmitting}
+                >
+                  {isBn ? 'বাতিল' : 'Cancel'}
+                </Button>
+              )}
+              <Button type="submit" variant="primary" disabled={isSubmitting}>
+                {isSubmitting
+                  ? isBn
+                    ? 'সংরক্ষণ হচ্ছে...'
+                    : 'Saving...'
+                  : isConfirmingPhone
+                    ? isBn
+                      ? 'হ্যাঁ, ভর্তি সম্পন্ন করুন'
+                      : 'Yes, Confirm Enrollment'
+                    : isBn
+                      ? 'ভর্তি সম্পন্ন করুন'
+                      : 'Confirm Enrollment'}
               </Button>
             </div>
           </form>

@@ -11,7 +11,7 @@ import { getNavItemsForRole, NavItem, NavSection } from '@/config/navigation';
 import { NavIcon } from './nav-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
-import { GraduationCap, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface AppSidebarProps {
   currentRole: UserRole;
@@ -66,9 +66,12 @@ export function AppSidebar({
             isCollapsed && 'w-full justify-center',
           )}
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-            <GraduationCap className="h-6 w-6" aria-hidden="true" />
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
+            alt={isCollapsed ? dict.common.appName : ''}
+            className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 object-cover shadow-xs dark:border-slate-700"
+          />
           {!isCollapsed && (
             <div className="flex flex-col truncate">
               <span className="text-base leading-tight font-bold tracking-tight text-slate-900 dark:text-slate-100">

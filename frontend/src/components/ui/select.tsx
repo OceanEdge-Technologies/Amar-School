@@ -88,12 +88,21 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             {...props}
           >
             {placeholder && (
-              <option value="" disabled className="text-slate-400">
+              <option
+                value=""
+                disabled
+                className="bg-white text-slate-400 dark:bg-slate-900 dark:text-slate-500"
+              >
                 {placeholder}
               </option>
             )}
             {options.map((opt) => (
-              <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+              <option
+                key={opt.value}
+                value={opt.value}
+                disabled={opt.disabled}
+                className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+              >
                 {opt.label}
               </option>
             ))}

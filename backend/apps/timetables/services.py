@@ -55,12 +55,16 @@ class TimetableService:
         user: User,
         membership: InstitutionMembership,
     ) -> QuerySet[TimetableAssignment]:
-        queryset = TimetableAssignment.all_objects.filter(institution=institution).select_related(
-            "academic_year",
-            "academic_class",
-            "subject",
-            "teacher_membership__user",
-            "period",
+        queryset = (
+            TimetableAssignment.all_objects.filter(institution=institution)
+            .select_related(
+                "academic_year",
+                "academic_class",
+                "subject",
+                "teacher_membership__user",
+                "period",
+            )
+            .prefetch_related("teacher_membership__teacher_profiles")
         )
         if membership.role == UserRole.STUDENT:
             class_ids = Enrollment.all_objects.filter(

@@ -6,7 +6,7 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { useI18n } from '@/lib/i18n/context';
 import { useOptionalSession } from '@/lib/session/session-context';
-import { GraduationCap, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
 export function Footer() {
   const pathname = usePathname();
@@ -34,9 +34,12 @@ export function Footer() {
           {/* Brand Summary */}
           <div className="space-y-3 md:col-span-5">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-xs">
-                <GraduationCap className="h-5 w-5" aria-hidden="true" />
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
+                alt=""
+                className="h-9 w-9 shrink-0 rounded-xl border border-slate-200 object-cover shadow-xs dark:border-slate-700"
+              />
               <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
                 {dict.common.appName}
               </span>

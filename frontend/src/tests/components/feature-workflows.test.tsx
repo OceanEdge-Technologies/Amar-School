@@ -1386,7 +1386,7 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.queryByText('রুটিন এন্ট্রি যোগ করুন')).not.toBeInTheDocument();
       expect(screen.queryByText('শ্রেণিভিত্তিক')).not.toBeInTheDocument();
       expect(screen.getByLabelText('Period 1 শুরু')).toBeDisabled();
-      expect(screen.getByRole('button', { name: /মঙ্গলবার · Period 1/ })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: /মঙ্গলবার · Period 1/ })).not.toBeInTheDocument();
     });
   });
 

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -170,6 +171,10 @@ export function ClassesWorkflow() {
 
     if (!formData.nameBn.trim()) {
       errors.nameBn = isBn ? 'শ্রেণির নাম আবশ্যক' : 'Class name is required';
+    } else if (formData.nameBn.trim().length > 100) {
+      errors.nameBn = isBn
+        ? 'শ্রেণির নাম সর্বোচ্চ ১০০ অক্ষরের মধ্যে দিন'
+        : 'Class name must be at most 100 characters';
     }
 
     if (Object.keys(errors).length > 0) {
@@ -254,10 +259,15 @@ export function ClassesWorkflow() {
       resetClassForm();
       setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err) {
+      const apiMsg = getApiErrorMessage(
+        err,
+        isBn ? 'bn' : 'en',
+        isBn
+          ? 'সঠিক শ্রেণির নাম দিয়ে আবার চেষ্টা করুন।'
+          : 'Please enter a valid class name and try again.',
+      );
       setFormErrors({
-        nameBn: isBn
-          ? `শ্রেণি সংরক্ষণ ব্যর্থ: ${err instanceof Error ? err.message : 'অজানা ত্রুটি'}`
-          : `Class save failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        nameBn: isBn ? `শ্রেণি সংরক্ষণ ব্যর্থ: ${apiMsg}` : `Class save failed: ${apiMsg}`,
       });
     }
   };
@@ -552,13 +562,11 @@ export function ClassesWorkflow() {
               <Input
                 id="class-name-bn"
                 value={formData.nameBn}
+                maxLength={100}
                 onChange={(e) => setFormData((prev) => ({ ...prev, nameBn: e.target.value }))}
                 placeholder="যেমন: ৫ম শ্রেণি"
                 error={formErrors.nameBn}
               />
-              {formErrors.nameBn && (
-                <p className="mt-1 text-xs text-rose-600">{formErrors.nameBn}</p>
-              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
