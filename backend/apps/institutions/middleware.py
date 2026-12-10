@@ -28,11 +28,27 @@ class TenantMiddleware:
     - Reflects X-Institution-ID in response header when tenant context is active.
     """
 
+    PUBLIC_AUTH_UNSCOPED_PREFIXES = (
+        "/api/v1/auth/login",
+        "/api/v1/auth/register",
+        "/api/v1/auth/otp",
+        "/api/v1/auth/reset-pin",
+        "/api/v1/institutions/join-code",
+    )
+
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         clear_current_tenant()
+        if request.path.startswith(self.PUBLIC_AUTH_UNSCOPED_PREFIXES):
+            request.tenant = None
+            request.tenant_id = None
+            try:
+                return self.get_response(request)
+            finally:
+                clear_current_tenant()
+
         tenant = None
 
         header_val = request.headers.get("X-Institution-ID", "").strip()

@@ -1127,105 +1127,107 @@ def register_user_with_otp(
             address=address.strip(),
             created_by=user,
         )
-        membership = add_institution_membership(
-            user=user,
-            institution=institution,
-            role=role,
-            status=MembershipStatus.ACTIVE,
-            is_primary=True,
-            actor=None,
-        )
-        year = timezone.localdate().year
-        AcademicYear.objects.create(
-            institution=institution,
-            name=str(year),
-            code=f"ay-{year}",
-            start_date=date(year, 1, 1),
-            end_date=date(year, 12, 31),
-            status=AcademicYearStatus.ACTIVE,
-            is_active=True,
-        )
-        if requires_payment and selected_plan is not None:
-            SubscriptionService.create_pending_payment(
+        with tenant_context(institution.id):
+            membership = add_institution_membership(
+                user=user,
                 institution=institution,
-                plan=selected_plan,
-                actor_user=user,
+                role=role,
+                status=MembershipStatus.ACTIVE,
+                is_primary=True,
+                actor=None,
             )
-        elif selected_plan is not None:
-            SubscriptionService.assign_plan(
+            year = timezone.localdate().year
+            AcademicYear.objects.create(
                 institution=institution,
-                plan=selected_plan,
-                actor_user=user,
-                note="Selected during registration",
+                name=str(year),
+                code=f"ay-{year}",
+                start_date=date(year, 1, 1),
+                end_date=date(year, 12, 31),
+                status=AcademicYearStatus.ACTIVE,
+                is_active=True,
             )
+            if requires_payment and selected_plan is not None:
+                SubscriptionService.create_pending_payment(
+                    institution=institution,
+                    plan=selected_plan,
+                    actor_user=user,
+                )
+            elif selected_plan is not None:
+                SubscriptionService.assign_plan(
+                    institution=institution,
+                    plan=selected_plan,
+                    actor_user=user,
+                    note="Selected during registration",
+                )
         return user, membership
 
     # 5b. Join an institution with its join code (or a legacy institution id).
     # Code joins are active immediately; there is no approval step.
     membership = None
     if target_institution is not None:
-        membership = add_institution_membership(
-            user=user,
-            institution=target_institution,
-            role=role,
-            status=MembershipStatus.ACTIVE,
-            is_primary=True,
-            actor=None,
-        )
-
-        resolved_name_bn = name_bn.strip() or display_name or user.phone_number
-        resolved_name_en = name_en.strip() or display_name or user.phone_number
-
-        # Provision role profiles so code-joined teachers and students appear
-        # in their directories immediately.
-        if role == UserRole.TEACHER:
-            from apps.teachers.models import TeacherProfile
-
-            TeacherProfile.all_objects.get_or_create(
-                institution=target_institution,
-                membership=membership,
-                defaults={
-                    "name_bn": resolved_name_bn,
-                    "name_en": resolved_name_en,
-                    "designation": "Teacher",
-                },
-            )
-        elif role == UserRole.STUDENT:
-            from apps.academic.models import AcademicYear
-            from apps.academic.services import EnrollmentService
-            from apps.students.constants import StudentStatus
-            from apps.students.models import StudentProfile
-            from apps.subscriptions.services import SubscriptionService
-
-            SubscriptionService.check_student_limit(target_institution)
-            StudentProfile.all_objects.get_or_create(
-                institution=target_institution,
+        with tenant_context(target_institution.id):
+            membership = add_institution_membership(
                 user=user,
-                defaults={
-                    "membership": membership,
-                    "student_id": f"ST-{timezone.localdate().year}-{membership.id}",
-                    "name_bn": resolved_name_bn,
-                    "name_en": resolved_name_en,
-                    "contact_phone": user.phone_number,
-                    "status": StudentStatus.ACTIVE,
-                },
+                institution=target_institution,
+                role=role,
+                status=MembershipStatus.ACTIVE,
+                is_primary=True,
+                actor=None,
             )
-            if target_class is not None:
-                enroll_year = (
-                    target_class.academic_year
-                    or AcademicYear.all_objects.filter(
-                        institution=target_institution, is_active=True
-                    ).first()
+
+            resolved_name_bn = name_bn.strip() or display_name or user.phone_number
+            resolved_name_en = name_en.strip() or display_name or user.phone_number
+
+            # Provision role profiles so code-joined teachers and students appear
+            # in their directories immediately.
+            if role == UserRole.TEACHER:
+                from apps.teachers.models import TeacherProfile
+
+                TeacherProfile.all_objects.get_or_create(
+                    institution=target_institution,
+                    membership=membership,
+                    defaults={
+                        "name_bn": resolved_name_bn,
+                        "name_en": resolved_name_en,
+                        "designation": "Teacher",
+                    },
                 )
-                if enroll_year is not None:
-                    EnrollmentService.enroll_student(
-                        target_institution,
-                        student=user,
-                        academic_year=enroll_year,
-                        class_grade=target_class,
-                        start_date=timezone.localdate(),
-                        actor_user=user,
+            elif role == UserRole.STUDENT:
+                from apps.academic.models import AcademicYear
+                from apps.academic.services import EnrollmentService
+                from apps.students.constants import StudentStatus
+                from apps.students.models import StudentProfile
+                from apps.subscriptions.services import SubscriptionService
+
+                SubscriptionService.check_student_limit(target_institution)
+                StudentProfile.all_objects.get_or_create(
+                    institution=target_institution,
+                    user=user,
+                    defaults={
+                        "membership": membership,
+                        "student_id": f"ST-{timezone.localdate().year}-{membership.id}",
+                        "name_bn": resolved_name_bn,
+                        "name_en": resolved_name_en,
+                        "contact_phone": user.phone_number,
+                        "status": StudentStatus.ACTIVE,
+                    },
+                )
+                if target_class is not None:
+                    enroll_year = (
+                        target_class.academic_year
+                        or AcademicYear.all_objects.filter(
+                            institution=target_institution, is_active=True
+                        ).first()
                     )
+                    if enroll_year is not None:
+                        EnrollmentService.enroll_student(
+                            target_institution,
+                            student=user,
+                            academic_year=enroll_year,
+                            class_grade=target_class,
+                            start_date=timezone.localdate(),
+                            actor_user=user,
+                        )
 
     return user, membership
 

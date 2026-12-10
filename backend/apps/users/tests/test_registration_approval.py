@@ -1201,3 +1201,37 @@ class RegistrationApprovalGateTests(TestCase):
         )
         self.assertEqual(teacher_with_stale_cookie.status_code, 201)
         self.assertEqual(teacher_with_stale_cookie.json()["membership"]["role"], "TEACHER")
+
+        # Creating a brand-new school as Head Teacher also works even if a stale
+        # session JWT + X-Institution-ID header from an existing school is sent.
+        otp_with_stale_tenant = self.client.post(
+            "/api/v1/auth/otp/request/",
+            {"phone_number": "01740000167", "purpose": "REGISTRATION"},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {stale_student_bearer}",
+            HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+        )
+        self.assertEqual(otp_with_stale_tenant.status_code, 200)
+        new_head_token = self._verified_token("01740000166")
+        new_head_res = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": "01740000166",
+                "pin": "1357",
+                "verification_token": new_head_token,
+                "name": "Second School Head",
+                "name_bn": "দ্বিতীয় প্রধান শিক্ষক",
+                "name_en": "Second School Head",
+                "mode": "create",
+                "institution_name": "মিরপুর দ্বিতীয় মডেল স্কুল",
+                "institution_type": "SCHOOL",
+                "role": "HEAD_TEACHER",
+                "plan_id": str(school_plan.id),
+            },
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {stale_student_bearer}",
+            HTTP_X_INSTITUTION_ID=str(inst_payload["id"]),
+        )
+        self.assertEqual(new_head_res.status_code, 201)
+        self.assertEqual(new_head_res.json()["membership"]["role"], "HEAD_TEACHER")
+        self.assertNotEqual(new_head_res.json()["institution"]["id"], inst_payload["id"])

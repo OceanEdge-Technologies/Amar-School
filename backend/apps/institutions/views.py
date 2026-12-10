@@ -24,7 +24,7 @@ from apps.users.permissions import get_active_membership
 from apps.users.serializers import InstitutionMembershipSerializer
 from apps.users.services import add_institution_membership, generate_institution_join_code
 
-from .context import get_current_tenant, get_current_tenant_id
+from .context import get_current_tenant, get_current_tenant_id, tenant_context
 from .models import Institution, InstitutionStatus, InstitutionType
 from .serializers import (
     InstitutionOnboardSerializer,
@@ -309,37 +309,38 @@ class InstitutionOnboardView(APIView):
                 address=data.get("address", "").strip(),
                 created_by=request.user,
             )
-            membership = add_institution_membership(
-                user=request.user,
-                institution=institution,
-                role=leadership_role,
-                status=MembershipStatus.ACTIVE,
-                is_primary=True,
-                actor=None,
-            )
-            year = timezone.localdate().year
-            academic_year = AcademicYear.objects.create(
-                institution=institution,
-                name=str(year),
-                code=f"ay-{year}",
-                start_date=date(year, 1, 1),
-                end_date=date(year, 12, 31),
-                status=AcademicYearStatus.ACTIVE,
-                is_active=True,
-            )
-            if requires_payment and selected_plan is not None:
-                pending_txn = SubscriptionService.create_pending_payment(
+            with tenant_context(institution.id):
+                membership = add_institution_membership(
+                    user=request.user,
                     institution=institution,
-                    plan=selected_plan,
-                    actor_user=request.user,
+                    role=leadership_role,
+                    status=MembershipStatus.ACTIVE,
+                    is_primary=True,
+                    actor=None,
                 )
-            elif selected_plan is not None:
-                SubscriptionService.assign_plan(
+                year = timezone.localdate().year
+                academic_year = AcademicYear.objects.create(
                     institution=institution,
-                    plan=selected_plan,
-                    actor_user=request.user,
-                    note="Selected during onboarding",
+                    name=str(year),
+                    code=f"ay-{year}",
+                    start_date=date(year, 1, 1),
+                    end_date=date(year, 12, 31),
+                    status=AcademicYearStatus.ACTIVE,
+                    is_active=True,
                 )
+                if requires_payment and selected_plan is not None:
+                    pending_txn = SubscriptionService.create_pending_payment(
+                        institution=institution,
+                        plan=selected_plan,
+                        actor_user=request.user,
+                    )
+                elif selected_plan is not None:
+                    SubscriptionService.assign_plan(
+                        institution=institution,
+                        plan=selected_plan,
+                        actor_user=request.user,
+                        note="Selected during onboarding",
+                    )
 
         payment_payload = None
         if pending_txn is not None and selected_plan is not None:
