@@ -6,9 +6,13 @@ import { UserRole } from '@/types/roles';
 import { useI18n } from '@/lib/i18n/context';
 import { useSession } from '@/lib/session/session-context';
 import { teacherImportService, teacherService } from '@/lib/api/teacher-service';
+import type { SubjectRecord } from '@/lib/api/types';
 import { getApiErrorMessage } from '@/lib/api/errors';
+import { cn } from '@/lib/utils';
+import { CsvImportDialog } from './csv-import-dialog';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
@@ -40,6 +44,8 @@ import {
   RefreshCw,
   AlertTriangle,
   Briefcase,
+  Check,
+  Plus,
 } from 'lucide-react';
 
 const FACULTY_ROLES = ['HEAD_TEACHER', 'TEACHER', 'AUTHORIZED_STAFF', 'COACHING_DIRECTOR'];
@@ -78,15 +84,18 @@ export function TeachersWorkflow() {
   const [selectedTeacher, setSelectedTeacher] = useState<TeacherRecord | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importPreview, setImportPreview] = useState<
-    import('@/lib/api/types').TeacherImportPreview | null
-  >(null);
-  const [isImporting, setIsImporting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isConfirmingPhone, setIsConfirmingPhone] = useState(false);
   const [addSuccessMessage, setAddSuccessMessage] = useState<string | null>(null);
+
+  const [availableSubjects, setAvailableSubjects] = useState<SubjectRecord[]>([]);
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
+  const [showQuickSubject, setShowQuickSubject] = useState(false);
+  const [newSubjectName, setNewSubjectName] = useState('');
+  const [newSubjectCode, setNewSubjectCode] = useState('');
+  const [isCreatingSubject, setIsCreatingSubject] = useState(false);
+  const [subjectCreateError, setSubjectCreateError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     nameBn: '',
@@ -95,7 +104,6 @@ export function TeachersWorkflow() {
     role: 'TEACHER' as 'TEACHER' | 'HEAD_TEACHER',
     designation: '',
     employeeCode: '',
-    subjects: '',
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -146,14 +154,25 @@ export function TeachersWorkflow() {
     void fetchTeachers();
   };
 
+  const fetchSubjectsCatalogue = useCallback(async () => {
+    if (!institutionId) return;
+    try {
+      const response = await teacherService.getSubjects({ is_active: true });
+      setAvailableSubjects(response.results || []);
+    } catch {
+      // Leave subjects optional if fetch fails
+    }
+  }, [institutionId]);
+
   useEffect(() => {
     // Defer the initial fetch outside the effect body so the directory load does
     // not trigger cascading synchronous renders.
     const timer = setTimeout(() => {
       void fetchTeachers();
+      void fetchSubjectsCatalogue();
     }, 0);
     return () => clearTimeout(timer);
-  }, [fetchTeachers]);
+  }, [fetchTeachers, fetchSubjectsCatalogue]);
 
   const filteredTeachers = useMemo(() => {
     return teachers.filter((t) => {
@@ -179,9 +198,6 @@ export function TeachersWorkflow() {
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    if (field === 'phone') {
-      setIsConfirmingPhone(false);
-    }
     if (submitError) {
       setSubmitError(null);
     }
@@ -202,11 +218,54 @@ export function TeachersWorkflow() {
       role: 'TEACHER',
       designation: '',
       employeeCode: '',
-      subjects: '',
     });
+    setSelectedSubjectIds([]);
+    setShowQuickSubject(false);
+    setNewSubjectName('');
+    setNewSubjectCode('');
+    setSubjectCreateError(null);
     setFormErrors({});
     setSubmitError(null);
     setIsConfirmingPhone(false);
+  };
+
+  const openAddTeacherModal = () => {
+    resetForm();
+    void fetchSubjectsCatalogue();
+    setIsAddModalOpen(true);
+  };
+
+  const toggleSubjectId = (subjectId: string) => {
+    setSelectedSubjectIds((prev) =>
+      prev.includes(subjectId) ? prev.filter((id) => id !== subjectId) : [...prev, subjectId],
+    );
+  };
+
+  const handleQuickCreateSubject = async () => {
+    const cleanName = newSubjectName.trim();
+    if (!cleanName) {
+      setSubjectCreateError(isBn ? 'বিষয়ের নাম লিখুন।' : 'Enter a subject name.');
+      return;
+    }
+    setIsCreatingSubject(true);
+    setSubjectCreateError(null);
+    try {
+      const created = await teacherService.createSubject({
+        name: cleanName,
+        code: newSubjectCode.trim() || undefined,
+      });
+      setAvailableSubjects((prev) =>
+        prev.some((s) => s.id === created.id) ? prev : [...prev, created],
+      );
+      setSelectedSubjectIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
+      setNewSubjectName('');
+      setNewSubjectCode('');
+      setShowQuickSubject(false);
+    } catch (err) {
+      setSubjectCreateError(errorMessage(err, isBn));
+    } finally {
+      setIsCreatingSubject(false);
+    }
   };
 
   const handleAddTeacher = async (e: React.FormEvent) => {
@@ -227,13 +286,15 @@ export function TeachersWorkflow() {
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
-      setIsConfirmingPhone(false);
       return;
     }
 
     if (!isConfirmingPhone) {
-      setSubmitError(null);
-      setIsConfirmingPhone(true);
+      setSubmitError(
+        isBn
+          ? 'অনুগ্রহ করে টিক বক্সে ক্লিক করে নিশ্চিত করুন মোবাইল নম্বরটি সঠিক।'
+          : 'Please tick the confirmation box to confirm the mobile number is correct.',
+      );
       return;
     }
 
@@ -250,16 +311,8 @@ export function TeachersWorkflow() {
         designation: formData.designation.trim(),
       });
 
-      const subjectNames = formData.subjects
-        .split(',')
-        .map((subject) => subject.trim())
-        .filter(Boolean);
-
-      if (subjectNames.length > 0) {
-        const subjects = await teacherService.ensureSubjects(subjectNames);
-        for (const subject of subjects) {
-          await teacherService.assignSubject(profile.id, subject.id);
-        }
+      for (const subjectId of selectedSubjectIds) {
+        await teacherService.assignSubject(profile.id, subjectId);
       }
 
       setIsAddModalOpen(false);
@@ -272,7 +325,6 @@ export function TeachersWorkflow() {
       await fetchTeachers();
       setTimeout(() => setAddSuccessMessage(null), 5000);
     } catch (error) {
-      setIsConfirmingPhone(false);
       setSubmitError(errorMessage(error, isBn));
     } finally {
       setIsSubmitting(false);
@@ -343,11 +395,7 @@ export function TeachersWorkflow() {
                 <Button
                   variant="outline"
                   className="h-10 gap-1.5"
-                  onClick={() => {
-                    setImportPreview(null);
-                    setImportFile(null);
-                    setIsImportOpen(true);
-                  }}
+                  onClick={() => setIsImportOpen(true)}
                 >
                   <Upload className="h-4 w-4 text-sky-600" />
                   <span>{isBn ? 'CSV আমদানি' : 'Import CSV'}</span>
@@ -355,11 +403,7 @@ export function TeachersWorkflow() {
               )}
 
               {canManageTeachers && (
-                <Button
-                  variant="primary"
-                  className="h-10 gap-1.5"
-                  onClick={() => setIsAddModalOpen(true)}
-                >
+                <Button variant="primary" className="h-10 gap-1.5" onClick={openAddTeacherModal}>
                   <UserPlus className="h-4 w-4" />
                   <span>{isBn ? 'নতুন শিক্ষক/স্টাফ' : 'Add Teacher'}</span>
                 </Button>
@@ -722,167 +766,218 @@ export function TeachersWorkflow() {
               </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="add-teacher-subjects"
-                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
-              >
-                {isBn ? 'পাঠদানের বিষয়সমূহ (কমা দিয়ে আলাদা করুন)' : 'Subjects (Comma separated)'}
-              </label>
-              <Input
-                id="add-teacher-subjects"
-                value={formData.subjects}
-                onChange={(e) => handleInputChange('subjects', e.target.value)}
-                placeholder={isBn ? 'যেমন: জীববিজ্ঞান, উচ্চতর গণিত' : 'e.g. Biology, Higher Math'}
-              />
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                {isBn
-                  ? 'নতুন বিষয়ের নাম লিখলে তা প্রতিষ্ঠানের বিষয় তালিকায় যুক্ত হবে।'
-                  : 'New subject names are added to the institution subject catalogue.'}
-              </p>
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    {isBn ? 'পাঠদানের বিষয়সমূহ নির্ধারণ (ঐচ্ছিক)' : 'Assign Subjects (Optional)'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isBn
+                      ? 'বিদ্যমান বিষয় বেছে নিন, নতুন বিষয় তৈরি করুন, অথবা বিষয় ছাড়াই এগিয়ে যান।'
+                      : 'Pick existing school subjects, create a new subject first, or continue without assigning any.'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setShowQuickSubject((prev) => !prev);
+                    setSubjectCreateError(null);
+                  }}
+                  className="h-8 gap-1 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isBn ? 'নতুন বিষয়' : 'New Subject'}</span>
+                </Button>
+              </div>
+
+              {availableSubjects.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {availableSubjects.map((subject) => {
+                    const selected = selectedSubjectIds.includes(subject.id);
+                    return (
+                      <button
+                        key={subject.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleSubjectId(subject.id)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                          selected
+                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
+                        )}
+                      >
+                        {selected && <Check className="h-3 w-3" aria-hidden="true" />}
+                        <span>
+                          {subject.name}
+                          {subject.code ? ` (${subject.code})` : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-slate-200 bg-white/80 px-3 py-2 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400">
+                  {isBn
+                    ? 'স্কুলে এখনো কোনো বিষয় তৈরি হয়নি। উপরের "+ নতুন বিষয়" বাটনে ক্লিক করে বিষয় তৈরি করুন অথবা সরাসরি শিক্ষক যোগ করুন।'
+                    : 'No school subjects created yet. Click "+ New Subject" above to create one first, or continue without assigning subjects.'}
+                </p>
+              )}
+
+              {(showQuickSubject || availableSubjects.length === 0) && (
+                <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
+                  {subjectCreateError && (
+                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {subjectCreateError}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                    <div className="sm:col-span-6">
+                      <Input
+                        id="quick-subject-name"
+                        sizeVariant="sm"
+                        value={newSubjectName}
+                        onChange={(e) => setNewSubjectName(e.target.value)}
+                        placeholder={isBn ? 'বিষয়ের নাম (যেমন: গণিত)' : 'Subject name (e.g. Math)'}
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <Input
+                        id="quick-subject-code"
+                        sizeVariant="sm"
+                        value={newSubjectCode}
+                        onChange={(e) => setNewSubjectCode(e.target.value)}
+                        placeholder={isBn ? 'কোড (ঐচ্ছিক)' : 'Code'}
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-9 w-full"
+                        disabled={isCreatingSubject}
+                        onClick={() => void handleQuickCreateSubject()}
+                      >
+                        {isCreatingSubject
+                          ? isBn
+                            ? 'যুক্ত হচ্ছে…'
+                            : 'Adding…'
+                          : isBn
+                            ? 'বিষয় যোগ করুন'
+                            : 'Add Subject'}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {isConfirmingPhone && (
-              <div
-                role="alert"
-                className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-              >
-                <p className="font-semibold">
-                  {isBn
-                    ? `আপনি কি নিশ্চিত "${formData.phone.trim()}" মোবাইল নম্বরটি সঠিক?`
-                    : `Are you sure mobile number "${formData.phone.trim()}" is correct?`}
-                </p>
-                <p className="mt-1">
-                  {isBn
-                    ? 'নতুন অ্যাকাউন্টের জন্য নম্বরটি অনন্য (unique) হতে হবে। নিশ্চিত থাকলে নিচের বাটনে ক্লিক করুন।'
-                    : 'Each teacher account requires a unique mobile number. Click confirm below to create the account.'}
-                </p>
-              </div>
-            )}
+            <div
+              className={cn(
+                'rounded-xl border px-3.5 py-2.5 transition-colors',
+                isConfirmingPhone
+                  ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-600 dark:bg-emerald-950/30'
+                  : 'border-slate-200 bg-slate-50/70 hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900/60',
+              )}
+            >
+              <Checkbox
+                id="add-teacher-phone-confirm"
+                checked={isConfirmingPhone}
+                disabled={isSubmitting}
+                onChange={(e) => {
+                  setIsConfirmingPhone(e.target.checked);
+                  if (submitError) setSubmitError(null);
+                }}
+                label={
+                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {isBn
+                      ? 'হ্যাঁ, আমি নিশ্চিত এই মোবাইল নম্বরটি সঠিক'
+                      : 'Are you sure this mobile number is correct?'}
+                  </span>
+                }
+                description={
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isBn
+                      ? 'শিক্ষক এই নম্বর ব্যবহার করে লগইন করবেন।'
+                      : 'This mobile number will be attached to the teacher account.'}
+                  </span>
+                }
+              />
+            </div>
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              {isConfirmingPhone ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsConfirmingPhone(false)}
-                  disabled={isSubmitting}
-                >
-                  {isBn ? 'নম্বর পরিবর্তন করুন' : 'Edit Number'}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsAddModalOpen(false)}
-                  disabled={isSubmitting}
-                >
-                  {isBn ? 'বাতিল' : 'Cancel'}
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsAddModalOpen(false)}
+                disabled={isSubmitting}
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
               <Button type="submit" variant="primary" disabled={isSubmitting}>
                 {isSubmitting
                   ? isBn
                     ? 'সংরক্ষণ হচ্ছে...'
                     : 'Saving...'
-                  : isConfirmingPhone
-                    ? isBn
-                      ? 'হ্যাঁ, অ্যাকাউন্ট তৈরি করুন'
-                      : 'Yes, Confirm & Create'
-                    : isBn
-                      ? 'তালিকাভুক্ত করুন'
-                      : 'Confirm & Add Faculty'}
+                  : isBn
+                    ? 'তালিকাভুক্ত করুন'
+                    : 'Confirm & Add Faculty'}
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isImportOpen} onOpenChange={setIsImportOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{isBn ? 'শিক্ষক CSV আমদানি' : 'Teacher CSV Import'}</DialogTitle>
-            <DialogDescription>
-              {isBn
-                ? 'কলাম: name_bn, name_en, phone_number, role, employee_code, designation'
-                : 'Columns: name_bn, name_en, phone_number, role, employee_code, designation'}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <Input
-              type="file"
-              accept=".csv,text/csv"
-              aria-label={isBn ? 'CSV ফাইল' : 'CSV file'}
-              onChange={(event) => {
-                setImportFile(event.target.files?.[0] ?? null);
-                setImportPreview(null);
-              }}
-            />
-            {importPreview && (
-              <div className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
-                <p className="font-semibold">
-                  {isBn
-                    ? `মোট ${importPreview.total} • বৈধ ${importPreview.valid} • ত্রুটি ${importPreview.invalid}`
-                    : `Total ${importPreview.total} • Valid ${importPreview.valid} • Invalid ${importPreview.invalid}`}
-                </p>
-                {importPreview.errors.length > 0 && (
-                  <ul className="mt-2 space-y-1 text-rose-700">
-                    {importPreview.errors.slice(0, 10).map((error) => (
-                      <li key={`${error.row}-${error.phone_number}`}>
-                        Row {error.row} ({error.phone_number || '—'}): {error.errors.join('; ')}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setIsImportOpen(false)}>
-                {isBn ? 'বাতিল' : 'Cancel'}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!importFile || isImporting}
-                onClick={async () => {
-                  if (!importFile) return;
-                  setIsImporting(true);
-                  try {
-                    setImportPreview(await teacherImportService.preview(importFile));
-                  } finally {
-                    setIsImporting(false);
-                  }
-                }}
-              >
-                {isBn ? 'যাচাই করুন' : 'Validate'}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!importFile || isImporting || (importPreview?.invalid ?? 1) > 0}
-                onClick={async () => {
-                  if (!importFile) return;
-                  setIsImporting(true);
-                  try {
-                    const result = await teacherImportService.commit(importFile);
-                    setIsImportOpen(false);
-                    setImportPreview(null);
-                    setImportFile(null);
-                    setAddSuccessMessage(
-                      isBn
-                        ? `${result.created} জন শিক্ষক সফলভাবে আমদানি হয়েছে।`
-                        : `${result.created} teachers imported successfully.`,
-                    );
-                    await fetchTeachers();
-                  } finally {
-                    setIsImporting(false);
-                  }
-                }}
-              >
-                {isBn ? 'আমদানি সম্পন্ন করুন' : 'Commit import'}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CsvImportDialog
+        open={isImportOpen}
+        onOpenChange={setIsImportOpen}
+        title={isBn ? 'শিক্ষক CSV আমদানি' : 'Teacher CSV Import'}
+        subtitle={
+          isBn
+            ? 'একসাথে একাধিক শিক্ষক বা স্টাফ তালিকাভুক্ত করতে CSV ফাইল আপলোড করুন।'
+            : 'Upload a CSV file to validate and bulk-import teachers and staff.'
+        }
+        isBn={isBn}
+        columns={[
+          { name: 'name_bn', required: true },
+          { name: 'name_en', required: true },
+          { name: 'phone_number', required: true },
+          { name: 'role' },
+          { name: 'employee_code' },
+          { name: 'designation' },
+        ]}
+        sampleFileName="teachers-sample.csv"
+        sampleCsvContent={
+          'name_bn,name_en,phone_number,role,employee_code,designation\nড. কামাল হোসেন,Dr. Kamal Hossain,01711000201,TEACHER,TCH-101,Senior Teacher'
+        }
+        onValidate={async (file) => {
+          const res = await teacherImportService.preview(file);
+          return {
+            total: res.total,
+            valid: res.valid,
+            invalid: res.invalid,
+            errors: res.errors.map((err) => ({
+              row: err.row,
+              label: err.phone_number,
+              errors: err.errors,
+            })),
+          };
+        }}
+        onCommit={(file) => teacherImportService.commit(file)}
+        onSuccess={async (created) => {
+          setAddSuccessMessage(
+            isBn
+              ? `${created} জন শিক্ষক সফলভাবে আমদানি হয়েছে।`
+              : `${created} teachers imported successfully.`,
+          );
+          await fetchTeachers();
+          setTimeout(() => setAddSuccessMessage(null), 5000);
+        }}
+      />
     </div>
   );
 }

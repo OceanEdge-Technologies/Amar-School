@@ -38,6 +38,7 @@ import type { InstitutionType } from '@/types/institutions';
 import type { OnboardingPaymentInfo, PublicPlanRecord, RegisterResponse } from '@/lib/api/types';
 import type { Role } from '@/types/roles';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { InlineError } from '@/components/feedback/inline-error';
 import { DemoPaymentPanel } from './demo-payment-panel';
@@ -454,7 +455,11 @@ export function OnboardingRegistrationFlow() {
     }
 
     if (!isPhoneConfirmed) {
-      setIsPhoneConfirmed(true);
+      setErrorMessage(
+        isBn
+          ? 'দয়া করে নিচের টিক বক্সে ক্লিক করে নিশ্চিত করুন এটি আপনার সঠিক মোবাইল নম্বর।'
+          : 'Please tick the confirmation box below to confirm this is your number.',
+      );
       return;
     }
 
@@ -1154,66 +1159,58 @@ export function OnboardingRegistrationFlow() {
             required
           />
 
-          {isPhoneConfirmed && (
-            <div
-              role="alert"
-              className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-            >
-              <p className="font-semibold">
-                {isBn
-                  ? `আপনি কি নিশ্চিত আপনার মোবাইল নম্বর (${phone.trim()}) সঠিক?`
-                  : `Are you sure your mobile number (${phone.trim()}) is correct?`}
-              </p>
-              <p className="mt-1">
-                {isBn
-                  ? 'এই অনন্য নম্বরে OTP যাচাইকরণ কোড পাঠানো হবে এবং এটি আপনার স্থায়ী লগইন নম্বর হিসেবে ব্যবহৃত হবে।'
-                  : 'We will send a verification OTP to this unique number, which will be your permanent login ID.'}
-              </p>
-            </div>
-          )}
+          <div
+            className={cn(
+              'rounded-xl border px-3.5 py-2.5 transition-colors',
+              isPhoneConfirmed
+                ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-600 dark:bg-emerald-950/30'
+                : 'border-slate-200 bg-slate-50/70 hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900/60',
+            )}
+          >
+            <Checkbox
+              id="reg-phone-confirm"
+              checked={isPhoneConfirmed}
+              disabled={isSubmitting}
+              onChange={(e) => {
+                setIsPhoneConfirmed(e.target.checked);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              label={
+                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {isBn ? 'হ্যাঁ, আমি নিশ্চিত এটি আমার মোবাইল নম্বর' : "Are you sure it's your number?"}
+                </span>
+              }
+              description={
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {isBn
+                    ? 'এই নম্বরে একটি OTP যাচাইকরণ কোড পাঠানো হবে।'
+                    : 'We will send an OTP verification code to this number.'}
+                </span>
+              }
+            />
+          </div>
 
           <div className="flex items-center gap-2 pt-1">
-            {isPhoneConfirmed ? (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={() => setIsPhoneConfirmed(false)}
-                className="gap-1.5"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>{isBn ? 'নম্বর পরিবর্তন' : 'Edit Number'}</span>
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setIsPhoneConfirmed(false);
-                  setStep(isLeaderRole(role) ? 'school_setup' : 'join_code');
-                }}
-                className="gap-1.5"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>{isBn ? 'পেছনে' : 'Back'}</span>
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={() => {
+                setIsPhoneConfirmed(false);
+                setStep(isLeaderRole(role) ? 'school_setup' : 'join_code');
+              }}
+              className="gap-1.5"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{isBn ? 'পেছনে' : 'Back'}</span>
+            </Button>
             <Button
               type="submit"
               variant="primary"
               className="flex-1 gap-1.5"
               isLoading={isSubmitting}
             >
-              <span>
-                {isPhoneConfirmed
-                  ? isBn
-                    ? 'হ্যাঁ, OTP পাঠান'
-                    : 'Yes, Send OTP'
-                  : isBn
-                    ? 'যাচাই ও OTP পাঠান'
-                    : 'Confirm & Send OTP'}
-              </span>
+              <span>{isBn ? 'OTP পাঠান' : 'Send OTP'}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>

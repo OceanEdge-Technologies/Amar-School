@@ -588,15 +588,16 @@ describe('Authentication & Onboarding Screens (OCE-99)', () => {
         },
       );
 
-      // First click prompts phone confirmation
-      fireEvent.click(screen.getByRole('button', { name: /Confirm & Send OTP/i }));
+      // Submitting before ticking shows confirmation reminder
+      fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
       expect(
-        await screen.findByText(/Are you sure your mobile number \(01711000099\) is correct\?/i),
+        await screen.findByText(/Please tick the confirmation box below/i),
       ).toBeInTheDocument();
       expect(requestOtpSpy).not.toHaveBeenCalled();
 
-      // Confirm sending OTP
-      fireEvent.click(screen.getByRole('button', { name: /Yes, Send OTP/i }));
+      // Tick confirmation checkbox and submit OTP request
+      fireEvent.click(screen.getByRole('checkbox', { name: /Are you sure it's your number\?/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
 
       await waitFor(() => {
         expect(requestOtpSpy).toHaveBeenCalledWith({

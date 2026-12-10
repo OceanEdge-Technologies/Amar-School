@@ -7,6 +7,8 @@ import { useSession } from '@/lib/session/session-context';
 import { academicService } from '@/lib/api/academic-service';
 import { getApiErrorMessage } from '@/lib/api/errors';
 import { studentImportService, studentService } from '@/lib/api/student-service';
+import { cn } from '@/lib/utils';
+import { CsvImportDialog } from './csv-import-dialog';
 import {
   AcademicClassRecord,
   AcademicYearRecord,
@@ -15,6 +17,7 @@ import {
 } from '@/lib/api/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
@@ -105,11 +108,6 @@ export function StudentsWorkflow() {
   const [isBulkPromoteModalOpen, setIsBulkPromoteModalOpen] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importPreview, setImportPreview] = useState<
-    import('@/lib/api/types').StudentImportPreview | null
-  >(null);
-  const [isImporting, setIsImporting] = useState(false);
 
   // Add Form state (Fixture-driven demographic CRUD per OCE-38 boundary)
   const [formData, setFormData] = useState({
@@ -262,9 +260,6 @@ export function StudentsWorkflow() {
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    if (field === 'phoneNumber' || field === 'guardianPhone') {
-      setIsConfirmingPhone(false);
-    }
     if (submitError) {
       setSubmitError(null);
     }
@@ -338,13 +333,15 @@ export function StudentsWorkflow() {
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
-      setIsConfirmingPhone(false);
       return;
     }
 
     if (!isConfirmingPhone) {
-      setSubmitError(null);
-      setIsConfirmingPhone(true);
+      setSubmitError(
+        isBn
+          ? 'অনুগ্রহ করে টিক বক্সে ক্লিক করে নিশ্চিত করুন মোবাইল নম্বরটি সঠিক।'
+          : 'Please tick the confirmation box to confirm the mobile number is correct.',
+      );
       return;
     }
 
@@ -707,11 +704,7 @@ export function StudentsWorkflow() {
                   <Button
                     variant="outline"
                     className="h-10 gap-1.5"
-                    onClick={() => {
-                      setImportPreview(null);
-                      setImportFile(null);
-                      setIsImportOpen(true);
-                    }}
+                    onClick={() => setIsImportOpen(true)}
                   >
                     <Upload className="h-4 w-4 text-sky-600" />
                     <span>{isBn ? 'CSV আমদানি' : 'Import CSV'}</span>
@@ -1190,56 +1183,56 @@ export function StudentsWorkflow() {
               />
             </div>
 
-            {isConfirmingPhone && (
-              <div
-                role="alert"
-                className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-              >
-                <p className="font-semibold">
-                  {isBn
-                    ? `আপনি কি নিশ্চিত মোবাইল নম্বর (${formData.phoneNumber.trim() || formData.guardianPhone.trim()}) সঠিক?`
-                    : `Are you sure the mobile number (${formData.phoneNumber.trim() || formData.guardianPhone.trim()}) is correct?`}
-                </p>
-                <p className="mt-1">
-                  {isBn
-                    ? 'শিক্ষার্থীর অ্যাকাউন্ট নম্বর দিলে তা অবশ্যই সিস্টেমে অনন্য হতে হবে। নিশ্চিত হলে নিচের বাটনে ক্লিক করুন।'
-                    : 'If a student login number is provided, it must be unique across accounts. Click confirm below to finish.'}
-                </p>
-              </div>
-            )}
+            <div
+              className={cn(
+                'rounded-xl border px-3.5 py-2.5 transition-colors',
+                isConfirmingPhone
+                  ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-600 dark:bg-emerald-950/30'
+                  : 'border-slate-200 bg-slate-50/70 hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900/60',
+              )}
+            >
+              <Checkbox
+                id="add-student-phone-confirm"
+                checked={isConfirmingPhone}
+                disabled={isSubmitting}
+                onChange={(e) => {
+                  setIsConfirmingPhone(e.target.checked);
+                  if (submitError) setSubmitError(null);
+                }}
+                label={
+                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {isBn
+                      ? 'হ্যাঁ, আমি নিশ্চিত প্রদত্ত মোবাইল নম্বর সঠিক'
+                      : 'Are you sure the mobile number is correct?'}
+                  </span>
+                }
+                description={
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isBn
+                      ? 'ভর্তি ও শিক্ষার্থী অ্যাকাউন্টের জন্য নম্বরটি ব্যবহৃত হবে।'
+                      : 'This mobile number will be saved for communication and student access.'}
+                  </span>
+                }
+              />
+            </div>
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-              {isConfirmingPhone ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsConfirmingPhone(false)}
-                  disabled={isSubmitting}
-                >
-                  {isBn ? 'নম্বর পরিবর্তন করুন' : 'Edit Number'}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsAddModalOpen(false)}
-                  disabled={isSubmitting}
-                >
-                  {isBn ? 'বাতিল' : 'Cancel'}
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsAddModalOpen(false)}
+                disabled={isSubmitting}
+              >
+                {isBn ? 'বাতিল' : 'Cancel'}
+              </Button>
               <Button type="submit" variant="primary" disabled={isSubmitting}>
                 {isSubmitting
                   ? isBn
                     ? 'সংরক্ষণ হচ্ছে...'
                     : 'Saving...'
-                  : isConfirmingPhone
-                    ? isBn
-                      ? 'হ্যাঁ, ভর্তি সম্পন্ন করুন'
-                      : 'Yes, Confirm Enrollment'
-                    : isBn
-                      ? 'ভর্তি সম্পন্ন করুন'
-                      : 'Confirm Enrollment'}
+                  : isBn
+                    ? 'ভর্তি সম্পন্ন করুন'
+                    : 'Confirm Enrollment'}
               </Button>
             </div>
           </form>
@@ -1457,93 +1450,57 @@ export function StudentsWorkflow() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isImportOpen} onOpenChange={setIsImportOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{isBn ? 'শিক্ষার্থী CSV আমদানি' : 'Student CSV Import'}</DialogTitle>
-            <DialogDescription>
-              {isBn
-                ? 'কলাম: student_id, name_bn, name_en, class_code, admission_number, phone_number, contact_phone, roll_number, guardian_name, guardian_phone, address'
-                : 'Columns: student_id, name_bn, name_en, class_code, admission_number, phone_number, contact_phone, roll_number, guardian_name, guardian_phone, address'}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <Input
-              type="file"
-              accept=".csv,text/csv"
-              aria-label={isBn ? 'CSV ফাইল' : 'CSV file'}
-              onChange={(event) => {
-                setImportFile(event.target.files?.[0] ?? null);
-                setImportPreview(null);
-              }}
-            />
-            {importPreview && (
-              <div className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
-                <p className="font-semibold">
-                  {isBn
-                    ? `মোট ${importPreview.total} • বৈধ ${importPreview.valid} • ত্রুটি ${importPreview.invalid}`
-                    : `Total ${importPreview.total} • Valid ${importPreview.valid} • Invalid ${importPreview.invalid}`}
-                </p>
-                {importPreview.errors.length > 0 && (
-                  <ul className="mt-2 space-y-1 text-rose-700">
-                    {importPreview.errors.slice(0, 10).map((error) => (
-                      <li key={`${error.row}-${error.student_id}`}>
-                        Row {error.row} ({error.student_id || '—'}): {error.errors.join('; ')}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setIsImportOpen(false)}>
-                {isBn ? 'বাতিল' : 'Cancel'}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!importFile || isImporting}
-                onClick={async () => {
-                  if (!importFile) return;
-                  setIsImporting(true);
-                  try {
-                    setImportPreview(await studentImportService.preview(importFile));
-                  } catch {
-                    setActionSuccessMessage(null);
-                  } finally {
-                    setIsImporting(false);
-                  }
-                }}
-              >
-                {isBn ? 'যাচাই করুন' : 'Validate'}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!importFile || isImporting || (importPreview?.invalid ?? 1) > 0}
-                onClick={async () => {
-                  if (!importFile) return;
-                  setIsImporting(true);
-                  try {
-                    const result = await studentImportService.commit(importFile);
-                    setIsImportOpen(false);
-                    setImportPreview(null);
-                    setImportFile(null);
-                    setActionSuccessMessage(
-                      isBn
-                        ? `${result.created} জন শিক্ষার্থী সফলভাবে আমদানি হয়েছে।`
-                        : `${result.created} students imported successfully.`,
-                    );
-                    await fetchLiveEnrollments();
-                  } finally {
-                    setIsImporting(false);
-                  }
-                }}
-              >
-                {isBn ? 'আমদানি সম্পন্ন করুন' : 'Commit import'}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CsvImportDialog
+        open={isImportOpen}
+        onOpenChange={setIsImportOpen}
+        title={isBn ? 'শিক্ষার্থী CSV আমদানি' : 'Student CSV Import'}
+        subtitle={
+          isBn
+            ? 'একসাথে একাধিক শিক্ষার্থী ভর্তি করতে CSV ফাইল আপলোড ও যাচাই করুন।'
+            : 'Upload a CSV file to validate and bulk-enroll students.'
+        }
+        isBn={isBn}
+        columns={[
+          { name: 'student_id', required: true },
+          { name: 'name_bn', required: true },
+          { name: 'name_en', required: true },
+          { name: 'class_code', required: true },
+          { name: 'roll_number' },
+          { name: 'guardian_name' },
+          { name: 'guardian_phone' },
+          { name: 'phone_number' },
+          { name: 'admission_number' },
+          { name: 'contact_phone' },
+          { name: 'address' },
+        ]}
+        sampleFileName="students-sample.csv"
+        sampleCsvContent={
+          'student_id,name_bn,name_en,class_code,admission_number,phone_number,contact_phone,roll_number,guardian_name,guardian_phone,address\nST-2026-101,তানভীর হাসান,Tanvir Hasan,class-10,ADM-101,01833000101,,1,রফিকুল ইসলাম,01733000101,মিরপুর-১০ ঢাকা'
+        }
+        onValidate={async (file) => {
+          const res = await studentImportService.preview(file);
+          return {
+            total: res.total,
+            valid: res.valid,
+            invalid: res.invalid,
+            errors: res.errors.map((err) => ({
+              row: err.row,
+              label: err.student_id,
+              errors: err.errors,
+            })),
+          };
+        }}
+        onCommit={(file) => studentImportService.commit(file)}
+        onSuccess={async (created) => {
+          setActionSuccessMessage(
+            isBn
+              ? `${created} জন শিক্ষার্থী সফলভাবে আমদানি হয়েছে।`
+              : `${created} students imported successfully.`,
+          );
+          await fetchLiveEnrollments();
+          setTimeout(() => setActionSuccessMessage(null), 5000);
+        }}
+      />
     </div>
   );
 }
