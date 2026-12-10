@@ -591,7 +591,7 @@ class RegisterWithOTPView(APIView):
                 challenge_id=str(vd.get("challenge_id")) if vd.get("challenge_id") else None,
                 institution_id=vd.get("institution_id"),
                 role=vd.get("role"),
-                actor=getattr(request, "user", None),
+                actor=None,
                 mode=vd.get("mode", ""),
                 institution_name=vd.get("institution_name", ""),
                 institution_type=vd.get("institution_type", "SCHOOL"),

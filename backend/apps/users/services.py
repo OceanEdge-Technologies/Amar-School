@@ -1170,7 +1170,7 @@ def register_user_with_otp(
             role=role,
             status=MembershipStatus.ACTIVE,
             is_primary=True,
-            actor=actor,
+            actor=None,
         )
 
         resolved_name_bn = name_bn.strip() or display_name or user.phone_number

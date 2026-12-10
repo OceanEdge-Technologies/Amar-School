@@ -390,7 +390,15 @@ export function getApiErrorMessage(
     if (fieldMessages.length > 0) {
       return fieldMessages.join(' ');
     }
-    if (error.message && !error.message.startsWith('Request failed with status')) {
+    const isTransportFailure =
+      error.code === API_ERROR_CODES.NETWORK_ERROR ||
+      error.code === API_ERROR_CODES.TIMEOUT ||
+      error.code === API_ERROR_CODES.ABORTED;
+    if (
+      !isTransportFailure &&
+      error.message &&
+      !error.message.startsWith('Request failed with status')
+    ) {
       return error.message;
     }
     return error.getUserMessage(locale) || error.message;

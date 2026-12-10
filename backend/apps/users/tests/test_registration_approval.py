@@ -1170,3 +1170,34 @@ class RegistrationApprovalGateTests(TestCase):
                 status="ACTIVE",
             ).exists()
         )
+
+        # Self-registration via OTP works even if caller's browser still sends an existing user's JWT/cookie
+        student_jwt_token = student_res.json()["user"]
+        self.assertIsNotNone(student_jwt_token)
+        student_login_res = self.client.post(
+            "/api/v1/auth/login/",
+            {"phone_number": "01740000164", "pin": "741852"},
+            content_type="application/json",
+        )
+        self.assertEqual(student_login_res.status_code, 200)
+        stale_student_bearer = student_login_res.json()["access_token"]
+
+        second_teacher_token = self._verified_token("01740000165")
+        teacher_with_stale_cookie = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "phone_number": "01740000165",
+                "pin": "246810",
+                "verification_token": second_teacher_token,
+                "name": "Second Teacher",
+                "name_bn": "দ্বিতীয় শিক্ষক",
+                "name_en": "Second Teacher",
+                "mode": "join",
+                "institution_code": inst_payload["code"],
+                "role": "TEACHER",
+            },
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {stale_student_bearer}",
+        )
+        self.assertEqual(teacher_with_stale_cookie.status_code, 201)
+        self.assertEqual(teacher_with_stale_cookie.json()["membership"]["role"], "TEACHER")
