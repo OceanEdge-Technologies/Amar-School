@@ -321,6 +321,7 @@ export interface UserRecord {
   status: 'ACTIVE' | 'PENDING' | 'PENDING_APPROVAL' | 'INACTIVE' | 'SUSPENDED';
   status_display?: string;
   is_staff?: boolean;
+  is_superuser?: boolean;
   is_active?: boolean;
   user_type?: string;
   created_at: string;

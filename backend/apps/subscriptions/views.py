@@ -8,9 +8,12 @@ Derived from:
 from __future__ import annotations
 
 import secrets
+from datetime import timedelta
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Max, OuterRef, Prefetch, Q, Subquery, Sum
+from django.db.models.functions import Coalesce, TruncMonth
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound
@@ -32,11 +35,15 @@ from .permissions import IsPlatformOwner
 from .serializers import (
     AssignPlanSerializer,
     EntitlementSnapshotSerializer,
+    InstitutionControlSerializer,
     InstitutionPlanAssignmentSerializer,
     InstitutionPlanSummarySerializer,
+    ManualPaymentSerializer,
+    PaymentTransactionSerializer,
     PlanEntitlementsSerializer,
     PlanSerializer,
     PlanWriteSerializer,
+    RenewSubscriptionSerializer,
 )
 from .services import UNSET, SubscriptionService
 
@@ -210,27 +217,118 @@ class PlanEntitlementsView(PlatformOwnerView):
 
 
 class InstitutionListView(PlatformOwnerView):
-    """Search institutions and show their current plan assignment."""
+    """Search institutions and show their current plan assignment, expiry & income."""
 
     def get(self, request, *args, **kwargs):
+        from apps.students.models import StudentProfile
+
+        from .constants import COUNTED_STUDENT_STATUSES
+        from .models import PaymentTransaction
+
         active_assignments = InstitutionPlanAssignment.objects.filter(
             status=AssignmentStatus.ACTIVE
         ).select_related("plan")
-        queryset = Institution.objects.prefetch_related(
-            Prefetch(
-                "plan_assignments",
-                queryset=active_assignments,
-                to_attr="active_plan_assignment",
+
+        student_subq = (
+            StudentProfile.all_objects.filter(
+                institution_id=OuterRef("pk"),
+                is_archived=False,
+                status__in=COUNTED_STUDENT_STATUSES,
             )
+            .values("institution_id")
+            .annotate(cnt=Count("id"))
+            .values("cnt")[:1]
+        )
+        teacher_subq = (
+            InstitutionMembership.all_objects.filter(
+                institution_id=OuterRef("pk"),
+                status=MembershipStatus.ACTIVE,
+                role__in=[UserRole.TEACHER, UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR],
+            )
+            .values("institution_id")
+            .annotate(cnt=Count("id"))
+            .values("cnt")[:1]
+        )
+        paid_total_subq = (
+            PaymentTransaction.objects.filter(
+                institution_id=OuterRef("pk"),
+                status=PaymentStatus.PAID,
+            )
+            .values("institution_id")
+            .annotate(total=Sum("amount"))
+            .values("total")[:1]
+        )
+        last_paid_subq = (
+            PaymentTransaction.objects.filter(
+                institution_id=OuterRef("pk"),
+                status=PaymentStatus.PAID,
+            )
+            .values("institution_id")
+            .annotate(latest=Max("paid_at"))
+            .values("latest")[:1]
+        )
+
+        queryset = (
+            Institution.objects.prefetch_related(
+                Prefetch(
+                    "plan_assignments",
+                    queryset=active_assignments,
+                    to_attr="active_plan_assignment",
+                )
+            )
+            .annotate(
+                annotated_student_count=Coalesce(Subquery(student_subq), 0),
+                annotated_teacher_count=Coalesce(Subquery(teacher_subq), 0),
+                annotated_total_paid=Coalesce(Subquery(paid_total_subq), Decimal("0.00")),
+                annotated_last_paid_at=Subquery(last_paid_subq),
+            )
+            .order_by("name")
         )
 
         search = request.query_params.get("search", "").strip()
         if search:
-            queryset = queryset.filter(Q(name__icontains=search) | Q(code__icontains=search))
+            queryset = queryset.filter(
+                Q(name__icontains=search)
+                | Q(code__icontains=search)
+                | Q(contact_phone__icontains=search)
+            )
 
         institution_type = request.query_params.get("institution_type")
         if institution_type:
             queryset = queryset.filter(institution_type=institution_type.upper())
+
+        status_filter = request.query_params.get("status")
+        if status_filter:
+            queryset = queryset.filter(status=status_filter.upper())
+
+        expiry_filter = (request.query_params.get("expiry") or "").strip().lower()
+        now = timezone.now()
+        if expiry_filter == "expired":
+            queryset = queryset.filter(
+                plan_assignments__status=AssignmentStatus.ACTIVE,
+                plan_assignments__effective_to__isnull=False,
+                plan_assignments__effective_to__lte=now,
+            ).distinct()
+        elif expiry_filter == "expiring_soon":
+            queryset = queryset.filter(
+                plan_assignments__status=AssignmentStatus.ACTIVE,
+                plan_assignments__effective_to__isnull=False,
+                plan_assignments__effective_to__gt=now,
+                plan_assignments__effective_to__lte=now + timedelta(days=7),
+            ).distinct()
+        elif expiry_filter == "active":
+            queryset = (
+                queryset.filter(
+                    plan_assignments__status=AssignmentStatus.ACTIVE,
+                )
+                .filter(
+                    Q(plan_assignments__effective_to__isnull=True)
+                    | Q(plan_assignments__effective_to__gt=now)
+                )
+                .distinct()
+            )
+        elif expiry_filter == "no_plan":
+            queryset = queryset.exclude(plan_assignments__status=AssignmentStatus.ACTIVE)
 
         total = queryset.count()
         limit, offset = _parse_pagination(request)
@@ -239,6 +337,532 @@ class InstitutionListView(PlatformOwnerView):
             {"count": total, "results": InstitutionPlanSummarySerializer(page, many=True).data},
             status=status.HTTP_200_OK,
         )
+
+
+class PlatformOverviewView(PlatformOwnerView):
+    """Owner SaaS dashboard metrics: income, expiry radar, institution & user stats."""
+
+    def get(self, request, *args, **kwargs):
+        from apps.students.models import StudentProfile
+        from apps.users.models import User, UserStatus
+
+        from .constants import COUNTED_STUDENT_STATUSES
+        from .models import PaymentTransaction
+
+        now = timezone.now()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        thirty_days_ago = now - timedelta(days=30)
+        six_months_ago = (month_start - timedelta(days=150)).replace(day=1)
+
+        paid_qs = PaymentTransaction.objects.filter(status=PaymentStatus.PAID)
+        pending_qs = PaymentTransaction.objects.filter(status=PaymentStatus.PENDING)
+
+        total_revenue = paid_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        this_month_revenue = paid_qs.filter(paid_at__gte=month_start).aggregate(
+            total=Sum("amount")
+        )["total"] or Decimal("0.00")
+        last_30_days_revenue = paid_qs.filter(paid_at__gte=thirty_days_ago).aggregate(
+            total=Sum("amount")
+        )["total"] or Decimal("0.00")
+        today_revenue = paid_qs.filter(paid_at__gte=today_start).aggregate(total=Sum("amount"))[
+            "total"
+        ] or Decimal("0.00")
+        pending_amount = pending_qs.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+
+        trend_rows = (
+            paid_qs.filter(paid_at__gte=six_months_ago)
+            .annotate(month=TruncMonth("paid_at"))
+            .values("month")
+            .annotate(total=Sum("amount"), count=Count("id"))
+            .order_by("month")
+        )
+        monthly_trend = [
+            {
+                "month": row["month"].strftime("%Y-%m") if row["month"] else "",
+                "label": row["month"].strftime("%b %Y") if row["month"] else "",
+                "total": f"{row['total']:.2f}",
+                "count": row["count"],
+            }
+            for row in trend_rows
+        ]
+
+        inst_counts = {
+            "total": Institution.objects.count(),
+            "active": Institution.objects.filter(status=InstitutionStatus.ACTIVE).count(),
+            "pending": Institution.objects.filter(status=InstitutionStatus.PENDING).count(),
+            "suspended": Institution.objects.filter(status=InstitutionStatus.SUSPENDED).count(),
+            "expired_subscriptions": InstitutionPlanAssignment.objects.filter(
+                status=AssignmentStatus.ACTIVE,
+                effective_to__isnull=False,
+                effective_to__lte=now,
+            ).count(),
+            "expiring_soon_count": InstitutionPlanAssignment.objects.filter(
+                status=AssignmentStatus.ACTIVE,
+                effective_to__isnull=False,
+                effective_to__gt=now,
+                effective_to__lte=now + timedelta(days=7),
+            ).count(),
+            "no_plan_count": Institution.objects.exclude(
+                plan_assignments__status=AssignmentStatus.ACTIVE
+            ).count(),
+        }
+
+        user_counts = {
+            "total_users": User.objects.count(),
+            "active_users": User.objects.filter(status=UserStatus.ACTIVE, is_active=True).count(),
+            "staff_users": User.objects.filter(Q(is_staff=True) | Q(is_superuser=True)).count(),
+            "total_students": StudentProfile.all_objects.filter(
+                is_archived=False, status__in=COUNTED_STUDENT_STATUSES
+            ).count(),
+            "total_teachers": InstitutionMembership.all_objects.filter(
+                status=MembershipStatus.ACTIVE,
+                role__in=[UserRole.TEACHER, UserRole.HEAD_TEACHER, UserRole.COACHING_DIRECTOR],
+            ).count(),
+        }
+
+        attention_ids = list(
+            InstitutionPlanAssignment.objects.filter(
+                status=AssignmentStatus.ACTIVE,
+                effective_to__isnull=False,
+                effective_to__lte=now + timedelta(days=14),
+            )
+            .order_by("effective_to")
+            .values_list("institution_id", flat=True)[:10]
+        )
+        active_assignments = InstitutionPlanAssignment.objects.filter(
+            status=AssignmentStatus.ACTIVE
+        ).select_related("plan")
+        attention_insts = list(
+            Institution.objects.filter(id__in=attention_ids).prefetch_related(
+                Prefetch(
+                    "plan_assignments",
+                    queryset=active_assignments,
+                    to_attr="active_plan_assignment",
+                )
+            )
+        )
+        attention_order = {inst_id: idx for idx, inst_id in enumerate(attention_ids)}
+        attention_insts.sort(key=lambda inst: attention_order.get(inst.id, 999))
+
+        recent_payments = PaymentTransaction.objects.select_related("institution", "plan").order_by(
+            "-created_at"
+        )[:8]
+
+        return Response(
+            {
+                "income": {
+                    "currency_code": "BDT",
+                    "total_revenue": f"{total_revenue:.2f}",
+                    "this_month_revenue": f"{this_month_revenue:.2f}",
+                    "last_30_days_revenue": f"{last_30_days_revenue:.2f}",
+                    "today_revenue": f"{today_revenue:.2f}",
+                    "pending_amount": f"{pending_amount:.2f}",
+                    "paid_count": paid_qs.count(),
+                    "pending_count": pending_qs.count(),
+                    "monthly_trend": monthly_trend,
+                },
+                "institutions": inst_counts,
+                "users": user_counts,
+                "attention_institutions": InstitutionPlanSummarySerializer(
+                    attention_insts, many=True
+                ).data,
+                "recent_payments": PaymentTransactionSerializer(recent_payments, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class InstitutionRenewView(PlatformOwnerView):
+    """Renew or extend an institution's subscription and optionally record payment."""
+
+    def post(self, request, institution_id, *args, **kwargs):
+        institution = _institution_or_404(institution_id)
+        serializer = RenewSubscriptionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        plan = _plan_or_404(data["plan_id"]) if data.get("plan_id") else None
+
+        try:
+            assignment, txn = SubscriptionService.renew_or_extend(
+                institution=institution,
+                duration_days=data.get("duration_days"),
+                effective_to=data.get("effective_to"),
+                plan=plan,
+                record_payment=data.get("record_payment", True),
+                payment_amount=data.get("payment_amount"),
+                payment_method=data.get("payment_method", "MANUAL"),
+                note=data.get("note", ""),
+                reactivate_institution=data.get("reactivate_institution", True),
+                **_audit_context(request),
+            )
+        except DjangoValidationError as exc:
+            raise DRFValidationError(
+                exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+            ) from exc
+
+        institution.refresh_from_db()
+        return Response(
+            {
+                "assignment": InstitutionPlanAssignmentSerializer(assignment).data,
+                "payment": PaymentTransactionSerializer(txn).data if txn else None,
+                "institution_status": institution.status,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class InstitutionControlView(PlatformOwnerView):
+    """Update institution status, basic contact details, or active expiry date."""
+
+    def patch(self, request, institution_id, *args, **kwargs):
+        from apps.common.audit.services import record_audit_event
+
+        institution = _institution_or_404(institution_id)
+        serializer = InstitutionControlSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        update_fields = []
+        before_status = institution.status
+        for field in ("status", "name", "contact_phone", "contact_email"):
+            if field in data:
+                setattr(institution, field, data[field])
+                update_fields.append(field)
+
+        if update_fields:
+            institution.save(update_fields=[*update_fields, "updated_at"])
+            if "status" in data and data["status"] != before_status:
+                record_audit_event(
+                    action_code="institution.status.updated",
+                    entity_type="institution",
+                    entity_id=str(institution.id),
+                    institution=institution,
+                    before_data={"status": before_status},
+                    after_data={"status": institution.status},
+                    **_audit_context(request),
+                )
+
+        if data.get("clear_expiry") or "effective_to" in data:
+            target_expiry = None if data.get("clear_expiry") else data.get("effective_to")
+            try:
+                SubscriptionService.update_subscription_expiry(
+                    institution=institution,
+                    effective_to=target_expiry,
+                    note=data.get("note", ""),
+                    **_audit_context(request),
+                )
+            except DjangoValidationError as exc:
+                raise DRFValidationError(
+                    exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+                ) from exc
+
+        active_assignments = InstitutionPlanAssignment.objects.filter(
+            status=AssignmentStatus.ACTIVE
+        ).select_related("plan")
+        refreshed = Institution.objects.prefetch_related(
+            Prefetch(
+                "plan_assignments",
+                queryset=active_assignments,
+                to_attr="active_plan_assignment",
+            )
+        ).get(pk=institution.pk)
+        return Response(InstitutionPlanSummarySerializer(refreshed).data, status=status.HTTP_200_OK)
+
+
+class PlatformPaymentsView(PlatformOwnerView):
+    """List all subscription payment transactions or record a manual payment."""
+
+    def get(self, request, *args, **kwargs):
+        from .models import PaymentTransaction
+
+        queryset = PaymentTransaction.objects.select_related("institution", "plan").order_by(
+            "-created_at"
+        )
+        status_filter = request.query_params.get("status")
+        if status_filter:
+            queryset = queryset.filter(status=status_filter.upper())
+        institution_id = request.query_params.get("institution_id")
+        if institution_id and institution_id.isdigit():
+            queryset = queryset.filter(institution_id=int(institution_id))
+        search = request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(provider_reference__icontains=search)
+                | Q(institution__name__icontains=search)
+                | Q(institution__code__icontains=search)
+                | Q(plan__name__icontains=search)
+            )
+
+        total = queryset.count()
+        paid_sum = queryset.filter(status=PaymentStatus.PAID).aggregate(total=Sum("amount"))[
+            "total"
+        ] or Decimal("0.00")
+        limit, offset = _parse_pagination(request)
+        page = queryset[offset : offset + limit]
+        return Response(
+            {
+                "count": total,
+                "total_paid_filtered": f"{paid_sum:.2f}",
+                "results": PaymentTransactionSerializer(page, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def post(self, request, *args, **kwargs):
+        serializer = ManualPaymentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        institution = _institution_or_404(data["institution_id"])
+        active_assignment = SubscriptionService.get_active_assignment(institution)
+        if data.get("plan_id"):
+            plan = _plan_or_404(data["plan_id"])
+        elif active_assignment is not None:
+            plan = active_assignment.plan
+        else:
+            raise DRFValidationError({"plan_id": "Select a pricing plan for this payment."})
+
+        amount = data.get("amount") if data.get("amount") is not None else plan.price_amount
+        txn = SubscriptionService.record_manual_payment(
+            institution=institution,
+            plan=plan,
+            amount=amount,
+            provider=data.get("provider", "manual"),
+            mark_paid=data.get("mark_paid", True),
+            note=data.get("note", ""),
+            **_audit_context(request),
+        )
+        if data.get("mark_paid", True) and data.get("extend_days"):
+            SubscriptionService.renew_or_extend(
+                institution=institution,
+                duration_days=data["extend_days"],
+                plan=plan,
+                record_payment=False,
+                note=f"Extended via payment {txn.provider_reference}",
+                **_audit_context(request),
+            )
+        return Response(PaymentTransactionSerializer(txn).data, status=status.HTTP_201_CREATED)
+
+
+class PlatformPaymentMarkPaidView(PlatformOwnerView):
+    """Confirm a pending payment transaction and optionally extend subscription."""
+
+    def post(self, request, pk, *args, **kwargs):
+        from .models import PaymentTransaction
+
+        payment = (
+            PaymentTransaction.objects.filter(pk=pk).select_related("institution", "plan").first()
+        )
+        if payment is None:
+            raise NotFound(error_envelope("PAYMENT_NOT_FOUND", "Payment transaction not found."))
+        extend_days_raw = request.data.get("extend_days")
+        extend_days = None
+        if extend_days_raw not in (None, ""):
+            try:
+                extend_days = int(extend_days_raw)
+            except (TypeError, ValueError) as exc:
+                raise DRFValidationError({"extend_days": "Must be a positive integer."}) from exc
+            if extend_days < 1 or extend_days > 3650:
+                raise DRFValidationError({"extend_days": "Must be between 1 and 3650 days."})
+
+        updated = SubscriptionService.mark_payment_paid(
+            payment=payment,
+            extend_days=extend_days,
+            **_audit_context(request),
+        )
+        return Response(PaymentTransactionSerializer(updated).data, status=status.HTTP_200_OK)
+
+
+class PlatformUsersView(PlatformOwnerView):
+    """Search and manage platform user accounts across institutions."""
+
+    def get(self, request, *args, **kwargs):
+        from apps.users.models import User
+
+        queryset = User.objects.prefetch_related("memberships__institution").order_by("-created_at")
+        search = request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(phone_number__icontains=search) | Q(name__icontains=search)
+            )
+        status_filter = request.query_params.get("status")
+        if status_filter:
+            queryset = queryset.filter(status=status_filter.upper())
+        staff_filter = request.query_params.get("is_staff")
+        if staff_filter is not None and staff_filter != "":
+            flag = staff_filter.lower() in ("true", "1")
+            queryset = queryset.filter(Q(is_staff=flag) | Q(is_superuser=flag))
+
+        total = queryset.count()
+        limit, offset = _parse_pagination(request)
+        page = queryset[offset : offset + limit]
+
+        results = [
+            {
+                "id": u.id,
+                "phone_number": u.phone_number,
+                "name": u.name,
+                "status": u.status,
+                "is_active": u.is_active,
+                "is_staff": u.is_staff,
+                "is_superuser": u.is_superuser,
+                "created_at": u.created_at.isoformat(),
+                "last_login": u.last_login.isoformat() if u.last_login else None,
+                "memberships": [
+                    {
+                        "institution_id": m.institution_id,
+                        "institution_name": m.institution.name if m.institution_id else "",
+                        "role": m.role,
+                        "status": m.status,
+                    }
+                    for m in u.memberships.all()
+                ],
+            }
+            for u in page
+        ]
+        return Response({"count": total, "results": results}, status=status.HTTP_200_OK)
+
+
+class PlatformUserDetailView(PlatformOwnerView):
+    """Update status/staff/PIN or safely force-delete a user from the platform."""
+
+    def patch(self, request, user_id, *args, **kwargs):
+        from apps.common.audit.services import record_audit_event
+        from apps.users.models import User, UserStatus
+        from apps.users.validators import validate_pin_strength
+
+        target = User.objects.filter(pk=user_id).first()
+        if target is None:
+            raise NotFound(error_envelope("USER_NOT_FOUND", "User not found."))
+
+        update_fields = []
+        if "is_active" in request.data:
+            new_active = bool(request.data["is_active"])
+            if target.id == request.user.id and not new_active:
+                raise DRFValidationError({"is_active": "You cannot deactivate your own account."})
+            target.is_active = new_active
+            target.status = UserStatus.ACTIVE if new_active else UserStatus.SUSPENDED
+            update_fields.extend(["is_active", "status"])
+
+        if "status" in request.data and "is_active" not in request.data:
+            new_status = str(request.data["status"]).upper()
+            if new_status not in UserStatus.values:
+                raise DRFValidationError({"status": "Invalid user status."})
+            target.status = new_status
+            target.is_active = new_status == UserStatus.ACTIVE
+            update_fields.extend(["status", "is_active"])
+
+        if "is_staff" in request.data:
+            if not getattr(request.user, "is_superuser", False):
+                raise DRFValidationError({"is_staff": "Only superusers may change staff flags."})
+            new_staff = bool(request.data["is_staff"])
+            if target.id == request.user.id and not new_staff:
+                raise DRFValidationError({"is_staff": "You cannot remove your own staff flag."})
+            target.is_staff = new_staff
+            update_fields.append("is_staff")
+
+        new_pin = request.data.get("new_pin")
+        if new_pin:
+            try:
+                validate_pin_strength(str(new_pin))
+            except DjangoValidationError as exc:
+                raise DRFValidationError({"new_pin": exc.messages}) from exc
+            target.set_pin(str(new_pin))
+            update_fields.append("password")
+
+        if update_fields:
+            target.save(update_fields=list(dict.fromkeys([*update_fields, "updated_at"])))
+            record_audit_event(
+                action_code="platform.user.updated",
+                entity_type="user",
+                entity_id=str(target.id),
+                institution=None,
+                after_data={
+                    "status": target.status,
+                    "is_active": target.is_active,
+                    "is_staff": target.is_staff,
+                    "pin_reset": bool(new_pin),
+                },
+                **_audit_context(request),
+            )
+
+        return Response(
+            {
+                "id": target.id,
+                "phone_number": target.phone_number,
+                "name": target.name,
+                "status": target.status,
+                "is_active": target.is_active,
+                "is_staff": target.is_staff,
+                "is_superuser": target.is_superuser,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def delete(self, request, user_id, *args, **kwargs):
+        from apps.common.audit.services import record_audit_event
+        from apps.users.deletion import force_delete_user_records
+        from apps.users.models import User
+
+        target = User.objects.filter(pk=user_id).first()
+        if target is None:
+            raise NotFound(error_envelope("USER_NOT_FOUND", "User not found."))
+        if target.id == request.user.id:
+            raise DRFValidationError(
+                {"detail": "You cannot delete your currently logged-in account."}
+            )
+
+        deleted_phone = target.phone_number
+        deleted_name = target.name
+        force_delete_user_records([target.id])
+        record_audit_event(
+            action_code="platform.user.force_deleted",
+            entity_type="user",
+            entity_id=str(user_id),
+            institution=None,
+            before_data={"phone_number": deleted_phone, "name": deleted_name},
+            **_audit_context(request),
+        )
+        return Response({"deleted": True, "id": user_id}, status=status.HTTP_200_OK)
+
+
+class PlatformAuditLogsView(PlatformOwnerView):
+    """Read recent immutable audit events across the platform."""
+
+    def get(self, request, *args, **kwargs):
+        from apps.common.audit.models import AuditEvent
+
+        queryset = AuditEvent.all_objects.select_related("institution", "actor_user").order_by(
+            "-occurred_at"
+        )
+        search = request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(action_code__icontains=search)
+                | Q(entity_type__icontains=search)
+                | Q(actor_label__icontains=search)
+                | Q(institution__name__icontains=search)
+            )
+        total = queryset.count()
+        limit, offset = _parse_pagination(request)
+        page = queryset[offset : offset + limit]
+        results = [
+            {
+                "id": str(e.id),
+                "action_code": e.action_code,
+                "entity_type": e.entity_type,
+                "entity_id": e.entity_id,
+                "institution_name": e.institution.name if e.institution_id else None,
+                "actor_label": e.actor_label
+                or (e.actor_user.phone_number if e.actor_user_id else "system"),
+                "occurred_at": e.occurred_at.isoformat(),
+                "ip_address": e.ip_address,
+            }
+            for e in page
+        ]
+        return Response({"count": total, "results": results}, status=status.HTTP_200_OK)
 
 
 class InstitutionPlanAssignmentsView(PlatformOwnerView):
@@ -273,6 +897,8 @@ class InstitutionPlanAssignmentsView(PlatformOwnerView):
                 institution=institution,
                 plan=plan,
                 note=serializer.validated_data.get("note", ""),
+                effective_to=serializer.validated_data.get("effective_to"),
+                duration_days=serializer.validated_data.get("duration_days"),
                 **_audit_context(request),
             )
         except DjangoValidationError as exc:
@@ -479,6 +1105,7 @@ class PaymentCallbackView(APIView):
                     institution=txn.institution,
                     plan=txn.plan,
                     actor_user=txn.created_by,
+                    duration_days=SubscriptionService.DEFAULT_SUBSCRIPTION_DAYS,
                     note=f"Verified payment {txn.provider_reference}",
                 )
                 return Response({"status": txn.status}, status=200)
@@ -571,6 +1198,7 @@ class EPSReturnView(APIView):
                     institution=txn.institution,
                     plan=txn.plan,
                     actor_user=txn.created_by,
+                    duration_days=SubscriptionService.DEFAULT_SUBSCRIPTION_DAYS,
                     note=f"Verified EPS payment {txn.provider_reference}",
                 )
                 return HttpResponseRedirect(f"{app_base}/settings?payment=success")
@@ -807,6 +1435,7 @@ class DemoPaymentConfirmView(APIView):
                 institution=locked_institution,
                 plan=txn.plan,
                 actor_user=request.user,
+                duration_days=SubscriptionService.DEFAULT_SUBSCRIPTION_DAYS,
                 note=f"Demo payment ({method}) {txn.provider_reference}",
             )
 

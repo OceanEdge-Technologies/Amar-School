@@ -909,6 +909,93 @@ export const API_ENDPOINTS = {
     linearDependency: 'OCE-57',
     description: 'Timetable assignment detail and management',
   },
+  // ============================================================================
+  // Platform Owner / Super Admin Control Endpoints (VERIFIED_AVAILABLE)
+  // ============================================================================
+  PLATFORM_OVERVIEW: {
+    path: '/platform/overview/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Platform income metrics, expiry radar, institution and user counts',
+  },
+  PLATFORM_PLANS: {
+    path: '/platform/plans/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List or create subscription plans',
+  },
+  PLATFORM_PLAN_DETAIL: {
+    path: '/platform/plans/:id/',
+    method: 'PATCH',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Retrieve or update subscription plan details',
+  },
+  PLATFORM_INSTITUTIONS: {
+    path: '/platform/institutions/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List institutions with active plans, expiry, and revenue metrics',
+  },
+  PLATFORM_INSTITUTION_RENEW: {
+    path: '/platform/institutions/:institutionId/renew/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Renew or extend institution subscription expiry and record payment',
+  },
+  PLATFORM_INSTITUTION_CONTROL: {
+    path: '/platform/institutions/:institutionId/control/',
+    method: 'PATCH',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Update institution status, expiry date, or contact metadata',
+  },
+  PLATFORM_INSTITUTION_ASSIGNMENTS: {
+    path: '/platform/institutions/:institutionId/plan-assignments/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Read assignment history or assign a plan to an institution',
+  },
+  PLATFORM_PAYMENTS: {
+    path: '/platform/payments/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List or manually record subscription payments across all institutions',
+  },
+  PLATFORM_PAYMENT_MARK_PAID: {
+    path: '/platform/payments/:id/mark-paid/',
+    method: 'POST',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Mark a pending payment transaction paid and optionally extend subscription',
+  },
+  PLATFORM_USERS: {
+    path: '/platform/users/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'List and search all platform users',
+  },
+  PLATFORM_USER_DETAIL: {
+    path: '/platform/users/:userId/',
+    method: 'PATCH',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Update user status/staff/PIN or safely force delete a user',
+  },
+  PLATFORM_AUDIT_LOGS: {
+    path: '/platform/audit-logs/',
+    method: 'GET',
+    status: 'VERIFIED_AVAILABLE',
+    module: 'M3_PLATFORM',
+    description: 'Read recent immutable platform audit log events',
+  },
 } as const satisfies Record<string, EndpointDefinition>;
 
 /**

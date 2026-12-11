@@ -8,6 +8,7 @@ Derived from:
 from __future__ import annotations
 
 import secrets
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -18,7 +19,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.audit.services import record_audit_event
-from apps.institutions.models import Institution
+from apps.institutions.models import Institution, InstitutionStatus
 from apps.users.models import User
 
 from .constants import (
@@ -302,6 +303,8 @@ class SubscriptionService:
             .first()
         )
 
+    DEFAULT_SUBSCRIPTION_DAYS = 30
+
     @classmethod
     @transaction.atomic
     def assign_plan(
@@ -311,6 +314,8 @@ class SubscriptionService:
         plan: Plan,
         actor_user: User | None = None,
         note: str = "",
+        effective_to: datetime | None = None,
+        duration_days: int | None = None,
         request_id: str | None = None,
         ip_address: str | None = None,
     ) -> InstitutionPlanAssignment:
@@ -325,6 +330,10 @@ class SubscriptionService:
             )
 
         now = timezone.now()
+        resolved_effective_to = effective_to
+        if resolved_effective_to is None and duration_days is not None:
+            resolved_effective_to = now + timedelta(days=duration_days)
+
         previous = (
             InstitutionPlanAssignment.objects.select_for_update()
             .filter(institution=institution, status=AssignmentStatus.ACTIVE)
@@ -342,6 +351,7 @@ class SubscriptionService:
                 plan=plan,
                 assigned_by_owner=actor_user,
                 effective_from=now,
+                effective_to=resolved_effective_to,
                 status=AssignmentStatus.ACTIVE,
                 assignment_note=note or "",
             )
@@ -372,6 +382,9 @@ class SubscriptionService:
             after_data={
                 "plan": plan.code,
                 "effective_from": assignment.effective_from.isoformat(),
+                "effective_to": assignment.effective_to.isoformat()
+                if assignment.effective_to
+                else None,
                 "note": assignment.assignment_note,
             },
         )
@@ -380,6 +393,311 @@ class SubscriptionService:
 
         invalidate_subscription_cache(institution)
         return assignment
+
+    @classmethod
+    @transaction.atomic
+    def renew_or_extend(
+        cls,
+        *,
+        institution: Institution,
+        duration_days: int | None = None,
+        effective_to: datetime | None = None,
+        plan: Plan | None = None,
+        record_payment: bool = False,
+        payment_amount: Decimal | None = None,
+        payment_method: str = "MANUAL",
+        note: str = "",
+        reactivate_institution: bool = True,
+        actor_user: User | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> tuple[InstitutionPlanAssignment, Any | None]:
+        """Renew or extend an institution's active subscription and optionally record income."""
+        from .models import PaymentTransaction
+
+        locked_institution = Institution.objects.select_for_update().get(pk=institution.pk)
+        now = timezone.now()
+        current = (
+            InstitutionPlanAssignment.objects.select_for_update()
+            .filter(institution=locked_institution, status=AssignmentStatus.ACTIVE)
+            .select_related("plan")
+            .first()
+        )
+
+        if effective_to is None and duration_days is None:
+            duration_days = cls.DEFAULT_SUBSCRIPTION_DAYS
+
+        target_plan = plan or (current.plan if current else None)
+        if target_plan is None:
+            raise ValidationError(
+                {"plan_id": _("Select a pricing plan for this institution first.")}
+            )
+        if not target_plan.is_active:
+            raise PlanConstraintViolation(
+                "Inactive plans cannot be assigned.", {"plan": target_plan.code}
+            )
+        if target_plan.institution_type != locked_institution.institution_type:
+            raise ValidationError(
+                {"plan_id": _("Selected plan institution type does not match this institution.")}
+            )
+
+        if effective_to is not None:
+            target_expiry = effective_to
+        elif (
+            current is not None and current.effective_to is not None and current.effective_to > now
+        ):
+            target_expiry = current.effective_to + timedelta(days=duration_days or 0)
+        else:
+            target_expiry = now + timedelta(days=duration_days or cls.DEFAULT_SUBSCRIPTION_DAYS)
+
+        if current is not None and (plan is None or plan.id == current.plan_id):
+            before_expiry = current.effective_to.isoformat() if current.effective_to else None
+            current.effective_to = target_expiry
+            if note:
+                current.assignment_note = note
+            current.assigned_by_owner = actor_user or current.assigned_by_owner
+            current.save(
+                update_fields=["effective_to", "assignment_note", "assigned_by_owner", "updated_at"]
+            )
+            assignment = current
+            record_audit_event(
+                action_code="subscription.assignment.renewed",
+                entity_type="institution_plan_assignment",
+                entity_id=str(assignment.id),
+                institution=locked_institution,
+                actor_user=actor_user,
+                request_id=request_id,
+                ip_address=ip_address,
+                before_data={"effective_to": before_expiry, "plan": assignment.plan.code},
+                after_data={
+                    "effective_to": assignment.effective_to.isoformat(),
+                    "plan": assignment.plan.code,
+                    "note": assignment.assignment_note,
+                },
+            )
+        else:
+            assignment = cls.assign_plan(
+                institution=locked_institution,
+                plan=target_plan,
+                actor_user=actor_user,
+                note=note or f"Renewed ({target_plan.code})",
+                effective_to=target_expiry,
+                request_id=request_id,
+                ip_address=ip_address,
+            )
+
+        if reactivate_institution and locked_institution.status != InstitutionStatus.ACTIVE:
+            prev_status = locked_institution.status
+            locked_institution.status = InstitutionStatus.ACTIVE
+            locked_institution.save(update_fields=["status", "updated_at"])
+            record_audit_event(
+                action_code="institution.status.activated",
+                entity_type="institution",
+                entity_id=str(locked_institution.id),
+                institution=locked_institution,
+                actor_user=actor_user,
+                request_id=request_id,
+                ip_address=ip_address,
+                before_data={"status": prev_status},
+                after_data={"status": InstitutionStatus.ACTIVE},
+            )
+
+        txn = None
+        if record_payment:
+            amount = payment_amount if payment_amount is not None else target_plan.price_amount
+            reference = (
+                f"REN-{locked_institution.id}-{int(now.timestamp() * 1000)}"
+                f"-{secrets.randbelow(1000):03d}"
+            )
+            txn = PaymentTransaction.objects.create(
+                institution=locked_institution,
+                plan=target_plan,
+                provider=(payment_method or "manual").strip().lower()[:40],
+                provider_reference=reference,
+                amount=amount,
+                currency_code=target_plan.currency_code,
+                status=PaymentStatus.PAID,
+                created_by=actor_user,
+                paid_at=now,
+                callback_payload={
+                    "manual_renewal": True,
+                    "method": payment_method,
+                    "note": note,
+                    "effective_to": assignment.effective_to.isoformat()
+                    if assignment.effective_to
+                    else None,
+                },
+            )
+            record_audit_event(
+                action_code="subscription.payment.recorded",
+                entity_type="payment_transaction",
+                entity_id=str(txn.id),
+                institution=locked_institution,
+                actor_user=actor_user,
+                request_id=request_id,
+                ip_address=ip_address,
+                after_data={
+                    "reference": txn.provider_reference,
+                    "amount": str(txn.amount),
+                    "provider": txn.provider,
+                    "status": txn.status,
+                },
+            )
+
+        from apps.users.permissions import invalidate_subscription_cache
+
+        invalidate_subscription_cache(locked_institution)
+        return assignment, txn
+
+    @classmethod
+    @transaction.atomic
+    def update_subscription_expiry(
+        cls,
+        *,
+        institution: Institution,
+        effective_to: datetime | None,
+        note: str = "",
+        actor_user: User | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ) -> InstitutionPlanAssignment:
+        """Directly set or clear (lifetime) the active subscription expiry timestamp."""
+        assignment = (
+            InstitutionPlanAssignment.objects.select_for_update()
+            .filter(institution=institution, status=AssignmentStatus.ACTIVE)
+            .select_related("plan")
+            .first()
+        )
+        if assignment is None:
+            raise ValidationError(
+                {"institution": _("This institution has no active plan assignment.")}
+            )
+        before_expiry = assignment.effective_to.isoformat() if assignment.effective_to else None
+        assignment.effective_to = effective_to
+        if note:
+            assignment.assignment_note = note
+        assignment.save(update_fields=["effective_to", "assignment_note", "updated_at"])
+
+        record_audit_event(
+            action_code="subscription.assignment.expiry_updated",
+            entity_type="institution_plan_assignment",
+            entity_id=str(assignment.id),
+            institution=institution,
+            actor_user=actor_user,
+            request_id=request_id,
+            ip_address=ip_address,
+            before_data={"effective_to": before_expiry},
+            after_data={
+                "effective_to": assignment.effective_to.isoformat()
+                if assignment.effective_to
+                else None,
+                "note": assignment.assignment_note,
+            },
+        )
+        from apps.users.permissions import invalidate_subscription_cache
+
+        invalidate_subscription_cache(institution)
+        return assignment
+
+    @classmethod
+    @transaction.atomic
+    def record_manual_payment(
+        cls,
+        *,
+        institution: Institution,
+        plan: Plan,
+        amount: Decimal,
+        provider: str = "manual",
+        mark_paid: bool = True,
+        note: str = "",
+        actor_user: User | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ):
+        """Record a manual payment transaction (e.g. bKash/Bank/Cash) from the owner panel."""
+        from .models import PaymentTransaction
+
+        now = timezone.now()
+        reference = (
+            f"MAN-{institution.id}-{int(now.timestamp() * 1000)}-{secrets.randbelow(1000):03d}"
+        )
+        txn = PaymentTransaction.objects.create(
+            institution=institution,
+            plan=plan,
+            provider=(provider or "manual").strip().lower()[:40],
+            provider_reference=reference,
+            amount=amount,
+            currency_code=plan.currency_code,
+            status=PaymentStatus.PAID if mark_paid else PaymentStatus.PENDING,
+            created_by=actor_user,
+            paid_at=now if mark_paid else None,
+            callback_payload={"manual": True, "note": note},
+        )
+        record_audit_event(
+            action_code="subscription.payment.recorded",
+            entity_type="payment_transaction",
+            entity_id=str(txn.id),
+            institution=institution,
+            actor_user=actor_user,
+            request_id=request_id,
+            ip_address=ip_address,
+            after_data={
+                "reference": txn.provider_reference,
+                "amount": str(txn.amount),
+                "status": txn.status,
+            },
+        )
+        return txn
+
+    @classmethod
+    @transaction.atomic
+    def mark_payment_paid(
+        cls,
+        *,
+        payment,
+        extend_days: int | None = None,
+        actor_user: User | None = None,
+        request_id: str | None = None,
+        ip_address: str | None = None,
+    ):
+        """Mark a pending PaymentTransaction as PAID and optionally activate/extend plan."""
+        now = timezone.now()
+        if payment.status != PaymentStatus.PAID:
+            payment.status = PaymentStatus.PAID
+            payment.paid_at = now
+            payload = dict(payment.callback_payload or {})
+            payload["marked_paid_by_owner"] = True
+            payment.callback_payload = payload
+            payment.save(update_fields=["status", "paid_at", "callback_payload", "updated_at"])
+
+            record_audit_event(
+                action_code="subscription.payment.marked_paid",
+                entity_type="payment_transaction",
+                entity_id=str(payment.id),
+                institution=payment.institution,
+                actor_user=actor_user,
+                request_id=request_id,
+                ip_address=ip_address,
+                after_data={"reference": payment.provider_reference, "amount": str(payment.amount)},
+            )
+
+        if payment.institution.status == InstitutionStatus.PENDING:
+            payment.institution.status = InstitutionStatus.ACTIVE
+            payment.institution.save(update_fields=["status", "updated_at"])
+
+        if extend_days:
+            cls.renew_or_extend(
+                institution=payment.institution,
+                duration_days=extend_days,
+                plan=payment.plan,
+                record_payment=False,
+                note=f"Confirmed payment {payment.provider_reference}",
+                actor_user=actor_user,
+                request_id=request_id,
+                ip_address=ip_address,
+            )
+
+        return payment
 
     # ------------------------------------------------------------------
     # Entitlement resolution support
@@ -497,6 +815,9 @@ class SubscriptionService:
             "storage": storage_snapshot(institution),
             "assignment": {
                 "effective_from": assignment.effective_from.isoformat(),
+                "effective_to": assignment.effective_to.isoformat()
+                if assignment.effective_to
+                else None,
                 "status": assignment.status,
             },
         }

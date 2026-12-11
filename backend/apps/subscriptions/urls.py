@@ -7,22 +7,31 @@ from .views import (
     CheckoutView,
     DemoPaymentConfirmView,
     EPSReturnView,
+    InstitutionControlView,
     InstitutionEntitlementsView,
     InstitutionListView,
     InstitutionPlanAssignmentsView,
+    InstitutionRenewView,
     PaymentCallbackView,
     PaymentHistoryView,
     PendingPaymentView,
     PlanDetailView,
     PlanEntitlementsView,
     PlanListCreateView,
+    PlatformAuditLogsView,
+    PlatformOverviewView,
+    PlatformPaymentMarkPaidView,
+    PlatformPaymentsView,
+    PlatformUserDetailView,
+    PlatformUsersView,
     PublicPlansView,
 )
 
 app_name = "subscriptions"
 
 urlpatterns = [
-    # Owner-only plan control area (D58, D07 Section 4.12)
+    # Owner-only plan & platform control area (D58, D07 Section 4.12)
+    path("platform/overview/", PlatformOverviewView.as_view(), name="platform-overview"),
     path("platform/plans/", PlanListCreateView.as_view(), name="plan-list-create"),
     path("platform/plans/<uuid:pk>/", PlanDetailView.as_view(), name="plan-detail"),
     path(
@@ -36,6 +45,29 @@ urlpatterns = [
         InstitutionPlanAssignmentsView.as_view(),
         name="institution-plan-assignments",
     ),
+    path(
+        "platform/institutions/<int:institution_id>/renew/",
+        InstitutionRenewView.as_view(),
+        name="institution-renew",
+    ),
+    path(
+        "platform/institutions/<int:institution_id>/control/",
+        InstitutionControlView.as_view(),
+        name="institution-control",
+    ),
+    path("platform/payments/", PlatformPaymentsView.as_view(), name="platform-payments"),
+    path(
+        "platform/payments/<uuid:pk>/mark-paid/",
+        PlatformPaymentMarkPaidView.as_view(),
+        name="platform-payment-mark-paid",
+    ),
+    path("platform/users/", PlatformUsersView.as_view(), name="platform-users"),
+    path(
+        "platform/users/<int:user_id>/",
+        PlatformUserDetailView.as_view(),
+        name="platform-user-detail",
+    ),
+    path("platform/audit-logs/", PlatformAuditLogsView.as_view(), name="platform-audit-logs"),
     # Institution read-only snapshot (D61)
     path(
         "subscriptions/entitlements/",

@@ -41,10 +41,16 @@ function LoginContent() {
 
     try {
       const res = await login(data.phone, data.pin);
+      const isPlatformOwner = Boolean(res.user.is_staff || res.user.is_superuser);
+      const redirectParam = searchParams?.get('redirect');
       const activeMemberships = (res.memberships || []).filter(
         (membership) => membership.status === 'ACTIVE',
       );
       const hasActiveMembership = activeMemberships.length > 0;
+      if (isPlatformOwner && (!hasActiveMembership || redirectParam?.startsWith('/platform'))) {
+        router.push(redirectParam || '/platform');
+        return;
+      }
       if (
         res.user.status === 'PENDING' ||
         res.user.status === 'PENDING_APPROVAL' ||
@@ -73,7 +79,6 @@ function LoginContent() {
       }
 
       const primaryRole = (primaryMembership?.role as UserRole) || 'HEAD_TEACHER';
-      const redirectParam = searchParams?.get('redirect');
       const targetUrl = redirectParam || getPostLoginRedirect(primaryRole);
       router.push(targetUrl);
     } catch (err: unknown) {

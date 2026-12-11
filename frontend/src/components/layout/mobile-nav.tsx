@@ -7,7 +7,8 @@ import { useI18n } from '@/lib/i18n/context';
 import { cn, resolveMediaUrl } from '@/lib/utils';
 import { UserRole } from '@/types/roles';
 import { InstitutionType } from '@/types/institutions';
-import { getNavItemsForRole, NavSection } from '@/config/navigation';
+import { getNavItemsForRole, NavItem, NavSection } from '@/config/navigation';
+import { useOptionalSession } from '@/lib/session/session-context';
 import { NavIcon } from './nav-icon';
 import { Badge } from '@/components/ui/badge';
 import { ROLE_THEME_TOKENS } from '@/lib/tokens';
@@ -39,7 +40,27 @@ export function MobileNav({
   const isBn = locale === 'bn';
 
   const roleTheme = ROLE_THEME_TOKENS[currentRole];
-  const navItems = getNavItemsForRole(currentRole, institutionType);
+  const session = useOptionalSession();
+  const isPlatformAdmin = Boolean(session?.isPlatformAdmin);
+
+  const platformAdminNav: NavItem = {
+    id: 'platform-admin',
+    href: '/platform',
+    titleKey: 'settings',
+    titleBn: 'প্ল্যাটফর্ম অ্যাডমিন',
+    titleEn: 'Platform Admin',
+    iconName: 'ShieldCheck',
+    roles: [currentRole],
+    section: 'system',
+  };
+
+  const navItems =
+    isPlatformAdmin && !session?.activeMembership
+      ? [platformAdminNav]
+      : [
+          ...getNavItemsForRole(currentRole, institutionType),
+          ...(isPlatformAdmin ? [platformAdminNav] : []),
+        ];
 
   const sections: { id: NavSection; labelBn: string; labelEn: string }[] = [
     { id: 'main', labelBn: 'মূল মেনু', labelEn: 'Main Menu' },

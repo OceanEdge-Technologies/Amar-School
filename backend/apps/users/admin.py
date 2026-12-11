@@ -4,8 +4,6 @@ Only models that are safe to inspect/edit from Django admin are listed here.
 """
 
 from django.contrib import admin, messages
-from django.db import transaction
-from django.db.models import Q
 
 from apps.academic.models import (
     AcademicClass,
@@ -34,6 +32,7 @@ from apps.subscriptions.models import (
 )
 from apps.teachers.models import TeacherProfile, TeacherSubjectAssignment
 from apps.timetables.models import TimetableAssignment
+from apps.users.deletion import force_delete_user_records
 from apps.users.models import (
     AuthSession,
     Guardian,
@@ -64,83 +63,6 @@ class TenantAdminMixin:
 
 class TenantModelAdmin(TenantAdminMixin, admin.ModelAdmin):
     """Default ModelAdmin for tenant-scoped models."""
-
-
-def force_delete_user_records(user_ids) -> int:
-    """Delete protected dependent records for selected test/inactive users, then delete users."""
-    with transaction.atomic():
-        memberships = list(
-            InstitutionMembership.all_objects.filter(user_id__in=user_ids).values_list(
-                "id", flat=True
-            )
-        )
-        student_profiles = list(
-            StudentProfile.all_objects.filter(user_id__in=user_ids).values_list("id", flat=True)
-        )
-        enrollments = list(
-            Enrollment.all_objects.filter(student_id__in=user_ids).values_list("id", flat=True)
-        )
-
-        # Exams & marks
-        exam_ids = list(
-            Exam.all_objects.filter(created_by_membership_id__in=memberships).values_list(
-                "id", flat=True
-            )
-        )
-        mark_ids = list(
-            ExamMark.all_objects.filter(
-                Q(exam_id__in=exam_ids)
-                | Q(enrollment_id__in=enrollments)
-                | Q(entered_by_membership_id__in=memberships)
-            ).values_list("id", flat=True)
-        )
-        ExamApproval.all_objects.filter(
-            Q(exam_id__in=exam_ids) | Q(decided_by_membership_id__in=memberships)
-        ).delete()
-        ExamMark.all_objects.filter(id__in=mark_ids).delete()
-        Exam.all_objects.filter(id__in=exam_ids).delete()
-
-        # Attendance
-        attendance_ids = list(
-            AttendanceRecord.all_objects.filter(
-                Q(enrollment_id__in=enrollments) | Q(recorded_by_membership_id__in=memberships)
-            ).values_list("id", flat=True)
-        )
-        AttendanceEvent.all_objects.filter(attendance_record_id__in=attendance_ids).delete()
-        AttendanceRecord.all_objects.filter(id__in=attendance_ids).delete()
-
-        # Leaves
-        leave_app_ids = list(
-            LeaveApplication.all_objects.filter(
-                Q(applicant_membership_id__in=memberships)
-                | Q(student_profile_id__in=student_profiles)
-            ).values_list("id", flat=True)
-        )
-        LeaveDecision.all_objects.filter(
-            Q(leave_application_id__in=leave_app_ids) | Q(decided_by_membership_id__in=memberships)
-        ).delete()
-        LeaveRecipient.all_objects.filter(
-            Q(leave_application_id__in=leave_app_ids) | Q(teacher_membership_id__in=memberships)
-        ).delete()
-        LeaveApplication.all_objects.filter(id__in=leave_app_ids).delete()
-
-        # Notes, documents, feedback, timetables, enrollments
-        Note.all_objects.filter(created_by_membership_id__in=memberships).delete()
-        StudentDocument.all_objects.filter(
-            Q(student_id__in=student_profiles) | Q(uploaded_by_membership_id__in=memberships)
-        ).delete()
-        TeacherFeedback.all_objects.filter(
-            Q(student_profile_id__in=student_profiles) | Q(teacher_membership_id__in=memberships)
-        ).delete()
-        ClassQualityObservation.all_objects.filter(
-            Q(teacher_membership_id__in=memberships) | Q(reviewer_membership_id__in=memberships)
-        ).delete()
-        TimetableAssignment.all_objects.filter(teacher_membership_id__in=memberships).delete()
-        ClassSubjectTeacher.all_objects.filter(teacher_membership_id__in=memberships).delete()
-        Enrollment.all_objects.filter(id__in=enrollments).delete()
-
-        deleted_count, _ = User.objects.filter(id__in=user_ids).delete()
-        return deleted_count
 
 
 class AmarUserAdmin(admin.ModelAdmin):

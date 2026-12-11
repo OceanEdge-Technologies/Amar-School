@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { UserRole } from '@/types/roles';
 import { InstitutionType } from '@/types/institutions';
 import { getNavItemsForRole, NavItem, NavSection } from '@/config/navigation';
+import { useOptionalSession } from '@/lib/session/session-context';
 import { NavIcon } from './nav-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
@@ -34,8 +35,28 @@ export function AppSidebar({
   const currentPath = activeHref || pathname || '/dashboard';
   const { locale, dict } = useI18n();
   const isBn = locale === 'bn';
+  const session = useOptionalSession();
+  const isPlatformAdmin = Boolean(session?.isPlatformAdmin);
 
-  const navItems = getNavItemsForRole(currentRole, institutionType);
+  const platformAdminNav: NavItem = {
+    id: 'platform-admin',
+    href: '/platform',
+    titleKey: 'settings',
+    titleBn: 'প্ল্যাটফর্ম অ্যাডমিন',
+    titleEn: 'Platform Admin',
+    iconName: 'ShieldCheck',
+    roles: [currentRole],
+    section: 'system',
+  };
+
+  const baseNavItems =
+    isPlatformAdmin && !session?.activeMembership
+      ? [platformAdminNav]
+      : [
+          ...getNavItemsForRole(currentRole, institutionType),
+          ...(isPlatformAdmin ? [platformAdminNav] : []),
+        ];
+  const navItems = baseNavItems;
 
   // Group items by section
   const sections: { id: NavSection; labelBn: string; labelEn: string }[] = [

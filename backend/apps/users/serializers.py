@@ -31,10 +31,11 @@ class UserSerializer(serializers.ModelSerializer):
             "status",
             "status_display",
             "is_staff",
+            "is_superuser",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "is_staff", "created_at", "updated_at"]
+        read_only_fields = ["id", "is_staff", "is_superuser", "created_at", "updated_at"]
 
 
 class UserRegistrationSerializer(serializers.Serializer):

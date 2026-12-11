@@ -13,6 +13,7 @@ import {
   FolderArchive,
   BarChart3,
   Settings,
+  ShieldCheck,
   LucideProps,
 } from 'lucide-react';
 import { NavItem } from '@/config/navigation';
@@ -49,6 +50,8 @@ export function NavIcon({ name, ...props }: NavIconProps) {
       return <BarChart3 {...props} />;
     case 'Settings':
       return <Settings {...props} />;
+    case 'ShieldCheck':
+      return <ShieldCheck {...props} />;
     default:
       return <LayoutDashboard {...props} />;
   }

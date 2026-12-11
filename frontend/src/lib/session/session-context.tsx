@@ -37,6 +37,7 @@ export interface SessionContextType {
   memberships: InstitutionMembershipRecord[];
   activeMembership: InstitutionMembershipRecord | null;
   permissions: string[];
+  isPlatformAdmin: boolean;
   switchRole: (role: UserRole, institutionType?: InstitutionType) => void;
   switchInstitution: (institutionId: string | number) => Promise<void>;
   setInstitutionType: (type: InstitutionType) => void;
@@ -174,6 +175,7 @@ interface ResolvedSessionContext {
   institutionType: InstitutionType;
   institutionId: string | null;
   institutionName: string;
+  isPlatformAdmin: boolean;
 }
 
 /**
@@ -206,8 +208,10 @@ function resolveSessionContext(
     role === 'COACHING_DIRECTOR'
       ? 'COACHING_CENTER'
       : 'SCHOOL';
+  const isPlatformAdmin = Boolean(userRecord.is_staff || userRecord.is_superuser);
   const institutionId = display ? String(display.institution ?? display.id) : null;
-  const institutionName = display?.institution_name || '';
+  const institutionName =
+    display?.institution_name || (isPlatformAdmin ? 'Amar School Platform Admin' : '');
 
   return {
     resolvedUser: {
@@ -220,6 +224,8 @@ function resolveSessionContext(
       institution_type: institutionType,
       institution_logo: display?.institution_logo_url ?? null,
       is_active: userRecord.is_active !== false && userRecord.status === 'ACTIVE',
+      is_staff: Boolean(userRecord.is_staff),
+      is_superuser: Boolean(userRecord.is_superuser),
     },
     activeMemberships,
     pendingMemberships,
@@ -232,6 +238,7 @@ function resolveSessionContext(
     institutionType,
     institutionId,
     institutionName,
+    isPlatformAdmin,
   };
 }
 
@@ -351,16 +358,17 @@ export function SessionProvider({
       }
 
       if (
-        context.isPending ||
-        meRes.user.status === 'PENDING' ||
-        meRes.user.status === 'PENDING_APPROVAL'
+        !context.isPlatformAdmin &&
+        (context.isPending ||
+          meRes.user.status === 'PENDING' ||
+          meRes.user.status === 'PENDING_APPROVAL')
       ) {
         setSessionStatus('PENDING_APPROVAL');
         setIsAuthenticated(false);
-      } else if (!context.primary) {
+      } else if (!context.primary && !context.isPlatformAdmin) {
         setSessionStatus('NO_MEMBERSHIP');
         setIsAuthenticated(false);
-      } else if (context.needsPayment) {
+      } else if (context.needsPayment && !context.isPlatformAdmin) {
         setSessionStatus('PAYMENT_REQUIRED');
         setIsAuthenticated(false);
       } else {
@@ -481,8 +489,16 @@ export function SessionProvider({
     setInstType(type);
   }, []);
 
+  const isPlatformAdmin = Boolean(user.is_staff || user.is_superuser);
+
   const isRouteAllowed = React.useCallback(
     (pathname: string) => {
+      if (pathname === '/platform' || pathname.startsWith('/platform/')) {
+        return isPlatformAdmin;
+      }
+      if (isPlatformAdmin && !activeMembership) {
+        return pathname === '/dashboard' || pathname === '/settings';
+      }
       if (sessionStatus === 'PENDING_APPROVAL') {
         return (
           pathname.startsWith('/registration-pending') || pathname === '/login' || pathname === '/'
@@ -498,7 +514,7 @@ export function SessionProvider({
       }
       return isRouteAccessible(pathname, currentRole, institutionType);
     },
-    [sessionStatus, currentRole, institutionType],
+    [sessionStatus, currentRole, institutionType, isPlatformAdmin, activeMembership],
   );
 
   const login = React.useCallback(async (phone: string, pin: string): Promise<LoginResponse> => {
@@ -537,16 +553,17 @@ export function SessionProvider({
       }
 
       if (
-        context.isPending ||
-        res.user.status === 'PENDING' ||
-        res.user.status === 'PENDING_APPROVAL'
+        !context.isPlatformAdmin &&
+        (context.isPending ||
+          res.user.status === 'PENDING' ||
+          res.user.status === 'PENDING_APPROVAL')
       ) {
         setSessionStatus('PENDING_APPROVAL');
         setIsAuthenticated(false);
-      } else if (!context.primary) {
+      } else if (!context.primary && !context.isPlatformAdmin) {
         setSessionStatus('NO_MEMBERSHIP');
         setIsAuthenticated(false);
-      } else if (context.needsPayment) {
+      } else if (context.needsPayment && !context.isPlatformAdmin) {
         setSessionStatus('PAYMENT_REQUIRED');
         setIsAuthenticated(false);
       } else {
@@ -621,22 +638,23 @@ export function SessionProvider({
       }
 
       if (
-        context.isPending ||
-        meRes.user.status === 'PENDING' ||
-        meRes.user.status === 'PENDING_APPROVAL'
+        !context.isPlatformAdmin &&
+        (context.isPending ||
+          meRes.user.status === 'PENDING' ||
+          meRes.user.status === 'PENDING_APPROVAL')
       ) {
         setSessionStatus('PENDING_APPROVAL');
         setIsAuthenticated(false);
         return false;
       }
 
-      if (!context.primary) {
+      if (!context.primary && !context.isPlatformAdmin) {
         setSessionStatus('NO_MEMBERSHIP');
         setIsAuthenticated(false);
         return false;
       }
 
-      if (context.needsPayment) {
+      if (context.needsPayment && !context.isPlatformAdmin) {
         setSessionStatus('PAYMENT_REQUIRED');
         setIsAuthenticated(false);
         return false;
@@ -666,6 +684,7 @@ export function SessionProvider({
       memberships,
       activeMembership,
       permissions,
+      isPlatformAdmin,
       switchRole,
       switchInstitution,
       setInstitutionType,
@@ -685,6 +704,7 @@ export function SessionProvider({
       memberships,
       activeMembership,
       permissions,
+      isPlatformAdmin,
       switchRole,
       switchInstitution,
       setInstitutionType,

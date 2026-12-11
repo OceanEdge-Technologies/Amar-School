@@ -24,6 +24,7 @@ export interface NavItem {
     | 'FolderArchive'
     | 'BarChart3'
     | 'Settings'
+    | 'ShieldCheck'
     | 'MessageSquare';
   roles: UserRole[];
   institutionTypes?: InstitutionType[];
