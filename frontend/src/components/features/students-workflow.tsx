@@ -1109,7 +1109,7 @@ export function StudentsWorkflow() {
                   id="add-student-guardian-name"
                   value={formData.guardianName}
                   onChange={(e) => handleInputChange('guardianName', e.target.value)}
-                  placeholder="যেমন: মোঃ রফিকুল ইসলাম"
+                  placeholder={isBn ? 'যেমন: মোঃ রফিকুল ইসলাম' : 'e.g. Md. Rafiqul Islam'}
                   error={formErrors.guardianName}
                 />
               </div>
@@ -1130,15 +1130,15 @@ export function StudentsWorkflow() {
                   error={formErrors.guardianPhone}
                 />
               </div>
+            </div>
 
+            <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
               <div>
                 <label
                   htmlFor="add-student-account-phone"
                   className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  {isBn
-                    ? 'শিক্ষার্থীর অ্যাকাউন্ট মোবাইল (ঐচ্ছিক, অনন্য)'
-                    : 'Student Account Mobile (Optional, Unique)'}
+                  {isBn ? 'শিক্ষার্থীর লগইন মোবাইল (ঐচ্ছিক)' : 'Student Login Mobile (Optional)'}
                 </label>
                 <Input
                   id="add-student-account-phone"
@@ -1155,14 +1155,14 @@ export function StudentsWorkflow() {
                   htmlFor="add-student-contact-phone"
                   className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  {isBn ? 'অতিরিক্ত যোগাযোগ নম্বর (ঐচ্ছিক)' : 'Secondary Contact Phone (Optional)'}
+                  {isBn ? 'বিকল্প যোগাযোগ নম্বর (ঐচ্ছিক)' : 'Secondary Contact Phone (Optional)'}
                 </label>
                 <Input
                   id="add-student-contact-phone"
                   type="tel"
                   value={formData.contactPhone}
                   onChange={(e) => handleInputChange('contactPhone', e.target.value)}
-                  placeholder={isBn ? 'খালি রাখা যাবে' : 'May be left blank'}
+                  placeholder={isBn ? 'যেমন: 019XXXXXXXX' : 'e.g. 019XXXXXXXX'}
                   error={formErrors.contactPhone}
                 />
               </div>

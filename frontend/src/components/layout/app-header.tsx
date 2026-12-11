@@ -86,7 +86,7 @@ export function AppHeader({
             <img
               src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
               alt=""
-              className="h-9 w-9 rounded-lg border border-slate-200 object-cover shadow-xs dark:border-slate-700"
+              className="h-8 w-auto max-w-[104px] shrink-0 rounded-lg border border-slate-200 bg-white object-contain px-1 py-0.5 shadow-xs dark:border-slate-700"
             />
             <span className="text-base font-bold text-slate-900 dark:text-slate-100">
               {dict.common.appName}

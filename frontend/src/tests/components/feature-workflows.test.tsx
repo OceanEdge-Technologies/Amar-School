@@ -784,6 +784,19 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
         await screen.findByText(/হতে সকল সক্রিয় শিক্ষার্থীকে.*ব্যাচ প্রমোশন সম্পন্ন হয়েছে/),
       ).toBeInTheDocument();
     });
+
+    it('renders the secondary contact phone field in its own aligned row with a phone placeholder', async () => {
+      renderWithProviders(<StudentsWorkflow />);
+
+      fireEvent.click(await screen.findByText('শিক্ষার্থী ভর্তি'));
+
+      const secondaryInput = screen.getByLabelText('বিকল্প যোগাযোগ নম্বর (ঐচ্ছিক)');
+      expect(secondaryInput).toHaveAttribute('placeholder', 'যেমন: 019XXXXXXXX');
+      expect(screen.getByLabelText('শিক্ষার্থীর লগইন মোবাইল (ঐচ্ছিক)')).toHaveAttribute(
+        'placeholder',
+        '018XXXXXXXX',
+      );
+    });
   });
 
   describe('TeachersWorkflow', () => {
@@ -1388,6 +1401,87 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.getByLabelText('Period 1 শুরু')).toBeDisabled();
       expect(screen.queryByRole('button', { name: /মঙ্গলবার · Period 1/ })).not.toBeInTheDocument();
     });
+
+    it('opens the add entry modal even when no periods exist yet', async () => {
+      vi.mocked(attendanceService.getPeriods).mockResolvedValue([]);
+      vi.mocked(classSubjectService.list).mockResolvedValue({ count: 1, results: [links[0]] });
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByText('রুটিন এন্ট্রি যোগ করুন'));
+
+      expect(await screen.findByText('রুটিন এন্ট্রি তৈরি')).toBeInTheDocument();
+    });
+
+    it('schedules the same teacher in a different period on the same day after switching from a busy period', async () => {
+      const period3 = {
+        ...periodRow,
+        id: 'period-3',
+        name: 'Period 3',
+        period_number: 3,
+        start_time: '10:00:00',
+        end_time: '10:45:00',
+      };
+      const physicsLink = {
+        ...links[0],
+        id: 'cs-phy',
+        subject_id: 'subject-3',
+        subject_name: 'পদার্থবিজ্ঞান',
+        subject_code: 'PHY101',
+      };
+      vi.mocked(attendanceService.getPeriods).mockResolvedValue([periodRow, period3]);
+      vi.mocked(classSubjectService.list).mockResolvedValue({
+        count: 2,
+        results: [links[0], physicsLink],
+      });
+      vi.mocked(timetableService.getAssignments).mockImplementation((params) => {
+        if (params?.period_id === 'period-1') {
+          return Promise.resolve({ count: 1, results: [assignmentRow] });
+        }
+        if (params?.period_id === 'period-3') {
+          return Promise.resolve({ count: 0, results: [] });
+        }
+        return Promise.resolve({ count: 1, results: [assignmentRow] });
+      });
+      vi.mocked(timetableService.createAssignment).mockResolvedValue({
+        ...assignmentRow,
+        id: 'tt-3',
+        subject_id: 'subject-3',
+        subject_name: 'পদার্থবিজ্ঞান',
+        period: 'period-3',
+        period_name: 'Period 3',
+        period_number: 3,
+        start_time: '10:00:00',
+        end_time: '10:45:00',
+      });
+
+      renderWithProviders(<TimetableWorkflow />);
+
+      fireEvent.click(await screen.findByText('রুটিন এন্ট্রি যোগ করুন'));
+      // Switch explicitly to occupied Period 1 first (clears busy teacher), then switch to Period 3
+      fireEvent.change(screen.getByLabelText('পিরিয়ড'), { target: { value: 'period-1' } });
+      await waitFor(() =>
+        expect((screen.getByLabelText('শিক্ষক') as HTMLSelectElement).value).toBe(''),
+      );
+
+      fireEvent.change(screen.getByLabelText('বিষয়'), { target: { value: 'subject-3' } });
+      fireEvent.change(screen.getByLabelText('পিরিয়ড'), { target: { value: 'period-3' } });
+      await waitFor(() =>
+        expect((screen.getByLabelText('শিক্ষক') as HTMLSelectElement).value).toBe('1'),
+      );
+
+      fireEvent.click(screen.getByText('সংরক্ষণ করুন'));
+      await waitFor(() =>
+        expect(timetableService.createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({
+            subject_id: 'subject-3',
+            teacher_membership_id: 1,
+            period_id: 'period-3',
+            weekday: 0,
+          }),
+        ),
+      );
+    });
   });
 
   describe('SubjectsWorkflow', () => {
@@ -1648,6 +1742,56 @@ describe('Release One Feature Screens & Workflows (OCE-102 / M6.6)', () => {
       expect(screen.queryByText('নতুন বিষয়')).not.toBeInTheDocument();
       expect(screen.queryByText('শিক্ষক যোগ করুন')).not.toBeInTheDocument();
       expect(screen.queryByText('নিষ্ক্রিয় করুন')).not.toBeInTheDocument();
+    });
+
+    it('filters unassigned teachers in the assign teachers modal via search input', async () => {
+      vi.mocked(classSubjectService.list).mockResolvedValue({
+        count: 1,
+        results: [linkRow],
+      });
+      vi.mocked(teacherService.getTeachers).mockResolvedValue({
+        count: 2,
+        results: [
+          {
+            profile_id: 'prof-2',
+            membership_id: 2,
+            user_id: 2,
+            phone_number: '+8801711100002',
+            name_bn: 'আহমেদ জিয়া',
+            name_en: 'Ahmed Zia',
+            role: 'TEACHER',
+            designation: 'Assistant Teacher',
+            employee_code: 'EMP-002',
+            status: 'ACTIVE',
+            joined_at: '2020-02-01T00:00:00Z',
+            subjects: [],
+          },
+          {
+            profile_id: 'prof-4',
+            membership_id: 4,
+            user_id: 4,
+            phone_number: '+8801711100005',
+            name_bn: 'তাহমিনা আক্তার',
+            name_en: 'Tahmina Akter',
+            role: 'TEACHER',
+            designation: 'Lecturer',
+            employee_code: 'EMP-005',
+            status: 'ACTIVE',
+            joined_at: '2021-03-01T00:00:00Z',
+            subjects: [],
+          },
+        ],
+      });
+
+      renderWithProviders(<SubjectsWorkflow />);
+
+      fireEvent.click(await screen.findByText('শিক্ষক যোগ করুন'));
+
+      const searchInput = await screen.findByLabelText('শিক্ষক খুঁজুন');
+      fireEvent.change(searchInput, { target: { value: 'তাহমিনা' } });
+
+      expect(screen.getByRole('checkbox', { name: /তাহমিনা আক্তার/ })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /আহমেদ জিয়া/ })).not.toBeInTheDocument();
     });
   });
 

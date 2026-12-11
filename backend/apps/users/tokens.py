@@ -132,8 +132,8 @@ def decode_token(
 
 
 def create_access_token(user, additional_claims: dict | None = None) -> str:
-    """Generate a short-lived access token (AUTH-006)."""
-    lifetime = getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900)  # 15 minutes
+    """Generate a 24-hour access token by default (AUTH-006)."""
+    lifetime = getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 86400)  # 24 hours
     payload = {
         "sub": str(user.id),
         "phone": getattr(user, "phone_number", ""),

@@ -1529,7 +1529,7 @@ def login_user(
         "access_token": access_token,
         "refresh_token": refresh_token,
         "token_type": "Bearer",
-        "expires_in": getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900),
+        "expires_in": getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 86400),
         "user": user,
         "memberships": memberships,
         "pending_memberships": pending_memberships,
@@ -1602,7 +1602,7 @@ def refresh_token_session(
         "access_token": new_access,
         "refresh_token": new_refresh,
         "token_type": "Bearer",
-        "expires_in": getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900),
+        "expires_in": getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 86400),
     }
 
 

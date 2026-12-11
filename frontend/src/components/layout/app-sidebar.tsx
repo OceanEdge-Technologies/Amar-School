@@ -70,7 +70,10 @@ export function AppSidebar({
           <img
             src="/images/ecd066d5-d2f2-46aa-bbaa-9f27a1eadb6b.jpeg"
             alt={isCollapsed ? dict.common.appName : ''}
-            className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 object-cover shadow-xs dark:border-slate-700"
+            className={cn(
+              'shrink-0 rounded-lg border border-slate-200 bg-white object-contain shadow-xs dark:border-slate-700',
+              isCollapsed ? 'h-8 w-10 p-0.5' : 'h-8 w-auto max-w-[104px] px-1 py-0.5',
+            )}
           />
           {!isCollapsed && (
             <div className="flex flex-col truncate">

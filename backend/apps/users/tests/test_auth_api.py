@@ -103,16 +103,19 @@ class TestLoginAPI:
         assert "access_token" in data
         assert "refresh_token" in data
         assert data["token_type"] == "Bearer"
+        assert data["expires_in"] == 86400
         assert data["user"]["phone_number"] == active_user.phone_number
         assert "password" not in data["user"]
         assert len(data["memberships"]) == 1
         assert data["memberships"][0]["institution"] == institution_a.id
 
-        # Verify HttpOnly cookies
+        # Verify HttpOnly cookies & 24h/7d lifetimes
         assert "access_token" in response.cookies
         assert response.cookies["access_token"]["httponly"] is True
+        assert int(response.cookies["access_token"]["max-age"]) == 86400
         assert "refresh_token" in response.cookies
         assert response.cookies["refresh_token"]["httponly"] is True
+        assert int(response.cookies["refresh_token"]["max-age"]) == 604800
         assert AuditEvent.all_objects.filter(action_code="auth.login.success").exists()
 
     def test_login_invalid_credentials_returns_400(self, api_client, active_user):
@@ -156,6 +159,9 @@ class TestRefreshTokenAPI:
         assert "refresh_token" in data
         assert data["access_token"] != login_res["access_token"]
         assert data["refresh_token"] != old_refresh
+        assert data["expires_in"] == 86400
+        assert int(response.cookies["access_token"]["max-age"]) == 86400
+        assert int(response.cookies["refresh_token"]["max-age"]) == 604800
         assert AuditEvent.all_objects.filter(action_code="auth.token.refreshed").exists()
 
     def test_refresh_token_from_cookie(self, api_client, active_user):

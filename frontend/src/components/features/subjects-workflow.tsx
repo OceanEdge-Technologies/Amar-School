@@ -37,6 +37,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Search,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -91,6 +92,7 @@ export function SubjectsWorkflow() {
 
   const [teacherTarget, setTeacherTarget] = useState<ClassSubjectRecord | null>(null);
   const [teacherSelection, setTeacherSelection] = useState<string[]>([]);
+  const [teacherSearch, setTeacherSearch] = useState('');
   const [teacherError, setTeacherError] = useState<string | null>(null);
 
   const [blocked, setBlocked] = useState<BlockedState>(null);
@@ -298,6 +300,7 @@ export function SubjectsWorkflow() {
     }
     setTeacherTarget(link);
     setTeacherSelection([]);
+    setTeacherSearch('');
     setTeacherError(null);
   };
 
@@ -385,6 +388,15 @@ export function SubjectsWorkflow() {
           ),
       )
     : [];
+
+  const teacherQuery = teacherSearch.trim().toLowerCase();
+  const filteredAvailableTeachers = teacherQuery
+    ? availableTeachers.filter((teacher) =>
+        [teacher.name_bn, teacher.name_en, teacher.phone_number, teacher.employee_code]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(teacherQuery)),
+      )
+    : availableTeachers;
 
   return (
     <div className="space-y-6">
@@ -757,10 +769,18 @@ export function SubjectsWorkflow() {
       <Dialog
         open={teacherTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setTeacherTarget(null);
+          if (!open) {
+            setTeacherTarget(null);
+            setTeacherSearch('');
+          }
         }}
       >
-        <DialogContent onClose={() => setTeacherTarget(null)}>
+        <DialogContent
+          onClose={() => {
+            setTeacherTarget(null);
+            setTeacherSearch('');
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{isBn ? 'শিক্ষক যোগ করুন' : 'Assign teachers'}</DialogTitle>
             <DialogDescription>
@@ -777,10 +797,17 @@ export function SubjectsWorkflow() {
                   <button
                     type="button"
                     className="text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
-                    disabled={busyId !== null || availableTeachers.length === 0}
+                    disabled={busyId !== null || filteredAvailableTeachers.length === 0}
                     onClick={() =>
-                      setTeacherSelection(
-                        availableTeachers.map((teacher) => String(teacher.membership_id)),
+                      setTeacherSelection((prev) =>
+                        Array.from(
+                          new Set([
+                            ...prev,
+                            ...filteredAvailableTeachers.map((teacher) =>
+                              String(teacher.membership_id),
+                            ),
+                          ]),
+                        ),
                       )
                     }
                   >
@@ -796,6 +823,24 @@ export function SubjectsWorkflow() {
                   </button>
                 </div>
               </div>
+              {availableTeachers.length > 0 && (
+                <div className="relative mb-2">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    type="search"
+                    aria-label={isBn ? 'শিক্ষক খুঁজুন' : 'Search teachers'}
+                    placeholder={
+                      isBn ? 'নাম, কোড বা ফোন দিয়ে খুঁজুন...' : 'Search by name, code, or phone...'
+                    }
+                    value={teacherSearch}
+                    onChange={(event) => setTeacherSearch(event.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+              )}
               <div
                 role="group"
                 aria-label={isBn ? 'শিক্ষক নির্বাচন' : 'Teacher selection'}
@@ -805,8 +850,14 @@ export function SubjectsWorkflow() {
                   <p className="px-1 py-2 text-xs text-slate-500 dark:text-slate-400">
                     {isBn ? 'সব শিক্ষক ইতিমধ্যে যুক্ত' : 'All teachers are already assigned'}
                   </p>
+                ) : filteredAvailableTeachers.length === 0 ? (
+                  <p className="px-1 py-2 text-xs text-slate-500 dark:text-slate-400">
+                    {isBn
+                      ? 'এই অনুসন্ধানের সাথে মিলে এমন কোনো শিক্ষক পাওয়া যায়নি'
+                      : 'No teachers match your search'}
+                  </p>
                 ) : (
-                  availableTeachers.map((teacher) => {
+                  filteredAvailableTeachers.map((teacher) => {
                     const value = String(teacher.membership_id);
                     return (
                       <Checkbox

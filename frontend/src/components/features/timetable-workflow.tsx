@@ -102,6 +102,7 @@ export function TimetableWorkflow() {
   const [isLoadingGrid, setIsLoadingGrid] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isEntryDialogOpen, setIsEntryDialogOpen] = useState(false);
   const [cellTarget, setCellTarget] = useState<CellTarget | null>(null);
   const [cellForm, setCellForm] = useState({
     classId: '',
@@ -245,11 +246,13 @@ export function TimetableWorkflow() {
     void loadGrid();
   }, [workspaceReady, isLeadership, viewMode, selectedClassId, selectedTeacherId, loadGrid]);
 
-  const isDialogOpen = cellForm.periodId !== '';
+  const isDialogOpen = isEntryDialogOpen;
   const cellMode = cellTarget !== null;
 
   useEffect(() => {
-    if (!isDialogOpen || !canManage) return;
+    if (!isDialogOpen || !canManage || !cellForm.periodId) {
+      return;
+    }
     let ignore = false;
 
     async function checkConflicts() {
@@ -270,13 +273,15 @@ export function TimetableWorkflow() {
         setConflicts(rows);
         const busy = new Set(rows.map((item) => item.teacher_membership_id));
         setCellForm((prev) => {
-          if (!busy.has(Number(prev.teacherMembershipId))) return prev;
           const link = classSubjects.find(
             (item) => item.class_id === prev.classId && item.subject_id === prev.subjectId,
           );
           const available = (link?.teachers ?? []).find(
             (teacher) => teacher.is_active && !busy.has(teacher.teacher_membership_id),
           );
+          if (prev.teacherMembershipId && !busy.has(Number(prev.teacherMembershipId))) {
+            return prev;
+          }
           return {
             ...prev,
             teacherMembershipId: available ? String(available.teacher_membership_id) : '',
@@ -595,20 +600,57 @@ export function TimetableWorkflow() {
     }
   };
 
-  const openCreate = () => {
-    const classId = selectedClassId || classes[0]?.id || '';
-    const firstLink = linksForClass(classId)[0];
-    const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
+  const closeEntryDialog = () => {
+    setIsEntryDialogOpen(false);
     setCellTarget(null);
     setEditingId(null);
+    setCellError(null);
+    setConflicts([]);
+  };
+
+  const openCreate = () => {
+    const classId =
+      viewMode === 'class' ? selectedClassId || classes[0]?.id || '' : classes[0]?.id || '';
+    const firstLink = linksForClass(classId)[0];
+    const preferredTeacher =
+      viewMode === 'teacher' && selectedTeacherId
+        ? firstLink?.teachers.find(
+            (teacher) =>
+              teacher.is_active && String(teacher.teacher_membership_id) === selectedTeacherId,
+          )
+        : undefined;
+    const firstTeacher =
+      preferredTeacher ?? firstLink?.teachers.find((teacher) => teacher.is_active);
+    const orderedPeriods = visiblePeriods.length > 0 ? visiblePeriods : periods;
+
+    let defaultWeekday = '0';
+    let defaultPeriodId = orderedPeriods[0]?.id ?? '';
+    outer: for (const day of WEEKDAYS) {
+      for (const period of orderedPeriods) {
+        const occupied = assignments.some(
+          (item) =>
+            item.class_id === classId && item.weekday === day.value && item.period === period.id,
+        );
+        if (!occupied) {
+          defaultWeekday = String(day.value);
+          defaultPeriodId = period.id;
+          break outer;
+        }
+      }
+    }
+
+    setCellTarget(null);
+    setEditingId(null);
+    setConflicts([]);
     setCellForm({
       classId,
       subjectId: firstLink?.subject_id ?? '',
       teacherMembershipId: firstTeacher ? String(firstTeacher.teacher_membership_id) : '',
-      periodId: visiblePeriods[0]?.id ?? '',
-      weekday: '0',
+      periodId: defaultPeriodId,
+      weekday: defaultWeekday,
     });
     setCellError(null);
+    setIsEntryDialogOpen(true);
   };
 
   const openCell = (weekday: number, periodId: string) => {
@@ -629,6 +671,7 @@ export function TimetableWorkflow() {
     const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
     setCellTarget({ weekday, periodId });
     setEditingId(null);
+    setConflicts([]);
     setCellForm({
       classId,
       subjectId: firstLink?.subject_id ?? '',
@@ -641,11 +684,13 @@ export function TimetableWorkflow() {
       weekday: String(weekday),
     });
     setCellError(null);
+    setIsEntryDialogOpen(true);
   };
 
   const openEditCell = (row: TimetableAssignmentRecord) => {
     setEditingId(row.id);
     setCellTarget({ weekday: row.weekday, periodId: row.period });
+    setConflicts([]);
     setCellForm({
       classId: row.class_id,
       subjectId: row.subject_id,
@@ -654,11 +699,15 @@ export function TimetableWorkflow() {
       weekday: String(row.weekday),
     });
     setCellError(null);
+    setIsEntryDialogOpen(true);
   };
 
   const handleCellClassChange = (classId: string) => {
     const firstLink = linksForClass(classId)[0];
-    const firstTeacher = firstLink?.teachers.find((teacher) => teacher.is_active);
+    const linkTeachers = (firstLink?.teachers ?? []).filter((teacher) => teacher.is_active);
+    const firstTeacher =
+      linkTeachers.find((teacher) => !busyTeacherIds.has(teacher.teacher_membership_id)) ??
+      linkTeachers[0];
     setCellForm((prev) => ({
       ...prev,
       classId,
@@ -669,7 +718,10 @@ export function TimetableWorkflow() {
   };
 
   const handleCellSubjectChange = (subjectId: string) => {
-    const firstTeacher = teachersForLink(cellForm.classId, subjectId)[0];
+    const linkTeachers = teachersForLink(cellForm.classId, subjectId);
+    const firstTeacher =
+      linkTeachers.find((teacher) => !busyTeacherIds.has(teacher.teacher_membership_id)) ??
+      linkTeachers[0];
     setCellForm((prev) => ({
       ...prev,
       subjectId,
@@ -680,6 +732,14 @@ export function TimetableWorkflow() {
 
   const handleSaveCell = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!cellForm.periodId) {
+      setCellError(
+        isBn
+          ? 'আগে একটি সক্রিয় পিরিয়ড যোগ বা নির্বাচন করুন।'
+          : 'Add or select an active period first.',
+      );
+      return;
+    }
     if (!cellForm.classId) {
       setCellError(isBn ? 'শ্রেণি নির্বাচন করুন।' : 'Select a class.');
       return;
@@ -719,9 +779,7 @@ export function TimetableWorkflow() {
       };
       if (editingId) {
         await timetableService.updateAssignment(editingId, payload);
-        setCellTarget(null);
-        setEditingId(null);
-        setCellForm((prev) => ({ ...prev, periodId: '' }));
+        closeEntryDialog();
         await loadGrid();
         showSuccess(isBn ? 'রুটিন এন্ট্রি সফলভাবে আপডেট হয়েছে।' : 'Timetable entry updated.');
       } else {
@@ -730,8 +788,7 @@ export function TimetableWorkflow() {
           class_id: cellForm.classId,
           ...payload,
         });
-        setCellTarget(null);
-        setCellForm((prev) => ({ ...prev, periodId: '' }));
+        closeEntryDialog();
         await loadGrid();
         showSuccess(isBn ? 'রুটিন এন্ট্রি সফলভাবে তৈরি হয়েছে।' : 'Timetable entry created.');
       }
@@ -1357,20 +1414,14 @@ export function TimetableWorkflow() {
       />
 
       <Dialog
-        open={cellForm.periodId !== ''}
+        open={isDialogOpen}
         onOpenChange={(open) => {
           if (!open) {
-            setCellForm((prev) => ({ ...prev, periodId: '' }));
-            setEditingId(null);
+            closeEntryDialog();
           }
         }}
       >
-        <DialogContent
-          onClose={() => {
-            setCellForm((prev) => ({ ...prev, periodId: '' }));
-            setEditingId(null);
-          }}
-        >
+        <DialogContent onClose={closeEntryDialog}>
           <DialogHeader>
             <DialogTitle>
               {editingId
@@ -1433,9 +1484,10 @@ export function TimetableWorkflow() {
               <Select
                 aria-label={isBn ? 'শিক্ষক' : 'Teacher'}
                 value={cellForm.teacherMembershipId}
-                onChange={(event) =>
-                  setCellForm((prev) => ({ ...prev, teacherMembershipId: event.target.value }))
-                }
+                onChange={(event) => {
+                  setCellForm((prev) => ({ ...prev, teacherMembershipId: event.target.value }));
+                  setCellError(null);
+                }}
                 options={teachersForLink(cellForm.classId, cellForm.subjectId).map((teacher) => {
                   const isBusy = busyTeacherIds.has(teacher.teacher_membership_id);
                   return {
@@ -1483,8 +1535,17 @@ export function TimetableWorkflow() {
                   <Select
                     aria-label={isBn ? 'পিরিয়ড' : 'Period'}
                     value={cellForm.periodId}
-                    onChange={(event) =>
-                      setCellForm((prev) => ({ ...prev, periodId: event.target.value }))
+                    onChange={(event) => {
+                      setConflicts([]);
+                      setCellForm((prev) => ({ ...prev, periodId: event.target.value }));
+                      setCellError(null);
+                    }}
+                    placeholder={
+                      periods.length === 0
+                        ? isBn
+                          ? 'কোনো পিরিয়ড যোগ করা হয়নি'
+                          : 'No periods configured'
+                        : undefined
                     }
                     options={periods.map((period) => ({
                       value: period.id,
@@ -1494,9 +1555,11 @@ export function TimetableWorkflow() {
                   <Select
                     aria-label={isBn ? 'বার' : 'Weekday'}
                     value={cellForm.weekday}
-                    onChange={(event) =>
-                      setCellForm((prev) => ({ ...prev, weekday: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      setConflicts([]);
+                      setCellForm((prev) => ({ ...prev, weekday: event.target.value }));
+                      setCellError(null);
+                    }}
                     options={WEEKDAYS.map((day) => ({
                       value: String(day.value),
                       label: isBn ? day.bn : day.en,
@@ -1527,14 +1590,7 @@ export function TimetableWorkflow() {
               </div>
             )}
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setCellForm((prev) => ({ ...prev, periodId: '' }));
-                  setEditingId(null);
-                }}
-              >
+              <Button type="button" variant="outline" onClick={closeEntryDialog}>
                 {isBn ? 'বাতিল' : 'Cancel'}
               </Button>
               <Button type="submit" variant="primary" disabled={isSavingCell}>

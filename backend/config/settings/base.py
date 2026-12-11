@@ -369,7 +369,7 @@ OTP_DEV_ECHO = env.bool("OTP_DEV_ECHO", default=False)
 # ------------------------------------------------------------------------------
 # Authentication, Session & Token Lifecycle Configuration (AUTH-006, SEC-004, SEC-006, D08)
 # ------------------------------------------------------------------------------
-AUTH_ACCESS_TOKEN_LIFETIME = env.int("AUTH_ACCESS_TOKEN_LIFETIME", default=900)  # 15 minutes
+AUTH_ACCESS_TOKEN_LIFETIME = env.int("AUTH_ACCESS_TOKEN_LIFETIME", default=86400)  # 24 hours
 AUTH_REFRESH_TOKEN_LIFETIME = env.int("AUTH_REFRESH_TOKEN_LIFETIME", default=604800)  # 7 days
 AUTH_LOGIN_MAX_FAILED_ATTEMPTS = env.int("AUTH_LOGIN_MAX_FAILED_ATTEMPTS", default=5)
 AUTH_LOGIN_LOCKOUT_SECONDS = env.int("AUTH_LOGIN_LOCKOUT_SECONDS", default=1800)  # 30 minutes

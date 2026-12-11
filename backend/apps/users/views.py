@@ -717,7 +717,7 @@ def _set_auth_cookies(
     httponly = getattr(settings, "AUTH_COOKIE_HTTPONLY", True)
 
     if access_token:
-        access_lifetime = getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 900)
+        access_lifetime = getattr(settings, "AUTH_ACCESS_TOKEN_LIFETIME", 86400)
         cookie_name = getattr(settings, "AUTH_COOKIE_NAME_ACCESS", "access_token")
         response.set_cookie(
             cookie_name,
